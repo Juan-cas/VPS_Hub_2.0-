@@ -1,0 +1,716 @@
+-- Modified by Messihas and Momon for VPS Hub on 2026-11-30; see CHANGES.md. Upstream: OASIS 0.6.715.
+local _, hub = ...
+hub.ModuleLoader.RegisterBundledFile("VPSHub_GroupsRaids", function(...)
+-- Modified for VPS Hub, an independent fork of OASIS 0.6.715 (2026-11-30).
+-- Oasis: Dungeons
+-- Main source is Blizzard's own client data: Dungeon Journal (dungeons, bosses, loot),
+-- Dungeon Finder (level ranges) and the guild's quest logs (dungeon quests).
+-- If "Forever Dungeon Journal" (Exehn) is installed, Oasis additionally uses its
+-- curated quest and loot data (read only, none of it is included in Oasis).
+local ADDON, ns = ...
+ns.ModuleFile("VPSHub_Dungeons", function()   -- Module Dungeons (can be disabled, see ModuleLoader.lua)
+local L = ns.L
+local K, C, Store = ns.K, ns.K.C, ns.Store
+
+local Dungeons = {}
+ns.Dungeons = Dungeons
+
+local function fdj()
+    local t = _G.ForeverDungeonJournal_NS
+    if type(t) == "table" and type(t.DB) == "table" then return t end
+end
+Dungeons.HasJournal = function() return fdj() ~= nil end
+
+local function norm(s)
+    return (tostring(s or ""):lower():gsub("^die ", ""):gsub("^der ", ""):gsub("^the ", ""):gsub("[%s%p]", ""))
+end
+
+------------------------------------------------------------------------
+-- Blizzard: level ranges from the Dungeon Finder
+------------------------------------------------------------------------
+local lfgLevels
+local function lfgLevelsByName()
+    if lfgLevels then return lfgLevels end
+    lfgLevels = {}
+    local ids = {}
+    if C_LFGInfo and C_LFGInfo.GetAllEntriesForCategory and LE_LFG_CATEGORY_LFD then
+        local ok, list = pcall(C_LFGInfo.GetAllEntriesForCategory, LE_LFG_CATEGORY_LFD)
+        if ok and type(list) == "table" then ids = list end
+    end
+    if #ids == 0 and GetLFDChoiceOrder then
+        local ok, list = pcall(GetLFDChoiceOrder)
+        if ok and type(list) == "table" then ids = list end
+    end
+    for _, id in ipairs(ids) do
+        local ok, name, _, _, minL, maxL, recL = pcall(GetLFGDungeonInfo, id)
+        if ok and name and minL then lfgLevels[norm(name)] = { lo = minL, hi = maxL or recL or minL } end
+    end
+    return lfgLevels
+end
+
+------------------------------------------------------------------------
+-- Blizzard: dungeons and bosses from the Dungeon Journal
+------------------------------------------------------------------------
+local ejList, ejTried = nil, 0
+local function scanEJ()
+    -- don't remember an empty result forever: data sometimes arrives later in the client
+    if ejList and (#ejList > 0 or GetTime() - ejTried < 60) then return ejList end
+    ejTried = GetTime()
+    lfgLevels = nil
+    ejList = {}
+    if not (EJ_GetNumTiers and EJ_SelectTier and EJ_GetInstanceByIndex) then return ejList end
+    local levels = lfgLevelsByName()
+    local haveLFG = next(levels) ~= nil
+    local okT, numTiers = pcall(EJ_GetNumTiers)
+    numTiers = okT and numTiers or 0
+    local seen = {}
+    for tier = 1, numTiers do
+        local tierName = EJ_GetTierInfo and select(1, EJ_GetTierInfo(tier)) or ""
+        pcall(EJ_SelectTier, tier)
+        for _, isRaid in ipairs({ false, true }) do
+            for i = 1, 200 do
+                local ok, id, name = pcall(EJ_GetInstanceByIndex, i, isRaid)
+                if not ok or not id then break end
+                local lv = levels[norm(name)]
+                -- Only Classic/Forever content: via the Dungeon Finder, else via the tier name
+                local classicTier = tier == 1 or tostring(tierName):find("Forever") or tostring(tierName):find("Classic")
+                local keep = lv ~= nil or classicTier or (not haveLFG and numTiers <= 2)
+                if keep and not seen[id] then
+                    seen[id] = true
+                    local okI, _, desc, _, button, _, _, areaMapID = pcall(EJ_GetInstanceInfo, id)
+                    ejList[#ejList + 1] = {
+                        key = "ej:" .. id, ejID = id, name = name, raid = isRaid, tier = tierName,
+                        lo = lv and lv.lo, hi = lv and lv.hi,
+                        level = lv and ((lv.lo == lv.hi) and tostring(lv.lo) or (lv.lo .. "-" .. lv.hi)) or "",
+                        location = isRaid and L["Raid"] or L["Dungeon"],
+                        icon = okI and button or nil, mapID = okI and areaMapID or nil,
+                        desc = okI and desc or "", source = "blizzard",
+                    }
+                end
+            end
+        end
+    end
+    table.sort(ejList, function(a, b)
+        if (a.lo or 999) ~= (b.lo or 999) then return (a.lo or 999) < (b.lo or 999) end
+        return a.name < b.name
+    end)
+    return ejList
+end
+
+-- Bosse eines Dungeons (lazy)
+-- Prefer the journal's baked textures, which need no portrait model or NPC cache.
+local function setJournalPortrait(f, texture, key, boss)
+    local display = boss.displayID or (f.STATIC_DISPLAY_IDS and f.STATIC_DISPLAY_IDS[boss.npcID])
+    if display and f.BAKED_PORTRAITS and f.BAKED_PORTRAITS[display] then
+        texture:SetTexture("Interface\\AddOns\\ForeverDungeonJournal\\Media\\Portraits\\" .. display .. ".tga")
+        texture:SetTexCoord(0, 1, 0, 1)
+        texture:SetAlpha(1)
+        return true
+    end
+    return f.SetBossPortrait and f.SetBossPortrait(texture, key, boss)
+end
+
+function Dungeons.Bosses(d)
+    if d.bosses then return d.bosses end
+    d.bosses = {}
+    local f = fdj()
+    local portrait = f and function(texture, key, boss) return setJournalPortrait(f, texture, key, boss) end
+    if d.source == "oasis" then
+        local key = d.nameEN or d.name
+        local journal = f and f.DB[key]
+        local byName = {}
+        for _, boss in ipairs(journal and journal.bosses or {}) do
+            byName[norm(boss.name)] = boss
+            for _, alias in ipairs(boss.aliases or {}) do byName[norm(alias)] = boss end
+        end
+        for _, b in ipairs(d.data.bosses or {}) do
+            local loot = {}
+            for _, it in ipairs(b.loot or {}) do loot[#loot + 1] = { it[1], it[2], nil, it[3] } end
+            local match = byName[norm(b.name)]
+            local portraitKey = match and (match.fdjDungeon or key)
+            local levels = portraitKey and f.BOSS_LEVELS and f.BOSS_LEVELS[portraitKey]
+            local name = match and f.LocalizeBossName and f.LocalizeBossName(match.name)
+            d.bosses[#d.bosses + 1] = {
+                name = name or b.name, nameEN = b.name, loot = loot, rare = b.rare,
+                trash = b.trash, object = b.object, npc = b.npc,
+                level = (levels and levels[match.name]) or b.level,
+                portrait = match and portrait, portraitKey = portraitKey, portraitData = match,
+            }
+        end
+        return d.bosses
+    end
+    if d.source == "journal" and f then
+        for _, b in ipairs(d.data.bosses or {}) do
+            local ok, localized = pcall(f.LocalizeBossName or function(name) return name end, b.name)
+            local key = b.fdjDungeon or d.key
+            local levels = f.BOSS_LEVELS and f.BOSS_LEVELS[key]
+            local isSideLoot = key == "Shadowfang Keep"
+                and (b.name == "Fel Steed / Shadow Charger" or b.name == "Arugal's Voidwalker")
+            d.bosses[#d.bosses + 1] = {
+                name = ok and type(localized) == "string" and localized ~= "" and localized or b.name, nameEN = b.name, loot = b.loot,
+                npc = b.npcID, level = (levels and levels[b.name]) or b.level, rare = b.rare,
+                trash = b.trash, object = b.object or b.recipeTab or b.lootChest,
+                sideLoot = isSideLoot or b.neutral or b.friendly,
+                portrait = portrait, portraitKey = key, portraitData = b,
+            }
+        end
+        return d.bosses
+    end
+    if not EJ_GetEncounterInfoByIndex then return d.bosses end
+    pcall(EJ_SelectInstance, d.ejID)
+    for i = 1, 30 do
+        local ok, name, _, encounterID = pcall(EJ_GetEncounterInfoByIndex, i, d.ejID)
+        if not ok or not name then break end
+        d.bosses[#d.bosses + 1] = { name = name, encounterID = encounterID }
+    end
+    return d.bosses
+end
+
+-- Load loot of a Blizzard dungeon (item data sometimes arrives delayed)
+local lootIndex = {}
+local function loadLoot(d)
+    if d.source ~= "blizzard" or d.lootDone or not (EJ_SelectEncounter and EJ_GetNumLoot) then return end
+    if EncounterJournal and EncounterJournal:IsShown() then return end   -- Don't disturb Blizzard's windows
+    local getLoot = C_EncounterJournal and C_EncounterJournal.GetLootInfoByIndex
+    if not getLoot then return end
+    local missing = 0
+    pcall(EJ_SelectInstance, d.ejID)
+    for _, b in ipairs(Dungeons.Bosses(d)) do
+        b.loot = {}
+        if b.encounterID then
+            pcall(EJ_SelectEncounter, b.encounterID)
+            local okN, n = pcall(EJ_GetNumLoot)
+            for i = 1, (okN and n or 0) do
+                local ok, info = pcall(getLoot, i)
+                if ok and type(info) == "table" and info.itemID then
+                    b.loot[#b.loot + 1] = { info.itemID, info.name, info.slot, info.itemQuality }
+                    lootIndex[info.itemID] = { boss = b.name, dungeon = d.name, key = d.key }
+                    if not info.name then missing = missing + 1 end
+                end
+            end
+        end
+    end
+    d.lootTries = (d.lootTries or 0) + 1
+    d.lootDone = missing == 0 or d.lootTries >= 3
+end
+ns.On("EJ_LOOT_DATA_RECIEVED", function() ns.RefreshPage("dungeons") end)
+
+------------------------------------------------------------------------
+-- Journal von Exehn (optional)
+------------------------------------------------------------------------
+local function journalList()
+    local f = fdj()
+    if not f then return nil end
+    local order = type(f.ORDER) == "table" and f.ORDER or {}
+    local out = {}
+    for _, key in ipairs(order) do
+        local d = f.DB[key]
+        if d then
+            local lo, hi = tostring(d.level or ""):match("(%d+)%-?(%d*)")
+            local okN, name = pcall(f.LocalizeDungeonName or function(x) return x end, key)
+            local okL, locText = pcall(f.LocalizeDungeonField or function(_, _, x) return x end, key, "location", d.location or "")
+            -- Link journal keys with Oasis maps and the German/English zone names.
+            local own
+            for _, e in ipairs(ns.DungeonData or {}) do
+                if norm(key) == norm(e.name) or norm(key) == norm(e.key)
+                    or (okN and (norm(name) == norm(e.name) or norm(name) == norm(e.de))) then
+                    own = e
+                    break
+                end
+            end
+            out[#out + 1] = {
+                key = key, name = okN and name or key, level = d.level or "", lo = tonumber(lo), hi = tonumber(hi) or tonumber(lo),
+                dbKey = own and own.key, nameEN = own and own.name, nameDE = own and own.de,
+                location = okL and locText or (d.location or ""), icon = d.icon, data = d, source = "journal",
+            }
+        end
+    end
+    return out
+end
+
+------------------------------------------------------------------------
+-- Oasis' own dungeon database (Modules\Dungeons\DungeonData.lua, from public sources)
+------------------------------------------------------------------------
+local vpsHubList
+local function dataList()
+    if vpsHubList then return vpsHubList end
+    vpsHubList = {}
+    for _, e in ipairs(ns.DungeonData or {}) do
+        local lo, hi = e.lo, e.hi or e.lo
+        if e.status ~= "client" and lo then vpsHubList[#vpsHubList + 1] = {
+            key = "db:" .. e.key, dbKey = e.key,
+            name = (ns.lang == "de" and e.de) or e.name, nameEN = e.name, nameDE = e.de,
+            lo = lo, hi = hi, level = lo and ((lo == hi) and tostring(lo) or (lo .. "-" .. hi)) or "",
+            location = e.zone and L[e.zone] or "", faction = e.faction, icon = e.icon, data = e, source = "oasis",
+            closed = e.status == "closed",
+        } end
+    end
+    return vpsHubList
+end
+
+------------------------------------------------------------------------
+-- Shared queries
+------------------------------------------------------------------------
+function Dungeons.Available() return #Dungeons.List() > 0 end
+
+-- Order: Exehn's journal (if present) > Oasis database > remaining Blizzard entries
+function Dungeons.List()
+    local out, have = {}, {}
+    local function add(d, ...)
+        for _, n in ipairs({ ... }) do if n and have[norm(n)] then return end end
+        out[#out + 1] = d
+        for _, n in ipairs({ ... }) do if n then have[norm(n)] = true end end
+    end
+    for _, d in ipairs(journalList() or {}) do add(d, d.name, d.key) end
+    for _, d in ipairs(dataList()) do add(d, d.name, d.nameEN, d.nameDE) end
+    for _, d in ipairs(scanEJ()) do add(d, d.name) end
+    table.sort(out, function(a, b)
+        if (a.lo or 999) ~= (b.lo or 999) then return (a.lo or 999) < (b.lo or 999) end
+        return a.name < b.name
+    end)
+    return out
+end
+function Dungeons.Get(key)
+    for _, d in ipairs(Dungeons.List()) do if d.key == key then return d end end
+end
+
+local SHORT = {
+    ["Ragefire Chasm"] = "rfc", ["Hall of Thanes"] = "hot", ["The Deadmines"] = "dm",
+    ["Ruins of Lordaeron"] = "rol", ["Wailing Caverns"] = "wc", ["Shadowfang Keep"] = "sfk",
+    ["Blackfathom Deeps"] = "bfd",
+}
+local ALIAS = { dm = "deadmines", vc = "deadmines", wc = "wailing", sfk = "shadowfang", bfd = "blackfathom", rfc = "ragefire",
+    hot = "thanes", rol = "lordaeron", stocks = "stockade", sm = "scarlet", rfk = "razorfen", gnomer = "gnomeregan" }
+
+-- Recognize dungeon from free text (event title, group finder), German or English
+function Dungeons.Match(text)
+    if not text or text == "" then return nil end
+    local t = norm(text)
+    local raw = text:lower()
+    local list = Dungeons.List()
+    for _, d in ipairs(list) do
+        for _, n in ipairs({ d.name, d.nameEN, d.nameDE }) do
+            local nn = norm(n)
+            if #nn > 3 and t:find(nn, 1, true) then return d end
+        end
+        if d.source == "journal" and t:find(norm(d.key), 1, true) then return d end
+    end
+    for short, word in pairs(ALIAS) do
+        if raw:find("%f[%w]" .. short .. "%f[%W]") then
+            for _, d in ipairs(list) do
+                if norm(d.key):find(word) or norm(d.nameEN or d.name):find(word) then return d end
+            end
+        end
+    end
+end
+
+local function journalShort(d)
+    if not d then return nil end
+    return SHORT[d.key] or SHORT[d.nameEN or ""]
+end
+function Dungeons.Open(key)
+    local d = Dungeons.Get(key)
+    local cmd = SlashCmdList and SlashCmdList.FOREVERDUNGEONJOURNAL
+    local short = journalShort(d) or SHORT[key]
+    if not cmd or not short then return false end
+    return pcall(cmd, short)
+end
+function Dungeons.CanOpenJournal(d)
+    return journalShort(d) ~= nil and SlashCmdList and SlashCmdList.FOREVERDUNGEONJOURNAL ~= nil or false
+end
+
+------------------------------------------------------------------------
+-- Dungeon quests
+-- Journal/Oasis database: fixed list. Additionally quests that in the quest log under the dungeon name
+-- collected by all guild members with Oasis (profile field dq = "key:qid,qid;...").
+------------------------------------------------------------------------
+-- Dungeon key for a quest log header (zone), else nil
+local zoneKeys
+function Dungeons.KeyByZone(zone)
+    if not zone or zone == "" then return nil end
+    if not zoneKeys then
+        zoneKeys = {}
+        for _, d in ipairs(Dungeons.List()) do
+            -- Forever uses different German zone names.
+            if (d.dbKey or d.key) == "blackfathomdeeps" then
+                zoneKeys[norm("Blackfathom-Tiefe")] = d.key
+                zoneKeys[norm("Blackfathom-Tiefen")] = d.key
+            end
+            for _, n in ipairs({ d.name, d.nameEN, d.nameDE }) do
+                if n then
+                    zoneKeys[norm(n)] = d.key
+                    -- also without article ("Die Hoehlen des Wehklagens" = subzone "Hoehlen des Wehklagens")
+                    local bare = n:gsub("^[Dd]ie ", ""):gsub("^[Dd]er ", ""):gsub("^[Dd]as ", ""):gsub("^[Tt]he ", "")
+                    zoneKeys[norm(bare)] = zoneKeys[norm(bare)] or d.key
+                end
+            end
+        end
+    end
+    local z = tostring(zone):gsub("^[Dd]ie ", ""):gsub("^[Dd]er ", ""):gsub("^[Dd]as ", ""):gsub("^[Tt]he ", "")
+    return zoneKeys[norm(zone)] or zoneKeys[norm(z)]
+end
+function Dungeons.EncodeMyDungeonQuests()
+    if not ns.Social then return "" end
+    local byName = {}
+    for _, d in ipairs(Dungeons.List()) do
+        for _, n in ipairs({ d.name, d.nameEN, d.nameDE }) do if n then byName[norm(n)] = d.key end end
+    end
+    local groups = {}
+    for _, q in ipairs(ns.Social.MyQuests()) do
+        local key = byName[norm(q.zone)]
+        if key then
+            groups[key] = groups[key] or {}
+            table.insert(groups[key], tostring(q.id))
+        end
+    end
+    local parts = {}
+    for key, ids in pairs(groups) do parts[#parts + 1] = key .. ":" .. table.concat(ids, ",") end
+    return table.concat(parts, ";")
+end
+
+local function questTitle(id, fallback)
+    if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+        local ok, t = pcall(C_QuestLog.GetTitleForQuestID, id)
+        if ok and ns.safe(t) and t ~= "" then return t end
+        if C_QuestLog.RequestLoadQuestByID then pcall(C_QuestLog.RequestLoadQuestByID, id) end
+    end
+    return fallback or ("Quest #" .. id)
+end
+
+function Dungeons.Quests(d)
+    local out, seen = {}, {}
+    local provider = fdj()
+    local journal = provider and (provider.DB[d.key] or provider.DB[d.nameEN or d.name])
+    local curated = journal and journal.quests
+    local _, playerClass = UnitClass("player")
+    for _, q in ipairs(curated or (d.data and d.data.quests) or {}) do
+        local classFits = not q.classOnly or (provider and provider.QuestClassMatches
+            and provider.QuestClassMatches(q.classOnly, playerClass))
+        local professionFits = not q.profession or not provider or not provider.PlayerHasProfession
+            or provider.PlayerHasProfession(q.profession)
+        if q.id and not seen[q.id] and q.faction ~= "Alliance" and not q.hideFromMainList
+            and classFits and professionFits then
+            local name = questTitle(q.id, q.name)
+            if curated and provider.LocalizeQuestField then
+                name = provider.LocalizeQuestField(q.id, "name", q.name) or name
+            end
+            out[#out + 1] = { id = q.id, name = name, level = q.level, min = q.requires or q.min,
+                giver = q.pickup or q.giver, faction = q.faction, rewards = q.rewards }
+            seen[q.id] = true
+        end
+    end
+    table.sort(out, function(a, b)
+        if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) < (b.level or 0) end
+        return a.name < b.name
+    end)
+    return out
+end
+
+------------------------------------------------------------------------
+-- Quest status and quest giver locations
+------------------------------------------------------------------------
+-- Classic zones (English name -> UiMapID); the displayed name comes localized from the client
+local ZONES = {
+    ["Elwynn Forest"] = 1429, ["Westfall"] = 1436, ["Silverpine Forest"] = 1421, ["Undercity"] = 1458,
+    ["Orgrimmar"] = 1454, ["Stormwind City"] = 1453, ["Stormwind"] = 1453, ["Ironforge"] = 1455, ["Darnassus"] = 1457,
+    ["Thunder Bluff"] = 1456, ["The Barrens"] = 1413, ["Barrens"] = 1413, ["Ashenvale"] = 1440, ["Durotar"] = 1411,
+    ["Mulgore"] = 1412, ["Tirisfal Glades"] = 1420, ["Dun Morogh"] = 1426, ["Loch Modan"] = 1432,
+    ["Redridge Mountains"] = 1433, ["Duskwood"] = 1431, ["Wetlands"] = 1437, ["Hillsbrad Foothills"] = 1424,
+    ["Stonetalon Mountains"] = 1442, ["Darkshore"] = 1439, ["Teldrassil"] = 1438, ["Thousand Needles"] = 1441,
+    ["Desolace"] = 1443, ["Stranglethorn Vale"] = 1434, ["Arathi Highlands"] = 1417, ["Badlands"] = 1418,
+    ["Swamp of Sorrows"] = 1435, ["Alterac Mountains"] = 1416, ["Dustwallow Marsh"] = 1445, ["Tanaris"] = 1446,
+    ["Feralas"] = 1444, ["The Hinterlands"] = 1425, ["Searing Gorge"] = 1427, ["Burning Steppes"] = 1428,
+    ["Blasted Lands"] = 1419, ["Western Plaguelands"] = 1422, ["Eastern Plaguelands"] = 1423, ["Felwood"] = 1448,
+    ["Azshara"] = 1447, ["Un'Goro Crater"] = 1449, ["Winterspring"] = 1452, ["Silithus"] = 1451,
+    ["Moonglade"] = 1450, ["Deadwind Pass"] = 1430,
+}
+Dungeons.ZONES = ZONES
+
+local function zoneLabel(mapID, fallback)
+    if mapID and C_Map and C_Map.GetMapInfo then
+        local info = C_Map.GetMapInfo(mapID)
+        if info and info.name then return info.name end
+    end
+    return fallback or ""
+end
+
+-- "done" (completed) | "log" (in quest log) | "open"
+function Dungeons.QuestState(id, holders)
+    local Q = C_QuestLog
+    if Q and Q.IsQuestFlaggedCompleted then
+        local ok, done = pcall(Q.IsQuestFlaggedCompleted, id)
+        if ok and done then return "done" end
+    end
+    if Q and Q.GetLogIndexForQuestID then
+        local ok, idx = pcall(Q.GetLogIndexForQuestID, id)
+        if ok and idx then return "log" end
+    end
+    for _, n in ipairs(holders or {}) do if ns.isMe(n) then return "log" end end
+    return "open"
+end
+
+-- Prepare point (quest giver/turn-in): short text, long text, map target
+local function point(p, fallbackText)
+    if not p then return nil end
+    local out = {}
+    if p.item or p.itemName then
+        local name = p.item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(p.item) or p.itemName
+        out.text = L["Starts from an item"] .. (name and (": " .. name) or "")
+        out.long = out.text .. "\n|cffa8a8a8" .. L["usually drops inside the dungeon"] .. "|r"
+        return out
+    end
+    if p.object then
+        out.text = p.object
+        out.long = p.object .. "\n|cffa8a8a8" .. L["an object, usually inside the dungeon"] .. "|r"
+        return out
+    end
+    local npc = p.npc or ""
+    if p.inside then
+        out.text = npc .. "  ·  " .. L["inside the dungeon"]
+        out.long = npc .. "\n|cffa8a8a8" .. L["is inside the dungeon itself"] .. "|r"
+        -- Map target: the dungeon entrance
+        local e = p.entrance
+        if e and e.x and e.y then
+            local emap = e.map or ZONES[e.zone or ""]
+            if emap then
+                local ez = zoneLabel(emap, e.zone)
+                out.long = out.long .. "\n" .. L["Entrance:"] .. " |cffa8a8a8" .. ez .. "|r  |cff888888(" .. ("%.1f, %.1f"):format(e.x, e.y) .. ")|r"
+                out.target = { mapID = emap, x = e.x / 100, y = e.y / 100, label = L["Dungeon entrance"], sub = ez }
+                out.zoneMap = emap
+            end
+        end
+        return out
+    end
+    local mapID = p.map or ZONES[p.zone or ""]
+    local zone = zoneLabel(mapID, p.zone)
+    out.text = npc .. (zone ~= "" and ("  ·  " .. zone) or "")
+    local coords = p.x and p.y and ("%.1f, %.1f"):format(p.x, p.y) or nil
+    out.long = npc .. "\n|cffa8a8a8" .. zone .. "|r" .. (coords and ("  |cff888888(" .. coords .. ")|r") or "")
+    if mapID and p.x and p.y then
+        out.target = { mapID = mapID, x = p.x / 100, y = p.y / 100, label = npc, sub = zone .. (coords and ("  " .. coords) or "") }
+    end
+    out.zoneMap = mapID
+    return out
+end
+
+-- Quest location: Oasis location data (coordinates) or quest giver text from the dungeon database
+function Dungeons.QuestLocation(q, dungeon)
+    local data = ns.QuestLocations and ns.QuestLocations[q.id]
+    local loc = { inside = data and data.start and data.start.inside }
+    if data and data.start then
+        loc.start = point(data.start)
+    elseif q.giver and q.giver ~= "" then
+        local item = q.giver:match("^From the item")
+        if item then
+            loc.start = { text = L["Starts from an item"], long = q.giver }
+        else
+            local npc, zone = q.giver:match("^(.-),%s*(.+)$")
+            loc.start = point({ npc = npc or q.giver, zone = zone })
+        end
+    end
+    if data and data.finish then loc.finish = point(data.finish) end
+    if data and data.prereq then
+        loc.prereq = {}
+        for _, id in ipairs(data.prereq) do
+            local done = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(id)
+            loc.prereq[#loc.prereq + 1] = { id = id, name = questTitle(id), done = done }
+        end
+    end
+    -- Recover the same optional journal location provider used by the former VPS Hub.
+    local provider = fdj()
+    if provider then
+        local entry
+        for _, dungeon in pairs(provider.DB) do
+            for _, quest in ipairs(dungeon.quests or {}) do
+                if quest.id == q.id then entry = quest break end
+            end
+            if entry then break end
+        end
+        entry = entry or {}
+        local extra = (provider.QUEST_PREREQ_DETAILS or {})[q.id] or {}
+        local pickup = entry.pickup or extra.pickup or q.giver
+        if not loc.start and pickup then loc.start = { text = pickup, long = pickup } end
+        loc.inside = loc.inside or entry.startsInDungeon or extra.startsInDungeon
+            or (provider.StartsInsideDungeon and provider.StartsInsideDungeon(pickup or ""))
+        loc.xp = (provider.FOREVER_QUEST_BASE_XP or {})[q.id]
+            or entry.liveXPFallback or extra.liveXPFallback
+            or (provider.FOREVER_QUEST_XP_FALLBACK or {})[q.id]
+        local chain = (provider.QUEST_PREREQ_CHAINS or {})[q.id]
+        if chain and #chain > 0 then
+            loc.prereq = {}
+            for _, step in ipairs(chain) do
+                local info = (provider.QUEST_PREREQ_DETAILS or {})[step.id] or {}
+                if step.faction ~= "Alliance" and info.faction ~= "Alliance" then
+                    local name = questTitle(step.id, step.name or info.name)
+                    local pickupText = info.pickup or step.pickup
+                    if pickupText and provider.LocalizeQuestField then
+                        pickupText = provider.LocalizeQuestField(step.id, "pickup", pickupText) or pickupText
+                    end
+                    local pin = step.startMap or info.startMap or step.map or info.map
+                        or (provider.QUEST_START_MAPS or {})[step.id] or info.hubMap
+                    loc.prereq[#loc.prereq + 1] = { id = step.id, name = name, pickup = pickupText, pin = pin }
+                end
+            end
+        end
+        local function journalPoint(pin, field)
+            if type(pin) ~= "table" or type(pin.mapID) ~= "number" then return end
+            local text = entry[field] or extra[field] or pin.label or q.name or ""
+            if provider.LocalizeQuestField then
+                local ok, translated = pcall(provider.LocalizeQuestField, q.id, field, text)
+                if ok and translated then text = translated end
+            end
+            local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(pin.mapID)
+            local zone = info and info.name or ""
+            local result = { text = text, long = text, zoneMap = pin.mapID }
+            if type(pin.x) == "number" and type(pin.y) == "number"
+                and pin.x >= 0 and pin.x <= 1 and pin.y >= 0 and pin.y <= 1 then
+                result.target = { mapID = pin.mapID, x = pin.x, y = pin.y,
+                    label = text, sub = zone }
+                result.long = text .. "\n" .. zone .. (" (%.1f, %.1f)"):format(pin.x * 100, pin.y * 100)
+            end
+            return result
+        end
+        local start = entry.startMap or entry.map or extra.startMap or extra.map
+            or (provider.QUEST_START_MAPS or {})[q.id] or extra.hubMap or q.pin
+        local finish = entry.turninMap or extra.turninMap or (provider.TURNIN_SPOTS or {})[q.id]
+        loc.start = journalPoint(start, "pickup") or loc.start
+        loc.finish = journalPoint(finish, "turnin") or loc.finish
+    end
+    if dungeon and loc.start and not loc.start.zoneMap and (loc.inside or not loc.start.text:find("  ", 1, true)) then
+        local zone = dungeon.zone or (dungeon.data and dungeon.data.zone)
+        loc.start.zoneMap = ZONES[zone or ""]
+    end
+    return loc
+end
+
+-- Who (guild, with Oasis) has which quest? -> { [questID] = { names } }
+function Dungeons.QuestHolders(questIDs)
+    local want = {}
+    for _, id in ipairs(questIDs) do want[id] = {} end
+    local function scan(name, qs)
+        for id in (qs or ""):gmatch("%d+") do
+            id = tonumber(id)
+            if want[id] then table.insert(want[id], name) end
+        end
+    end
+    scan(ns.me(), ns.Social and ns.Social.EncodeQuests() or "")
+    for name, p in pairs(ns.db.members) do
+        if not ns.isMe(name) then scan(name, p.qs) end
+    end
+    return want
+end
+
+------------------------------------------------------------------------
+-- Loot source (tooltip) and wanted loot
+------------------------------------------------------------------------
+local journalIndex
+local function buildJournalIndex()
+    if journalIndex then return journalIndex end
+    journalIndex = {}
+    for _, d in ipairs(dataList()) do
+        for _, boss in ipairs(d.data.bosses or {}) do
+            for _, it in ipairs(boss.loot or {}) do
+                if type(it) == "table" and it[1] then journalIndex[it[1]] = { boss = boss.name, dungeon = d.name, key = d.key } end
+            end
+        end
+        for _, q in ipairs(d.data.quests or {}) do
+            for _, id in ipairs(q.rewards or {}) do
+                if not journalIndex[id] then journalIndex[id] = { quest = questTitle(q.id, q.name), dungeon = d.name, key = d.key } end
+            end
+        end
+    end
+    local f = fdj()
+    if not f then return journalIndex end
+    for _, d in ipairs(journalList() or {}) do
+        for _, boss in ipairs(d.data.bosses or {}) do
+            local ok, bn = pcall(f.LocalizeBossName or function(x) return x end, boss.name)
+            for _, it in ipairs(boss.loot or {}) do
+                if type(it) == "table" and it[1] then journalIndex[it[1]] = { boss = ok and bn or boss.name, dungeon = d.name, key = d.key } end
+            end
+        end
+        for _, q in ipairs(d.data.quests or {}) do
+            for _, it in ipairs(q.rewardItems or {}) do
+                if type(it) == "table" and it[1] and not journalIndex[it[1]] then
+                    journalIndex[it[1]] = { quest = q.name, dungeon = d.name, key = d.key }
+                end
+            end
+        end
+    end
+    return journalIndex
+end
+function Dungeons.Source(itemID)
+    if not itemID then return nil end
+    return buildJournalIndex()[itemID] or lootIndex[itemID]
+end
+function Dungeons.TooltipLine(itemID)
+    local src = Dungeons.Source(itemID)
+    if not src then return nil end
+    if src.boss then return (L["Drops from %s (%s)"]):format(src.boss, src.dungeon) end
+    return (L["Quest reward: %s (%s)"]):format(src.quest or "?", src.dungeon)
+end
+
+function Dungeons.InRange(d)
+    local out = {}
+    if not d.lo then return out end
+    for _, m in ipairs(ns.Radar.roster) do
+        if m.online and m.level >= d.lo - 2 and m.level <= (d.hi or d.lo) then out[#out + 1] = m end
+    end
+    return out
+end
+-- How many quests for this dungeon do you have in the log? (count in log, count known)
+function Dungeons.MyQuestCount(d)
+    local ok, qs = pcall(Dungeons.Quests, d)
+    if not ok or type(qs) ~= "table" then return 0, 0 end
+    local n = 0
+    for _, q in ipairs(qs) do
+        local okS, s = pcall(Dungeons.QuestState, q.id)
+        if okS and s == "log" then n = n + 1 end
+    end
+    return n, #qs
+end
+function Dungeons.WantedLoot(d)
+    local out = {}
+    for _, w in ipairs(Store.List("wants")) do
+        local src = Dungeons.Source(w.itemID)
+        if src and src.key == d.key then out[#out + 1] = w end
+    end
+    return out
+end
+-- What the guild has already looted here (loot log, via the dungeon's map ID)
+function Dungeons.GuildLoot(d)
+    local out = {}
+    for _, x in ipairs(Store.List("loot")) do
+        if (d.mapID and x.mapID == d.mapID) or (x.zone and norm(x.zone) == norm(d.name)) then out[#out + 1] = x end
+    end
+    table.sort(out, function(a, b) return (a.ts or 0) > (b.ts or 0) end)
+    return out
+end
+
+-- The page (cards, boss/loot/quest view) lives in DungeonUI.lua
+Dungeons.LoadLoot = loadLoot
+
+-- Load loot of all dungeons gradually in the background (for the tooltip)
+ns.Listen("LOGIN", function()
+    if ns.db and ns.db.settings.dgPreload == false then return end
+    ns.After(25, function()
+        local list = scanEJ()
+        local i = 0
+        local ticker
+        ticker = C_Timer.NewTicker(2, function()
+            i = i + 1
+            local d = list[i]
+            if not d then ticker:Cancel() return end
+            if not ns.inCombat() then pcall(loadLoot, d) end
+        end)
+    end)
+end)
+
+if _G.VPSHubAPI then
+    -- Which guild members (with Oasis) have this quest? -> { names }
+    function _G.VPSHubAPI.GetQuestHolders(questID)
+        local h = Dungeons.QuestHolders({ tonumber(questID) })
+        return h[tonumber(questID)] or {}
+    end
+end
+end)
+end)

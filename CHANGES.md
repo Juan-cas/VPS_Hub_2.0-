@@ -1,0 +1,44 @@
+# 2.0.0
+
+- Restored optional Forever Dungeon Journal quest start/turn-in coordinates and localized pickup text. Renamed dungeon group creation buttons.
+
+- Constrained button captions, moved page subtitles below headings, spaced dungeon signup controls, and translated missing Spanish settings categories and keybinding labels.
+
+- Recorded the original OASIS graphical asset permission and replaced the remaining legacy toast branding with the VPS emblem.
+
+- Added a fixed Discord invite button to the Hub header.
+
+- Restored per-specialization leveling guides in My Talents. The next recommended rank is highlighted and updates as points are spent.
+
+- Localized bank log actions and generated bank tab names. Reviewed page titles, subtitles and labels in the main and companion add-ons.
+- Increased the size and contrast of the first-run tour and interest picker. Replaced embedded German text with localized overlays.
+
+- Removed Reputation Planner, limited interface languages to English and Spanish, and localized Chronicle and navigation labels.
+
+2026-11-30. Fork of the four public OASIS 0.6.715 components.
+
+- Rebranded to VPS Hub and bundled the four interoperating add-ons.
+- Isolated the fork's Lua globals, Lua/XML bindings, guild add-on messages and
+  saved data. The optional LayerSwap and Forever Layer Hop integrations retain
+  their public protocols.
+- Removed Legacy, Collections, Guild Life, Guildotchi and Deathroll from the
+  installed feature set. Retained My Journey, which is the separate personal
+  timeline. Removed the unavailable achievements and Deathroll rewards while
+  preserving the guild XP and rank progression.
+- Set the MiniBar default to off. The original collapse and always-on options
+  remain available.
+- Added or updated Spanish labels for core navigation and raid grouping.
+
+Static verification checks Lua 5.1 compilation, XML parsing, TOC entries,
+bundled dependencies, release metadata and private communications identifiers.
+In-game checks still required: fresh launch and OASIS coexistence, all four
+module surfaces and Discover switches, minimap and main branding, MiniBar
+settings over /reload, XP and badge awards across guild clients, isolation of
+guild synchronization, and Spanish layout.
+
+## 2026-11-30 — License audit
+
+- Compared the bundled addon with OASIS 0.6.715 and dated modified source.
+- Preserved upstream author credits and completed MIT and OFL notices.
+- Excluded two dungeon map textures with unverified redistribution rights.
+- Recorded outstanding editable source and generation inputs.

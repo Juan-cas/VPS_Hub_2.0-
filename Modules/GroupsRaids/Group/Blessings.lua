@@ -1,0 +1,239 @@
+-- Modified by Messihas and Momon for VPS Hub on 2026-11-30; see CHANGES.md. Upstream: OASIS 0.6.715.
+local _, hub = ...
+hub.ModuleLoader.RegisterBundledFile("VPSHub_GroupsRaids", function(...)
+-- Modified for VPS Hub, an independent fork of OASIS 0.6.715 (2026-11-30).
+-- Oasis: blessing plan (0.6.521) - which paladin blesses which class with which blessing
+--  * Tab "Blessings" on the My Group page: row per paladin, column per class in the group, click switches the blessing
+--  * "Suggestion" assigns automatically (Kings > Might/Wisdom > Salvation > Light > Sanctuary)
+--  * Plan is shared in the group channel ("GPB"); group leadership and the paladins themselves may change it
+local ADDON, ns = ...
+ns.ModuleFile("VPSHub_Group", function()
+local L = ns.L
+local K, C, Comm = ns.K, ns.K.C, ns.Comm
+local P = ns.Party
+local B = {}
+ns.Blessings = B
+
+-- Blessings (Classic spell IDs rank 1; name and icon come from the game)
+B.LIST = {
+    { key = "k", spell = 20217, short = "Kings" },
+    { key = "m", spell = 19740, short = "Might" },
+    { key = "w", spell = 19742, short = "Wisdom" },
+    { key = "s", spell = 1038, short = "Salvation" },
+    { key = "l", spell = 19977, short = "Light" },
+    { key = "r", spell = 20911, short = "Sanctuary" },
+}
+local BY = {}
+for _, b in ipairs(B.LIST) do BY[b.key] = b end
+local CLASSES = { "WARRIOR", "ROGUE", "HUNTER", "MAGE", "WARLOCK", "PRIEST", "DRUID", "SHAMAN", "PALADIN" }
+-- what each class prefers to receive (order)
+local WANT = {
+    WARRIOR = { "k", "m", "l", "r" }, ROGUE = { "k", "m", "s", "l" }, HUNTER = { "k", "m", "s", "w" },
+    MAGE = { "k", "w", "s", "l" }, WARLOCK = { "k", "w", "s", "l" }, PRIEST = { "k", "w", "s", "l" },
+    DRUID = { "k", "w", "s", "m" }, SHAMAN = { "k", "w", "s", "m" }, PALADIN = { "k", "w", "s", "m" },
+}
+B.plan = {}     -- [Paladin] = { [class] = key }
+
+local function spellName(id)
+    local n = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+    return ns.safe(n)
+end
+local function spellIcon(id)
+    local t = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
+    return ns.safe(t) or 134400
+end
+function B.Name(key) local b = BY[key] return b and (spellName(b.spell) or L[b.short]) or "-" end
+
+function B.Paladins()
+    local out = {}
+    for _, m in ipairs(P.Members()) do if m.class == "PALADIN" then out[#out + 1] = m end end
+    return out
+end
+function B.Classes()
+    local have, out = {}, {}
+    for _, m in ipairs(P.Members()) do if m.class then have[m.class] = true end end
+    for _, c in ipairs(CLASSES) do if have[c] then out[#out + 1] = c end end
+    return out
+end
+local function canEdit()
+    if ns.isGroupLead() then return true end
+    local _, cls = UnitClass("player")
+    return cls == "PALADIN"
+end
+B.CanEdit = canEdit
+
+-- Suggestion: each paladin takes one blessing for all classes, in order of preferences
+function B.Suggest()
+    local pals = B.Paladins()
+    B.plan = {}
+    for _, cls in ipairs(B.Classes()) do
+        local used = {}
+        for i, pm in ipairs(pals) do
+            local pick
+            for _, k in ipairs(WANT[cls] or { "k" }) do if not used[k] then pick = k break end end
+            if pick then
+                used[pick] = true
+                B.plan[pm.name] = B.plan[pm.name] or {}
+                B.plan[pm.name][cls] = pick
+            end
+        end
+    end
+    B.Share()
+end
+function B.Encode()
+    local parts = {}
+    for name, row in pairs(B.plan) do
+        local cs = {}
+        for cls, k in pairs(row) do cs[#cs + 1] = cls .. ":" .. k end
+        parts[#parts + 1] = name .. "=" .. table.concat(cs, ",")
+    end
+    return table.concat(parts, ";")
+end
+function B.Share()
+    if ns.groupChannel() then Comm.Group("GPB", B.Encode()) end
+    ns.RefreshPage("party")
+end
+local function mine()
+    local me = P.UnitName("player")
+    for n, row in pairs(B.plan) do if ns.SameName(n, me) then return row end end
+end
+B.Mine = mine
+local function announceMine()
+    local row = mine()
+    if not row then return end
+    local by = {}
+    for cls, k in pairs(row) do by[k] = by[k] or {} table.insert(by[k], (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cls]) or cls) end
+    local lines = {}
+    for k, list in pairs(by) do lines[#lines + 1] = B.Name(k) .. ": " .. table.concat(list, ", ") end
+    if #lines > 0 then K.Toast(L["Your blessing plan"], table.concat(lines, "\n"), C.accent) end
+end
+Comm.On("GPB", function(sender, _, s)
+    if type(s) ~= "string" or #s > 1500 or not P.InMyGroup(sender) then return end
+    -- only group leadership or paladins may set the plan
+    local ok = false
+    for _, m in ipairs(P.Members()) do
+        if ns.SameName(m.name, sender) and (m.class == "PALADIN" or (m.unit and UnitIsGroupLeader(m.unit)) or (m.unit and UnitIsGroupAssistant and UnitIsGroupAssistant(m.unit))) then ok = true end
+    end
+    if not ok then return end
+    local before = B.Encode()
+    local plan = {}
+    for name, rest in s:gmatch("([^=;]+)=([^;]*)") do
+        if #name <= 64 and not name:find("[|%c]") then
+            local row = {}
+            for cls, k in rest:gmatch("(%u+):(%l)") do if BY[k] then row[cls] = k end end
+            plan[name] = row
+        end
+    end
+    B.plan = plan
+    if B.Encode() ~= before then announceMine() end
+    ns.RefreshPage("party")
+end)
+ns.On("GROUP_ROSTER_UPDATE", function()
+    if not IsInGroup() then B.plan = {} return end
+    for n in pairs(B.plan) do if not P.InMyGroup(n) then B.plan[n] = nil end end
+end)
+
+------------------------------------------------------------------------
+-- Tab "Blessings"
+------------------------------------------------------------------------
+local cells = {}
+P.AddTab({
+    key = "bless", text = "Blessings",
+    build = function(p, a)
+        a.info = K.Text(a, 11, C.muted)
+        a.info:SetPoint("TOPLEFT", 4, 0)
+        a.info:SetPoint("RIGHT", -240, 0)
+        a.info:SetJustifyH("LEFT")
+        a.info:SetText(L["Click a cell to change the blessing. The group lead and the paladins may edit; everyone with VPS Hub sees the plan."])
+        a.sug = K.Button(a, L["Suggestion"], 100, 22, "ghost", function() if canEdit() then B.Suggest() end end)
+        a.sug:SetPoint("TOPRIGHT", -114, 2)
+        a.send = K.Button(a, L["To chat"], 104, 22, "ghost", function()
+            local parts = {}
+            for name, row in pairs(B.plan) do
+                local by = {}
+                for cls, k in pairs(row) do by[k] = by[k] or {} table.insert(by[k], (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cls]) or cls) end
+                local seg = {}
+                for k, l in pairs(by) do seg[#seg + 1] = B.Name(k) .. " > " .. table.concat(l, "/") end
+                parts[#parts + 1] = name:gsub("%-.*$", "") .. ": " .. table.concat(seg, ", ")
+            end
+            if #parts > 0 and ns.groupChannel() then ns.OfferChat(L["Blessing plan"], table.concat(parts, " | "), ns.groupChannel()) end
+        end)
+        a.send:SetPoint("TOPRIGHT", -4, 2)
+        a.grid = CreateFrame("Frame", nil, a)
+        a.grid:SetPoint("TOPLEFT", 0, -40)
+        a.grid:SetPoint("BOTTOMRIGHT", 0, 0)
+        a.empty = K.Text(a, 13, C.dim, "CENTER")
+        a.empty:SetPoint("TOP", 0, -100)
+    end,
+    refresh = function(p, a)
+        for _, c in ipairs(cells) do c:Hide() end
+        local pals, classes = B.Paladins(), B.Classes()
+        a.empty:SetShown(#pals == 0)
+        a.empty:SetText(L["No paladin in the group."])
+        a.sug:SetShown(#pals > 0 and canEdit())
+        a.send:SetShown(#pals > 0)
+        if #pals == 0 then return end
+        local n, CW, RH = 0, 64, 44
+        local function cell()
+            n = n + 1
+            local c = cells[n]
+            if not c then
+                c = CreateFrame("Button", nil, a.grid)
+                c.t = K.Text(c, 11, C.text, "CENTER")
+                c.t:SetPoint("CENTER")
+                c.ic = c:CreateTexture(nil, "ARTWORK")
+                c.ic:SetSize(26, 26)
+                c.ic:SetPoint("CENTER")
+                cells[n] = c
+            end
+            c:SetScript("OnClick", nil) c:SetScript("OnEnter", nil)
+            c.ic:Hide() c.t:SetText("")
+            c:Show()
+            return c
+        end
+        -- Header: classes
+        for j, cls in ipairs(classes) do
+            local c = cell()
+            c:SetSize(CW, 24)
+            c:SetPoint("TOPLEFT", 150 + (j - 1) * CW, 0)
+            local cr, cg, cb = ns.classColor(cls)
+            c.t:SetText((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cls]) or cls)
+            c.t:SetTextColor(cr or 1, cg or 1, cb or 1)
+        end
+        for i, pm in ipairs(pals) do
+            local y = -28 - (i - 1) * RH
+            local nm = cell()
+            nm:SetSize(140, RH)
+            nm:SetPoint("TOPLEFT", 0, y)
+            nm.t:SetText(pm.short)
+            local cr, cg, cb = ns.classColor("PALADIN")
+            nm.t:SetTextColor(cr or 1, cg or 1, cb or 1)
+            for j, cls in ipairs(classes) do
+                local c = cell()
+                c:SetSize(CW - 6, RH - 6)
+                c:SetPoint("TOPLEFT", 150 + (j - 1) * CW + 3, y - 3)
+                if not c.bg then c.bg = true P.glass(c, { 1, 1, 1, 0.03 }, { 1, 1, 1, 0.07 }, 6) end
+                local key = B.plan[pm.name] and B.plan[pm.name][cls]
+                local b = key and BY[key]
+                if b then c.ic:SetTexture(spellIcon(b.spell)) c.ic:Show() else c.t:SetText("|cff555555-|r") end
+                c:SetScript("OnEnter", function(self) K.ShowTip(self, { pm.short .. " > " .. ((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cls]) or cls), b and B.Name(b.key) or L["no blessing"], canEdit() and L["Click: next blessing, right-click: none"] or nil }) end)
+                c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                c:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+                c:SetScript("OnClick", function(_, btn)
+                    if not canEdit() then return end
+                    B.plan[pm.name] = B.plan[pm.name] or {}
+                    if btn == "RightButton" then B.plan[pm.name][cls] = nil
+                    else
+                        local idx = 0
+                        for x, bb in ipairs(B.LIST) do if bb.key == key then idx = x end end
+                        B.plan[pm.name][cls] = B.LIST[idx % #B.LIST + 1].key
+                    end
+                    B.Share()
+                end)
+            end
+        end
+    end,
+})
+
+end)
+end)

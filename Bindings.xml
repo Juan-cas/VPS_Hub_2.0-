@@ -1,0 +1,57 @@
+<!-- Modified by Messihas and Momon for VPS Hub on 2026-11-30; see CHANGES.md. Upstream: OASIS 0.6.715. -->
+<Bindings>
+	<Binding name="CLICK VPSHubMarkSecure:LeftButton" header="VPSHUB">
+	</Binding>
+	<Binding name="CLICK VPSHubMarkSecure:RightButton">
+	</Binding>
+	<Binding name="VPSHUB_TOGGLE">
+		VPSHub_KeyAction("VPSHUB_TOGGLE")
+	</Binding>
+	<Binding name="VPSHUB_TOPBAR">
+		VPSHub_KeyAction("VPSHUB_TOPBAR")
+	</Binding>
+	<Binding name="VPSHUB_SETTINGS">
+		VPSHub_KeyAction("VPSHUB_SETTINGS")
+	</Binding>
+	<Binding name="VPSHUB_EMOJI">
+		VPSHub_KeyAction("VPSHUB_EMOJI")
+	</Binding>
+	<Binding name="VPSHUB_HOME">
+		VPSHub_KeyAction("VPSHUB_HOME")
+	</Binding>
+	<Binding name="VPSHUB_MEMBERS">
+		VPSHub_KeyAction("VPSHUB_MEMBERS")
+	</Binding>
+	<Binding name="VPSHUB_CHAT">
+		VPSHub_KeyAction("VPSHUB_CHAT")
+	</Binding>
+	<Binding name="VPSHUB_GROUPS">
+		VPSHub_KeyAction("VPSHUB_GROUPS")
+	</Binding>
+	<Binding name="VPSHUB_RAID">
+		VPSHub_KeyAction("VPSHUB_RAID")
+	</Binding>
+	<Binding name="VPSHUB_PROFILE">
+		VPSHub_KeyAction("VPSHUB_PROFILE")
+	</Binding>
+	<Binding name="VPSHUB_BLIZZGUILD">
+		VPSHub_KeyAction("VPSHUB_BLIZZGUILD")
+	</Binding>
+	<Binding name="VPSHUB_INVITE">
+		VPSHub_KeyAction("VPSHUB_INVITE")
+	</Binding>
+	<Binding name="VPSHUB_GATHER_SYMBOLS">
+		VPSHub_KeyAction("VPSHUB_GATHER_SYMBOLS")
+	</Binding>
+	<Binding name="VPSHUB_GATHER_ARROW">
+		VPSHub_KeyAction("VPSHUB_GATHER_ARROW")
+	</Binding>
+	<Binding name="VPSHUB_GATHER_SPARKLE">
+		VPSHub_KeyAction("VPSHUB_GATHER_SPARKLE")
+	</Binding>
+	<Binding name="VPSHUB_GATHER_SWITCH">
+		VPSHub_KeyAction("VPSHUB_GATHER_SWITCH")
+	</Binding>
+	<Binding name="CLICK VPSHubQuestTargetButton:LeftButton">
+	</Binding>
+</Bindings>

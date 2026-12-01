@@ -1,0 +1,55 @@
+-- Modified by Messihas and Momon for VPS Hub on 2026-11-30; see CHANGES.md. Upstream: OASIS 0.6.715.
+-- Modified for VPS Hub, an independent fork of OASIS 0.6.715 (2026-11-30).
+-- Oasis: guild tools (0.6.519)
+--  * Invite players into the guild by name (Members page, key binding, /vps einladen Name)
+--  * Open Blizzard's guild window (ranks, permissions, guild bank permissions) - even when J is bound to Oasis
+-- The guild bank itself can only be opened at the banker (Blizzard restriction).
+local ADDON, ns = ...
+local L = ns.L
+local GT = {}
+ns.GuildTools = GT
+
+function GT.CanInvite()
+    return (IsInGuild and IsInGuild()) and (CanGuildInvite and ns.safe(CanGuildInvite())) and true or false
+end
+
+function GT.Invite(name)
+    name = (name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then return end
+    if not GT.CanInvite() then ns.print(L["You are not allowed to invite players to the guild."]) return end
+    if C_GuildInfo and C_GuildInfo.Invite then pcall(C_GuildInfo.Invite, name) elseif GuildInvite then pcall(GuildInvite, name) end
+    ns.print((L["Guild invite sent to %s."]):format(name))
+end
+
+-- NEVER assign "StaticPopupDialogs = ..." (see GuildInfo.lua)
+StaticPopupDialogs["VPSHUB_GUILD_INVITE"] = {
+    text = "%s", button1 = ACCEPT or "OK", button2 = CANCEL or "Cancel", hasEditBox = true, maxLetters = 64,
+    OnShow = function(self)
+        local eb = self.editBox or self.EditBox
+        if not eb then return end
+        local t = ""
+        if UnitExists("target") and UnitIsPlayer("target") and not UnitIsUnit("target", "player") then t = ns.safe(GetUnitName("target", true)) or "" end
+        eb:SetText(t) eb:HighlightText() eb:SetFocus()
+    end,
+    OnAccept = function(self) local eb = self.editBox or self.EditBox GT.Invite(eb and eb:GetText()) end,
+    EditBoxOnEnterPressed = function(self) local p = self:GetParent() if p.button1 then p.button1:Click() end end,
+    EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+    timeout = 0, whileDead = true, hideOnEscape = true,
+}
+function GT.AskInvite()
+    if not GT.CanInvite() then ns.print(L["You are not allowed to invite players to the guild."]) return end
+    StaticPopup_Show("VPSHUB_GUILD_INVITE", L["Player name (your target is suggested):"])
+end
+
+function GT.OpenBlizzard()
+    if InCombatLockdown and InCombatLockdown() then ns.print(L["Not possible in combat - try again shortly."]) return end
+    if ns.HideMain and ns.MainShown and ns.MainShown() then ns.HideMain() end
+    if ToggleGuildFrame then ToggleGuildFrame()
+    elseif ToggleCommunitiesFrame then ToggleCommunitiesFrame()
+    elseif CommunitiesFrame and ShowUIPanel then ShowUIPanel(CommunitiesFrame) end
+end
+
+ns.slash.einladen = function(arg) if arg and arg ~= "" then GT.Invite(arg) else GT.AskInvite() end end
+ns.slash.invite = ns.slash.einladen
+ns.slash.gilde = function() GT.OpenBlizzard() end
+ns.slash.guild = ns.slash.gilde

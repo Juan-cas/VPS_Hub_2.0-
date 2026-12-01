@@ -1,0 +1,956 @@
+-- Modified by Messihas and Momon for VPS Hub on 2026-11-30; see CHANGES.md. Upstream: OASIS 0.6.715.
+-- Modified for VPS Hub, an independent fork of OASIS 0.6.715 (2026-11-30).
+-- Oasis: rewards for the Oasis rank, weekly tasks, XP weekend, XP bar on the window
+-- Rewards: designs (accent colors), rank fanfares, deathroll dice, rank jewel + shimmer in guild chat,
+-- special (animated) guild emojis.
+local ADDON, ns = ...
+local L = ns.L
+local K, C, Store = ns.K, ns.K.C, ns.Store
+
+local RW = {}
+ns.Rewards = RW
+local function S() return ns.db.settings end
+local function myLevel() return ns.Rank and ns.Rank.Mine().level or 1 end
+
+------------------------------------------------------------------------
+-- Reward bar
+------------------------------------------------------------------------
+-- one reward every 2 ranks (50 in total)
+local function E(n) return "Besondere Emojis " .. n end
+RW.LIST = {
+    { lvl = 2, kind = "bg", key = "abend", name = "Background: Sunset", desc = "New background for your Oasigram posts" },
+    { lvl = 8, kind = "emoji", key = "emoji8", name = E("I"), desc = "The first animated guild emojis" },
+    { lvl = 10, kind = "sound", key = "wow_levelup", name = "Fanfare: Level up", desc = "New sound on rank-up" },
+    { lvl = 12, kind = "theme", key = "smaragd", name = "Design: Emerald VPS Hub", desc = "Green accent color for all of VPS Hub", hex = "3fdc8a" },
+    { lvl = 14, kind = "bg", key = "gewitter", name = "Background: Thunderstorm", desc = "With lightning - for your Oasigram posts" },
+    { lvl = 16, kind = "emoji", key = "emoji16", name = E("II"), desc = "More animated guild emojis" },
+    { lvl = 20, kind = "sound", key = "wow_mission", name = "Fanfare: Triumph", desc = "New sound on rank-up" },
+    { lvl = 22, kind = "bg", key = "polar", name = "Background: Aurora", desc = "Shimmering northern lights for your posts" },
+    { lvl = 24, kind = "theme", key = "sunset", name = "Design: Sunset", desc = "Orange accent color for all of VPS Hub", hex = "ff7a3d" },
+    { lvl = 26, kind = "emoji", key = "emoji26", name = E("III"), desc = "More animated guild emojis" },
+    { lvl = 30, kind = "chat", key = "chatgem", name = "Rank gem in guild chat", desc = "Your rank jewel glows in front of your name" },
+    { lvl = 32, kind = "bg", key = "vulkan", name = "Background: Volcano", desc = "Flickering embers for your posts" },
+    { lvl = 34, kind = "sound", key = "horn", name = "Fanfare: War horn", desc = "New sound on rank-up" },
+    { lvl = 36, kind = "emoji", key = "emoji36", name = E("IV"), desc = "More animated guild emojis" },
+    { lvl = 40, kind = "theme", key = "gold", name = "Design: Gold", desc = "Golden accent color for all of VPS Hub", hex = "ffc83d" },
+    { lvl = 42, kind = "bg", key = "sterne", name = "Background: Starry Night", desc = "Twinkling stars for your posts" },
+    { lvl = 44, kind = "sound", key = "trommel", name = "Fanfare: War drum", desc = "New sound on rank-up" },
+    { lvl = 46, kind = "theme", key = "ozean", name = "Design: Ocean", desc = "Deep blue accent color for all of VPS Hub", hex = "3aa0ff" },
+    { lvl = 48, kind = "emoji", key = "emoji48", name = E("V"), desc = "More animated guild emojis" },
+    { lvl = 52, kind = "bg", key = "tiefsee", name = "Background: Deep Sea", desc = "Blue depths for your posts" },
+    { lvl = 54, kind = "sound", key = "glocke", name = "Fanfare: Bell", desc = "New sound on rank-up" },
+    { lvl = 56, kind = "theme", key = "rose", name = "Design: Rose Garden", desc = "Pink accent color for all of VPS Hub", hex = "ff6fb1" },
+    { lvl = 60, kind = "theme", key = "night", name = "Design: Night Desert", desc = "Midnight blue accent color for all of VPS Hub", hex = "6f63ff" },
+    { lvl = 62, kind = "emoji", key = "emoji62", name = E("VI"), desc = "More animated guild emojis" },
+    { lvl = 64, kind = "bg", key = "kristall", name = "Background: Crystal Cave", desc = "Violet crystal light for your posts" },
+    { lvl = 66, kind = "sound", key = "wow_quest", name = "Fanfare: Quest Complete", desc = "New sound on rank-up" },
+    { lvl = 70, kind = "chat", key = "chatshine", name = "Shimmering name", desc = "Your name shines in guild chat in your frame color" },
+    { lvl = 72, kind = "bg", key = "gold", name = "Background: Gold Dust", desc = "Glittering gold dust for your posts" },
+    { lvl = 76, kind = "emoji", key = "emoji76", name = E("VII"), desc = "More animated guild emojis" },
+    { lvl = 78, kind = "theme", key = "lava", name = "Design: Lava", desc = "Glowing red accent color for all of VPS Hub", hex = "ff3d1f" },
+    { lvl = 80, kind = "theme", key = "diamond", name = "Design: Diamond", desc = "Ice-clear accent color for all of VPS Hub", hex = "8fe6ff" },
+    { lvl = 82, kind = "sound", key = "wow_ready", name = "Fanfare: Ready Check", desc = "New sound on rank-up" },
+    { lvl = 84, kind = "bg", key = "astral", name = "Background: Astral Plane", desc = "A shimmering astral plane for your posts" },
+    { lvl = 88, kind = "theme", key = "jade", name = "Design: Jade", desc = "Jade green accent color for all of VPS Hub", hex = "2fd1b0" },
+    { lvl = 92, kind = "emoji", key = "emoji92", name = E("VIII"), desc = "The rarest guild emojis" },
+    { lvl = 94, kind = "theme", key = "silber", name = "Design: Moonsilver", desc = "Silver accent color for all of VPS Hub", hex = "c9d4e8" },
+    { lvl = 96, kind = "bg", key = "legende", name = "Background: Legend", desc = "The backdrop of legends" },
+    { lvl = 98, kind = "sound", key = "erfolg", name = "Fanfare: VPS Hub Triumph", desc = "New sound on rank-up" },
+    { lvl = 100, kind = "theme", key = "heart", name = "Design: Heart of VPS Hub", desc = "The color of legends", hex = "ff4f8a" },
+}
+RW.byKey = {}
+for _, r in ipairs(RW.LIST) do RW.byKey[r.kind .. ":" .. r.key] = r end
+function RW.Unlocked(kind, key, level)
+    local r = RW.byKey[kind .. ":" .. key]
+    return r ~= nil and (level or myLevel()) >= r.lvl
+end
+local KIND_ICON = { brachland = "chat", emoji = "chat", dice = "deathroll", sound = "settings", theme = "home", chat = "chat", bg = "insta" }
+local KIND_NAME = { brachland = "Fun", emoji = "Emojis", dice = "Dice", sound = "Fanfare", theme = "Theme", chat = "Guild chat", bg = "Oasigram" }
+
+-- Equip (unlocked only)
+function RW.Equip(r)
+    if not r or myLevel() < r.lvl then return end
+    local s = S()
+    if r.kind == "theme" then
+        s.accent = r.hex      -- only the color; the design (settings.theme) stays
+        if ns.Admin and ns.Admin.ApplyAccent then ns.Admin.ApplyAccent(r.hex) end
+    elseif r.kind == "sound" then
+        s.rankSound = r.key
+        if ns.Sound then ns.Sound.PlayChoice(r.key) end
+    elseif r.kind == "dice" then
+        s.diceDesign = r.key
+    end
+    ns.RefreshPage("rank")
+end
+function RW.IsEquipped(r)
+    local s = S()
+    if r.kind == "theme" then return s.accent == r.hex end
+    if r.kind == "sound" then return s.rankSound == r.key end
+    if r.kind == "dice" then return s.diceDesign == r.key end
+    return myLevel() >= r.lvl
+end
+function RW.Unequip(kind)
+    local s = S()
+    if kind == "theme" then s.accent = "" if ns.Admin then ns.Admin.ApplyAccent("") end
+    elseif kind == "sound" then s.rankSound = nil
+    elseif kind == "dice" then s.diceDesign = nil end
+    ns.RefreshPage("rank")
+end
+-- Color of own deathroll dice (nil = normal)
+function RW.DiceColor()
+    local k = ns.db and S().diceDesign
+    local r = k and RW.byKey["dice:" .. k]
+    return (r and myLevel() >= r.lvl) and r.color or nil
+end
+function RW.RankSound()
+    local k = ns.db and S().rankSound
+    return (k and RW.Unlocked("sound", k)) and k or nil
+end
+
+------------------------------------------------------------------------
+-- Guild chat: rank jewel from 30, shimmering name from 70 (for everyone with a rank, others too)
+------------------------------------------------------------------------
+local MASK = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
+ns.GuildOption({ page = "insta", key = "rwGem", default = true, label = "Rank gem in guild chat",
+    desc = "Shows a gem from VPS Hub rank 30 and a shimmering name from rank 70 in the VPS Hub guild chat" })
+function RW.ChatName(name, plain)
+    if ns.GuildOpt("rwGem") == false then return nil end
+    local lvl = ns.Rank and ns.Rank.Of(name)
+    if not lvl or lvl < 30 then return nil end
+    local c = ns.Rank.Frame(lvl).color
+    local gem = ("|T%s:10:10:0:0:64:64:0:64:0:64:%d:%d:%d|t "):format(MASK, c[1] * 255, c[2] * 255, c[3] * 255)
+    if lvl < 70 then return gem .. plain end
+    -- Shimmer: letters cycle from the frame color to white and back
+    local chars = {}
+    for ch in ns.short(name):gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end
+    local out = {}
+    for i, ch in ipairs(chars) do
+        local t = 0.5 + 0.5 * math.sin(i / math.max(1, #chars) * math.pi)
+        out[i] = ("|cff%02x%02x%02x"):format((c[1] + (1 - c[1]) * t * 0.7) * 255, (c[2] + (1 - c[2]) * t * 0.7) * 255, (c[3] + (1 - c[3]) * t * 0.7) * 255) .. ch .. "|r"
+    end
+    return gem .. table.concat(out)
+end
+
+------------------------------------------------------------------------
+-- Special emojis: animated guild emojis are unlocked by rank
+------------------------------------------------------------------------
+local EMOJI_STEPS = { 10, 18, 26, 34, 44, 56, 70, 85 }   -- 0.6.439
+local STATIC_STEPS = { 2, 4, 7, 10, 14 }   -- 0.6.439: from rank 2   -- 0.6.417: normal guild emojis also only from a rank (locked without rank)
+local emojiLock
+function RW.EmojiLevel(e)
+    -- 0.6.532: own guild emoji -> level from the guild leadership's approval (not from the files)
+    local own = type(e) == "table" and type(e[1]) == "string" and e[1]:match("^x\\(.+)$")
+    if own and ns.MediaPack and not ns.MediaPack.publishing then
+        local lk = ns.MediaPack.EmojiLock(own)
+        if lk then return lk end
+    end
+    -- own emoji of a guild with fixed rank ("@20" in the file name, Oasis_Emojis)
+    if type(e) == "table" and e.lvl then return e.lvl end
+    if not emojiLock then
+        emojiLock = {}
+        -- 0.6.442: all guild emojis spread evenly over ranks 2 to 100 (normal first, animated after)
+        local stat, anim = {}, {}
+        for _, cat in ipairs(ns.Emoji and ns.Emoji.CATS or {}) do
+            if cat.custom then for _, x in ipairs(cat.items or {}) do
+                if x.n and x.n > 1 then anim[#anim + 1] = x else stat[#stat + 1] = x end
+            end end
+        end
+        local function byCode(a, b) return tostring(a[2]) < tostring(b[2]) end
+        table.sort(stat, byCode) table.sort(anim, byCode)
+        local all = {}
+        for _, x in ipairs(stat) do all[#all + 1] = x end
+        for _, x in ipairs(anim) do all[#all + 1] = x end
+        local n = #all
+        for i, x in ipairs(all) do emojiLock[x] = (n > 1) and (2 + math.floor((i - 1) * 98 / (n - 1) + 0.5)) or 2 end
+    end
+    return emojiLock[e]
+end
+
+------------------------------------------------------------------------
+-- XP bonus (weekly tasks) and XP weekend
+------------------------------------------------------------------------
+function RW.GiveXP(n, reason)
+    ns.db.rankBonus = (ns.db.rankBonus or 0) + n
+    if ns.Rank then
+        ns.Rank.Float(("+%d %s"):format(n, L["VPS Hub XP"]) .. (reason and ("  |cffffffff" .. reason .. "|r") or ""))
+        ns.After(0.5, function() ns.Rank.Update(false, true) end)
+    end
+end
+-- Double XP: set by the guild leadership (time, until when)
+function RW.DoubleUntil()
+    local cfg = ns.Admin and ns.Admin.Cfg()
+    local t = cfg and tonumber(cfg.xp2) or 0
+    local s = cfg and tonumber(cfg.xp2s) or 0
+    return (t > ns.now() and s <= ns.now()) and t or nil
+end
+-- scheduled Double XP (start in the future): start, end
+function RW.DoublePlanned()
+    local cfg = ns.Admin and ns.Admin.Cfg()
+    local s = cfg and tonumber(cfg.xp2s) or 0
+    local t = cfg and tonumber(cfg.xp2) or 0
+    if s > ns.now() and t > s then return s, t end
+end
+
+------------------------------------------------------------------------
+-- Weekly tasks: 3 per week, the same for the whole guild
+------------------------------------------------------------------------
+RW.POOL = {
+    { stat = "groupMin", need = 60, text = "60 minutes in a group with guild members" },
+    { stat = "crafted", need = 1, text = "Craft an order for someone" },
+    { stat = "signups", need = 1, text = "Accept a guild event" },
+    { stat = "questsGroup", need = 5, text = "Turn in 5 quests together with the guild" },
+    { stat = "joined", need = 1, text = "Join a guild group" },
+    { stat = "lfgStarted", need = 1, text = "Start a group search a guild member joins" },
+    { stat = "hugs", need = 5, text = "Hug or cheer 5 different guild members" },
+    { stat = "chat", need = 20, text = "20 messages in guild chat" },
+    { stat = "bossCrew", need = 1, text = "Defeat a boss with the guild" },
+    { stat = "daysOnline", need = 3, text = "Be online on 3 days" },
+    { stat = "gz", need = 3, text = "Congratulate 3 different people" },
+    { stat = "dungeonRuns", need = 1, text = "Kill a dungeon boss with 3+ guild members" },
+    { stat = "rez", need = 1, text = "Resurrect a guild member" },
+    { stat = "helped", need = 1, text = "Give someone an item they need" },
+    { stat = "trades", need = 2, text = "Trade with 2 different guild members" },
+}
+local TASK_XP, ALL_XP = 150, 200
+local function weekKey() return date("%Y-%W") end
+local function stats()
+    local ok, s = pcall(ns.Badges.accountStats)
+    return ok and s or {}
+end
+function RW.Week()
+    local W = ns.db.weekly
+    local key = weekKey()
+    if not W or W.week ~= key then
+        -- same tasks for everyone: selection from the calendar week
+        local seed = tonumber(ns.hash(key), 16) or 1
+        local picks, used = {}, {}
+        local i = 0
+        while #picks < 3 and i < 50 do
+            local idx = (seed + i * 7919) % #RW.POOL + 1
+            if not used[idx] then used[idx] = true picks[#picks + 1] = idx end
+            i = i + 1
+        end
+        local s = stats()
+        local base = {}
+        for _, idx in ipairs(picks) do base[idx] = s[RW.POOL[idx].stat] or 0 end
+        W = { week = key, picks = picks, base = base, done = {} }
+        ns.db.weekly = W
+    end
+    return W
+end
+-- Against exploits: these tasks only count via RW.Credit (strict rules, each person only once per week)
+RW.STRICT = {
+    dungeonRuns = true, gz = true, rez = true, trades = true, hugs = true, chat = true,
+    joined = true, lfgStarted = true, groupMin = true, questsGroup = true, signups = true, crafted = true,
+}
+function RW.Credit(stat, partner, n)
+    if not (ns.db and stat) then return end
+    local W = RW.Week()
+    W.prog = W.prog or {}
+    W.seen = W.seen or {}
+    if partner and partner ~= "" then
+        local key = stat .. "|" .. tostring(partner):lower()
+        if W.seen[key] then return end
+        W.seen[key] = true
+    end
+    W.prog[stat] = (W.prog[stat] or 0) + (n or 1)
+    RW.CheckTasks()
+end
+function RW.Tasks()
+    local W = RW.Week()
+    local s = stats()
+    local out = {}
+    for _, idx in ipairs(W.picks) do
+        local t = RW.POOL[idx]
+        local have
+        if RW.STRICT[t.stat] then have = (W.prog and W.prog[t.stat]) or 0
+        else have = math.max(0, (s[t.stat] or 0) - (W.base[idx] or 0)) end
+        out[#out + 1] = { idx = idx, text = L[t.text], have = math.min(have, t.need), need = t.need, done = W.done[idx] and true or false }
+    end
+    return out
+end
+function RW.CheckTasks()
+    if not (ns.db and ns.Badges and ns.Badges.accountStats) then return end
+    local W = RW.Week()
+    local all = true
+    for _, t in ipairs(RW.Tasks()) do
+        if t.have >= t.need and not W.done[t.idx] then
+            W.done[t.idx] = true
+            if ns.Sound then ns.Sound.Next("badge") end
+            K.Toast(L["Weekly task done!"], t.text .. "  |cffffd24a+" .. TASK_XP .. " XP|r", C.amber, function() ns.ShowPage("rank") end)
+            RW.GiveXP(TASK_XP, L["Weekly goal"])
+        end
+        if not W.done[t.idx] then all = false end
+    end
+    if all and not W.allDone then
+        W.allDone = true
+        ns.After(2, function()
+            K.Toast(L["All weekly tasks done!"], "|cffffd24a+" .. ALL_XP .. " XP " .. L["Bonus"] .. "|r", C.amber)
+            RW.GiveXP(ALL_XP, L["Weekly bonus"])
+        end)
+    end
+end
+function RW.WeekSummary()
+    local ok, W = pcall(RW.Week)
+    if not ok or not W then return nil end
+    local n = 0
+    for _ in pairs(W.done or {}) do n = n + 1 end
+    return W.week .. ":" .. n
+end
+function RW.WeekLeft()
+    -- until Monday 0:00
+    local t = date("*t", ns.now())
+    local wd = (t.wday + 5) % 7   -- 0 = Monday
+    local secs = (7 - wd) * 86400 - (t.hour * 3600 + t.min * 60 + t.sec)
+    return math.max(0, secs)
+end
+
+------------------------------------------------------------------------
+-- XP bar at the bottom of the main window (always visible)
+------------------------------------------------------------------------
+function RW.AttachBar(main, sidebar)
+    -- 0.6.187: ornament style in one row - gold diamond as emblem, "Rank N" + title, bar with gold edge,
+    -- diamonds at the ends and at the current state, XP on the right
+    local b = CreateFrame("Button", nil, main)
+    b:SetPoint("BOTTOMLEFT", (sidebar or 200) + 16, 6)
+    b:SetPoint("BOTTOMRIGHT", -16, 6)
+    b:SetHeight(26)
+    b:SetFrameLevel(main:GetFrameLevel() + 20)
+    local GOLD = { 1, 0.78, 0.36 }
+    local H = 8
+    local function diamond(parent, size, c, layer, sub)
+        local d = parent:CreateTexture(nil, layer or "OVERLAY", nil, sub or 2)
+        d:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+        d:SetSize(size, size)
+        if d.SetRotation then pcall(d.SetRotation, d, math.pi / 4) end
+        return d
+    end
+    -- Emblem left: diamond with dark core and soft glow
+    b.emGlow = b:CreateTexture(nil, "BACKGROUND")
+    b.emGlow:SetTexture(ns.MEDIA .. "softglow") b.emGlow:SetBlendMode("ADD")
+    b.emGlow:SetVertexColor(1, 0.7, 0.3) b.emGlow:SetSize(40, 30) b.emGlow:SetAlpha(0.5)
+    b.em = diamond(b, 14, GOLD, "ARTWORK", 1)
+    b.em:SetPoint("LEFT", 6, 0)
+    b.emIn = diamond(b, 8, { 0.14, 0.08, 0.03 }, "ARTWORK", 2)
+    b.emIn:SetPoint("CENTER", b.em)
+    b.emDot = diamond(b, 3, { 1, 0.95, 0.75 }, "ARTWORK", 3)
+    b.emDot:SetPoint("CENTER", b.em)
+    b.emGlow:SetPoint("CENTER", b.em)
+    -- 0.6.421: rank badge with number instead of the diamond
+    if K.RankEmblem then
+        b.badge = K.RankEmblem(b, 26)
+        b.badge:SetPoint("CENTER", b.em)
+        b.em:SetAlpha(0) b.emIn:SetAlpha(0) b.emDot:SetAlpha(0) b.emGlow:SetAlpha(0)
+    end
+    b.lbl = K.Text(b, 11, GOLD)
+    b.lbl:SetPoint("LEFT", b.em, "RIGHT", 12, 0)
+    b.title = K.Text(b, 11, { 0.86, 0.86, 0.88 })
+    b.title:SetPoint("LEFT", b.lbl, "RIGHT", 8, 0)
+    b.text = K.Text(b, 10, { 0.8, 0.8, 0.82 }, "RIGHT")
+    b.text:SetPoint("RIGHT", -6, 0)
+    b.x2 = K.Text(b, 10, C.amber, "RIGHT")
+    b.x2:SetPoint("RIGHT", b.text, "LEFT", -14, 0)
+    -- Bar area between title and XP
+    local area = CreateFrame("Frame", nil, b)
+    area:SetHeight(H + 4)
+    area:SetPoint("LEFT", b.title, "RIGHT", 22, 0)
+    area:SetPoint("RIGHT", b.text, "LEFT", -22, 0)
+    b.area = area
+    area.bg = area:CreateTexture(nil, "BACKGROUND")
+    area.bg:SetAllPoints() area.bg:SetColorTexture(0.03, 0.03, 0.035, 0.9)
+    K.Border(area, { GOLD[1], GOLD[2], GOLD[3], 0.45 })
+    b.endL = diamond(b, 7, GOLD) b.endL:SetPoint("CENTER", area, "LEFT", -7, 0)
+    b.endR = diamond(b, 7, GOLD) b.endR:SetPoint("CENTER", area, "RIGHT", 7, 0)
+    b.fill = area:CreateTexture(nil, "ARTWORK")
+    b.fill:SetPoint("TOPLEFT", 2, -2) b.fill:SetPoint("BOTTOMLEFT", 2, 2)
+    b.fill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    if not (b.fill.SetGradient and CreateColor and pcall(b.fill.SetGradient, b.fill, "HORIZONTAL", CreateColor(0.7, 0.42, 0.1, 1), CreateColor(1, 0.86, 0.42, 1))) then
+        b.fill:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 1)
+    end
+    b.fill:SetWidth(1)
+    b.track = area.bg
+    -- Gloss inside the fill
+    b.clip = CreateFrame("Frame", nil, area)
+    b.clip:SetClipsChildren(true)
+    b.clip:SetPoint("TOPLEFT", 2, -2) b.clip:SetPoint("BOTTOMLEFT", 2, 2)
+    b.clip:SetWidth(1)
+    b.shine = b.clip:CreateTexture(nil, "OVERLAY")
+    b.shine:SetTexture(ns.MEDIA .. "shine") b.shine:SetBlendMode("ADD")
+    b.shine:SetSize(70, H) b.shine:SetVertexColor(1, 0.95, 0.75) b.shine:SetAlpha(0.25)
+    -- Diamond at the current state
+    b.glow = area:CreateTexture(nil, "OVERLAY")
+    b.glow:SetTexture(ns.MEDIA .. "softglow") b.glow:SetBlendMode("ADD")
+    b.glow:SetSize(30, 22) b.glow:SetVertexColor(1, 0.8, 0.35)
+    b.tip = diamond(area, 9, { 1, 0.92, 0.6 }, "OVERLAY", 3)
+    b.tipIn = diamond(area, 4, { 0.3, 0.16, 0.04 }, "OVERLAY", 4)
+    local function place(x)
+        local w = math.max(1, x)
+        b.fillX = w
+        b.fill:SetWidth(w)
+        b.clip:SetWidth(w)
+        b.tip:ClearAllPoints() b.tip:SetPoint("CENTER", area, "LEFT", 2 + w, 0)
+        b.tipIn:ClearAllPoints() b.tipIn:SetPoint("CENTER", b.tip)
+        b.glow:ClearAllPoints() b.glow:SetPoint("CENTER", b.tip)
+    end
+    b.t = 0
+    b:SetScript("OnUpdate", function(self, el)
+        if ns.db and ns.db.settings.noAnim then self.shine:Hide() self.glow:SetAlpha(0.6) return end
+        self.t = self.t + el
+        local fx = self.fillX or 0
+        local q = (self.t % 6) / 6
+        self.shine:Show()
+        self.shine:ClearAllPoints()
+        self.shine:SetPoint("LEFT", self.clip, "LEFT", -70 + (fx + 70) * q, 0)
+        self.glow:SetAlpha(0.45 + 0.15 * math.sin(self.t * 1.6))
+    end)
+    local function innerW() local w = area:GetWidth() or 0 return math.max(10, w - 4) end
+    area:SetScript("OnSizeChanged", function() if b.pct then place(innerW() * b.pct) end end)
+    function b:Update(animate)
+        local r = ns.Rank and ns.Rank.Mine()
+        if not r then self:Hide() return end
+        self.lbl:SetText((L["Rank %d"]):format(r.level))
+        if self.badge then self.badge:SetRank(r.level) self.badge:Show() end
+        self.title:SetText(r.title or "")
+        self.text:SetText(r.need and ((r.into or 0) .. " / " .. r.need .. " XP") or ((r.xp or r.into or 0) .. " XP"))   -- 0.6.563: highest rank has no "need"
+        local until2 = RW.DoubleUntil()
+        self.x2:SetText(until2 and ("2x XP  ·  " .. L["XP weekend"]) or "")
+        local w = innerW()
+        local pct = math.min(1, r.into / math.max(1, r.need))
+        local from = (self.pct or 0) * w
+        self.pct = pct
+        local target = w * pct
+        if animate and math.abs(from - target) > 1 then
+            K.Tween(self.fill, 0.8, function(q) place(from + (target - from) * q) end)
+        else
+            place(target)
+        end
+    end
+    b:SetScript("OnShow", function(self) self:Update() end)
+    b:SetScript("OnEnter", function(self)
+        local r = ns.Rank and ns.Rank.Mine()
+        if not r then return end
+        local lines = { (L["VPS Hub rank %d"]):format(r.level) .. "  -  " .. r.title, (L["%d / %d XP to the next rank"]):format(r.into, r.need) }
+        if RW.DoubleUntil() then lines[#lines + 1] = "|cffffd24a" .. L["Double XP: double VPS Hub XP!"] .. "|r" end
+        lines[#lines + 1] = "|cff888888" .. L["Click: rank, rewards and weekly tasks"] .. "|r"
+        K.ShowTip(self, lines)
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnClick", function() ns.ShowPage("rank") end)
+    RW.bar = b
+    b:Update()
+    return b
+end
+ns.Listen("RANK", function() if RW.bar then RW.bar:Update(true) end end)
+
+------------------------------------------------------------------------
+-- Player card at the bottom of the Oasis window: portrait in rank frame, level, name + class,
+-- level bar (game XP) and Oasis rank bar - replaces the thin XP bar
+------------------------------------------------------------------------
+local function bar(parent, colorA, colorB)
+    local b = CreateFrame("Frame", nil, parent)
+    b:SetHeight(8)
+    b.track = b:CreateTexture(nil, "BACKGROUND")
+    b.track:SetAllPoints()
+    b.track:SetColorTexture(0, 0, 0, 0.55)
+    K.Border(b, { 0.22, 0.22, 0.24, 1 })
+    -- Gloss on the upper half
+    b.shine = b:CreateTexture(nil, "OVERLAY", nil, 1)
+    b.shine:SetPoint("TOPLEFT")
+    b.shine:SetPoint("TOPRIGHT")
+    b.shine:SetHeight(3)
+    b.shine:SetColorTexture(1, 1, 1, 0.08)
+    -- Tenth marks
+    b.ticks = {}
+    for i = 1, 9 do
+        local t = b:CreateTexture(nil, "OVERLAY", nil, 2)
+        t:SetColorTexture(0, 0, 0, 0.45)
+        t:SetWidth(1)
+        t:SetPoint("TOP")
+        t:SetPoint("BOTTOM")
+        b.ticks[i] = t
+    end
+    b:SetScript("OnSizeChanged", function(self, w)
+        for i, t in ipairs(self.ticks) do t:ClearAllPoints() t:SetPoint("TOPLEFT", self, "TOPLEFT", w * i / 10, 0) t:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", w * i / 10, 0) end
+    end)
+    b.fill = b:CreateTexture(nil, "ARTWORK")
+    b.fill:SetPoint("TOPLEFT")
+    b.fill:SetPoint("BOTTOMLEFT")
+    b.fill:SetWidth(1)
+    if not K.Gradient(b.fill, "HORIZONTAL", colorA, colorB) then b.fill:SetColorTexture(colorB[1], colorB[2], colorB[3], 1) end
+    b.spark = b:CreateTexture(nil, "OVERLAY")
+    b.spark:SetTexture(MASK)
+    b.spark:SetSize(14, 14)
+    b.spark:SetBlendMode("ADD")
+    b.spark:SetVertexColor(1, 0.95, 0.8)
+    function b:Set(pct, animate)
+        pct = math.max(0, math.min(1, pct or 0))
+        local w = self:GetWidth()
+        if not w or w < 10 then w = 300 end
+        local target = math.max(1, w * pct)
+        local from = self.fill:GetWidth() or 1
+        local function place(x)
+            self.fill:SetWidth(math.max(1, x))
+            self.spark:ClearAllPoints()
+            self.spark:SetPoint("CENTER", self, "LEFT", math.max(1, x), 0)
+            self.spark:SetShown(pct > 0 and pct < 1)
+        end
+        if animate and math.abs(from - target) > 1 then
+            K.Tween(self.fill, 0.8, function(q) place(from + (target - from) * q) end)
+        else
+            place(target)
+        end
+    end
+    return b
+end
+
+function RW.AttachCard(main)
+    local c = CreateFrame("Button", nil, main)
+    c:SetPoint("TOPLEFT", main, "BOTTOMLEFT", 0, -4)
+    c:SetPoint("TOPRIGHT", main, "BOTTOMRIGHT", 0, -4)
+    c:SetHeight(88)   -- a little space below the rank bar
+    c.bg = K.Fill(c, C.bg)
+    K.Border(c, C.line)
+    c.glow = c:CreateTexture(nil, "BORDER")
+    c.glow:SetAllPoints()
+    if not K.Gradient(c.glow, "HORIZONTAL", { C.accent[1], C.accent[2], C.accent[3], 0.07 }, { 0, 0, 0, 0 }) then c.glow:Hide() end
+    c.hl = c:CreateTexture(nil, "HIGHLIGHT")
+    c.hl:SetAllPoints()
+    c.hl:SetColorTexture(1, 1, 1, 0.03)
+
+    -- Portrait in rank frame + level
+    c.rf = K.RankFrame(c, 50, "circle")
+    c.rf:SetPoint("CENTER", c, "LEFT", 44, 0)
+    c.face = c.rf:CreateTexture(nil, "ARTWORK", nil, 3)
+    c.face:SetSize(48, 48)
+    c.face:SetPoint("CENTER")
+    pcall(c.face.SetMask, c.face, MASK)
+    c.lvlBg = c.rf:CreateTexture(nil, "OVERLAY", nil, 5)
+    c.lvlBg:SetTexture(MASK)
+    c.lvlBg:SetSize(18, 18)
+    c.lvlBg:SetPoint("CENTER", c.rf, "CENTER", 18, -18)
+    c.lvlBg:SetVertexColor(0.08, 0.08, 0.09)
+    c.lvl = c.rf:CreateFontString(nil, "OVERLAY", nil, 7)
+    K.SetFontSafe(c.lvl, K.FONT_HEAD, 9, "OUTLINE", K.FONT)
+    K.CenterNum(c.lvl, c.lvlBg, "CENTER", 0, 0)
+
+    -- Column 1: name, class, level bar
+    c.name = K.Title(c, 15, C.text)
+    c.name:SetPoint("TOPLEFT", 92, -8)
+    c.class = K.Text(c, 12, C.muted)
+    c.class:SetPoint("LEFT", c.name, "RIGHT", 8, 0)
+    c.lvlLabel = K.Text(c, 10, C.red)
+    c.lvlPct = K.Text(c, 10, C.muted, "RIGHT")
+    c.lvlBar = bar(c, { 0.55, 0.08, 0.06, 1 }, { 0.95, 0.18, 0.12, 1 })
+    -- Column 2: Oasis rank + bar
+    c.rankLabel = K.Text(c, 10, C.amber)
+    c.rankXP = K.Text(c, 10, C.muted, "RIGHT")
+    c.rankBar = bar(c, { 0.85, 0.5, 0.12, 1 }, { 1, 0.82, 0.29, 1 })
+    -- right: Double XP
+    c.x2 = K.Text(c, 11, C.amber, "RIGHT")
+    c.x2:SetPoint("TOPRIGHT", -16, -9)
+    -- Guild crest (chosen by the guild leadership), subtly on the right
+    c.crest = c:CreateTexture(nil, "ARTWORK")
+    c.crest:SetSize(30, 30)
+    c.crest:SetPoint("RIGHT", c, "TOPRIGHT", -16, -22)
+    c.crest:SetAlpha(0.9)
+    c.crest:Hide()
+    RW.card = c
+
+    -- both bars stacked across the full width: level (game XP) on top, Oasis rank below
+    local function layout()
+        local w = c:GetWidth() or 1000
+        if w < 100 then w = 1000 end
+        local x1, right = 92, 16
+        local bw = w - x1 - right
+        c.lvlLabel:ClearAllPoints() c.lvlLabel:SetPoint("TOPLEFT", c, "TOPLEFT", x1, -30)
+        c.lvlPct:ClearAllPoints() c.lvlPct:SetPoint("TOPRIGHT", c, "TOPRIGHT", -right, -30)
+        c.lvlBar:ClearAllPoints() c.lvlBar:SetPoint("TOPLEFT", c, "TOPLEFT", x1, -43) c.lvlBar:SetWidth(bw)
+        c.rankLabel:ClearAllPoints() c.rankLabel:SetPoint("TOPLEFT", c, "TOPLEFT", x1, -54)
+        c.rankXP:ClearAllPoints() c.rankXP:SetPoint("TOPRIGHT", c, "TOPRIGHT", -right, -54)
+        c.rankBar:ClearAllPoints() c.rankBar:SetPoint("TOPLEFT", c, "TOPLEFT", x1, -67) c.rankBar:SetWidth(bw)
+    end
+    c:SetScript("OnSizeChanged", function() layout() c:Update() end)
+
+    function c:Update(animate)
+        layout()
+        pcall(SetPortraitTexture, self.face, "player")
+        local r = ns.Rank and ns.Rank.Mine()
+        if r then
+            self.rf:SetStyle(r.frame, r.level)
+            self.rankLabel:SetText(K.Upper((L["Rank %d"]):format(r.level)) .. "  |cffe8b44a" .. r.title .. "|r")
+            self.rankXP:SetText(r.into .. " / " .. r.need .. " XP")
+            self.rankBar:Set(r.into / math.max(1, r.need), animate)
+        end
+        local lvl = ns.safe(UnitLevel("player")) or 1
+        self.lvl:SetText(lvl)
+        local _, classFile = UnitClass("player")
+        local cname = ns.safe((UnitClass("player")))
+        self.name:SetText(ns.colorName(ns.me() or ns.safe(ns.UnitName("player")) or "?", ns.safe(classFile)))
+        self.class:SetText(cname or "")
+        local cur, max = ns.safe(UnitXP("player")) or 0, ns.safe(UnitXPMax("player")) or 0
+        if max > 0 then
+            local pct = cur / max
+            self.lvlLabel:SetText(K.Upper((L["Level %d"]):format(lvl)) .. "  |cff888888> " .. (lvl + 1) .. "|r")
+            self.lvlPct:SetText(("%s / %s XP  |cff888888·|r  %d %%"):format(BreakUpLargeNumbers and BreakUpLargeNumbers(cur) or cur, BreakUpLargeNumbers and BreakUpLargeNumbers(max) or max, math.floor(pct * 100)))
+            self.lvlBar:Set(pct, animate)
+        else
+            self.lvlLabel:SetText(K.Upper((L["Level %d"]):format(lvl)) .. "  |cffe8b44a" .. L["max level"] .. "|r")
+            self.lvlPct:SetText("")
+            self.lvlBar:Set(1, animate)
+        end
+        local until2 = RW.DoubleUntil()
+        self.x2:SetText(until2 and ("2x XP  ·  " .. (L["%d h left"]):format(math.ceil((until2 - ns.now()) / 3600))) or "")
+    end
+    c:SetScript("OnShow", function(self) self:Update() end)
+    c:SetScript("OnEnter", function(self)
+        local r = ns.Rank and ns.Rank.Mine()
+        if not r then return end
+        local lines = { (L["VPS Hub rank %d"]):format(r.level) .. "  -  " .. r.title, (L["%d / %d XP to the next rank"]):format(r.into, r.need),
+            L["Frame:"] .. " " .. K.hex(r.frame.color) .. L[r.frame.name] .. "|r" }
+        if RW.DoubleUntil() then lines[#lines + 1] = "|cffffd24a" .. L["Double XP: double VPS Hub XP!"] .. "|r" end
+        lines[#lines + 1] = "|cff888888" .. L["Click: rank, rewards and weekly tasks"] .. "|r"
+        K.ShowTip(self, lines, "ANCHOR_TOP")
+    end)
+    c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    c:SetScript("OnClick", function() ns.ShowPage("rank") end)
+    -- expand/collapse: tab at top right; when collapsed only the tab below the window remains
+    local tab = CreateFrame("Button", nil, main)
+    tab:SetSize(150, 22)
+    tab:SetFrameLevel(c:GetFrameLevel() + 10)
+    tab.bg = K.Fill(tab, C.bg)
+    tab.glow = tab:CreateTexture(nil, "BORDER")
+    tab.glow:SetAllPoints()
+    if not K.Gradient(tab.glow, "VERTICAL", { C.amber[1], C.amber[2], C.amber[3], 0 }, { C.amber[1], C.amber[2], C.amber[3], 0.12 }) then tab.glow:Hide() end
+    K.Border(tab, C.line)
+    tab.line = tab:CreateTexture(nil, "ARTWORK")
+    tab.line:SetPoint("BOTTOMLEFT", 1, 1) tab.line:SetPoint("BOTTOMRIGHT", -1, 1)
+    tab.line:SetHeight(2)
+    tab.line:SetColorTexture(C.amber[1], C.amber[2], C.amber[3], 0.8)
+    tab.icon = tab:CreateTexture(nil, "ARTWORK")
+    tab.icon:SetTexture(ns.ICONS and ns.ICONS.insta or nil)
+    tab.icon:SetSize(14, 14)
+    tab.icon:SetVertexColor(C.amber[1], C.amber[2], C.amber[3])
+    tab.t = K.Text(tab, 11, C.muted, "LEFT")
+    tab.t:SetPoint("CENTER", 9, 0)
+    tab.icon:SetPoint("RIGHT", tab.t, "LEFT", -7, 0)
+    c.tab = tab
+    local function apply()
+        local closed = ns.db and ns.db.settings and ns.db.settings.cardClosed
+        c:SetShown(not closed)
+        tab:ClearAllPoints()
+        if closed then
+            tab:SetPoint("TOP", main, "BOTTOM", 0, 1)
+            tab.line:SetPoint("BOTTOMLEFT", 1, 1) tab.line:SetPoint("BOTTOMRIGHT", -1, 1)
+            tab.t:SetText(K.Upper(L["Show profile"]) .. "  |cffe8b44av|r")
+        else
+            tab:SetPoint("TOP", c, "BOTTOM", 0, 1)
+            tab.t:SetText(K.Upper(L["collapse"]) .. "  |cffe8b44a^|r")
+        end
+    end
+    tab:SetScript("OnClick", function()
+        ns.db.settings.cardClosed = not ns.db.settings.cardClosed or nil
+        apply()
+        if c:IsShown() then K.FadeIn(c, 0) end
+    end)
+    tab:SetScript("OnEnter", function(self) self.t:SetTextColor(C.amber[1], C.amber[2], C.amber[3]) end)
+    tab:SetScript("OnLeave", function(self) self.t:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end)
+    if ns.db and ns.db.settings then apply() else ns.Listen("LOGIN", apply) end
+    RW.card = c
+    c:Update()
+    return c
+end
+ns.Listen("RANK", function() if RW.card then RW.card:Update(true) end end)
+ns.On("PLAYER_XP_UPDATE", function() if RW.card and RW.card:IsVisible() then RW.card:Update(true) end end)
+ns.On("PLAYER_LEVEL_UP", function() ns.After(0.5, function() if RW.card then RW.card:Update(true) end end) end)
+
+
+------------------------------------------------------------------------
+-- XP weekend (guild leadership)
+------------------------------------------------------------------------
+-- startAt = time in the future (scheduled) or nil (immediately)
+function RW.StartDouble(hours, startAt)
+    if not (ns.Admin and ns.Admin.CanManage()) then return end
+    local cfg = {}
+    for k, v in pairs(ns.Admin.Cfg()) do cfg[k] = v end
+    local from = (startAt and startAt > ns.now()) and startAt or ns.now()
+    cfg.xp2s = (startAt and startAt > ns.now()) and startAt or 0
+    cfg.xp2 = hours and hours > 0 and (from + hours * 3600) or 0
+    ns.Admin.Save(cfg)
+    if hours and hours > 0 then
+        if cfg.xp2s > 0 then
+            ns.Admin.SendNotice(L["Double XP!"], (L["Double VPS Hub XP from %s for %d hours!"]):format(ns.fmtWhen(from), hours), true, false)
+        else
+            ns.Admin.SendNotice(L["Double XP!"], (L["Double VPS Hub XP for %d hours - have fun!"]):format(hours), true, false)
+        end
+    end
+    ns.RefreshPage("admin")
+    ns.RefreshPage("rank")
+    if RW.bar then RW.bar:Update() end
+end
+
+ns.Listen("LOGIN", function()
+    ns.After(20, function() pcall(RW.CheckTasks) end)
+    ns.Every(60, function() pcall(RW.CheckTasks) if RW.bar then RW.bar:Update() end end)
+end)
+
+------------------------------------------------------------------------
+-- Page "Oasis rank": rank card, weekly tasks, rewards
+------------------------------------------------------------------------
+local function panel(parent, title, color)
+    local f = K.Panel(parent, C.panel)
+    f.head = K.GameHead(f, title, color)
+    f.head:SetPoint("TOPLEFT", 12, -12)
+    f.head:SetPoint("RIGHT", -12, 0)
+    return f
+end
+
+ns.RegisterPage({
+    key = "rank", title = "VPS Hub rank", order = 7.85,
+    visible = function() return false end,   -- now lives as a tab in the profile
+    sub = "Your rank in the guild - rewards, frames and weekly tasks",
+    build = function(p)
+        p:SetScript("OnShow", function(self) self.fresh = true end)
+        p.fresh = true
+        -- Rank card
+        local card = panel(p, L["Your rank"], C.amber)
+        card:SetPoint("TOPLEFT", 0, 0)
+        card:SetSize(370, 200)
+        card.frame = K.RankFrame(card, 72, "circle")
+        card.frame:SetPoint("CENTER", card, "TOPLEFT", 64, -100)
+        card.face = card.frame:CreateTexture(nil, "OVERLAY", nil, 1)
+        card.face:SetSize(72, 72)
+        card.face:SetPoint("CENTER")
+        card.num = card.frame:CreateFontString(nil, "OVERLAY", nil, 5)
+        K.SetFontSafe(card.num, K.FONT_HEAD, 16, "OUTLINE", K.FONT)
+        card.num:SetPoint("CENTER", card.frame, "CENTER", 0, -44)
+        card.num:Hide()   -- 0.5.588: rank number sits in the hexagon of the painted frame
+        card.num.Show = function() end
+        card.title = K.Title(card, 17, C.text)
+        card.title:SetPoint("TOPLEFT", 124, -54)
+        card.title:SetPoint("RIGHT", -12, 0)
+        card.frameName = K.Text(card, 11, C.muted)
+        card.frameName:SetPoint("TOPLEFT", card.title, "BOTTOMLEFT", 0, -4)
+        card.track = card:CreateTexture(nil, "ARTWORK")
+        card.track:SetPoint("TOPLEFT", 124, -100)
+        card.track:SetPoint("RIGHT", -14, 0)
+        card.track:SetHeight(6)
+        card.track:SetColorTexture(1, 1, 1, 0.07)
+        card.fill = card:CreateTexture(nil, "OVERLAY")
+        card.fill:SetPoint("TOPLEFT", card.track, "TOPLEFT")
+        card.fill:SetHeight(6)
+        if not K.Gradient(card.fill, "HORIZONTAL", { 0.85, 0.5, 0.12, 1 }, { 1, 0.82, 0.29, 1 }) then card.fill:SetColorTexture(1, 0.82, 0.29, 1) end
+        card.xp = K.Text(card, 11, C.muted)
+        card.xp:SetPoint("TOPLEFT", card.track, "BOTTOMLEFT", 0, -6)
+        card.total = K.Text(card, 10, C.dim, "RIGHT")
+        card.total:SetPoint("TOPRIGHT", card.track, "BOTTOMRIGHT", 0, -6)
+        card.next = K.Text(card, 11, C.muted)
+        card.next:SetPoint("TOPLEFT", 124, -142)
+        card.next:SetPoint("RIGHT", -12, 0)
+        card.next:SetWordWrap(true)
+        p.card = card
+
+        -- Weekly tasks
+        local week = panel(p, L["Weekly tasks"], C.mint)
+        week:SetPoint("TOPLEFT", 0, -210)
+        week:SetPoint("BOTTOMLEFT")
+        week:SetWidth(370)
+        week.left = K.Text(week, 10, C.dim, "RIGHT")
+        week.left:SetPoint("TOPRIGHT", -12, -15)
+        week.rows = {}
+        for i = 1, 3 do
+            local r = CreateFrame("Frame", nil, week)
+            r:SetHeight(54)
+            r:SetPoint("TOPLEFT", 12, -40 - (i - 1) * 60)
+            r:SetPoint("RIGHT", -12, 0)
+            r.bg = K.Fill(r, C.raised)
+            r.check = r:CreateTexture(nil, "ARTWORK")
+            r.check:SetSize(18, 18)
+            r.check:SetPoint("TOPLEFT", 10, -9)
+            r.check:SetTexture(MASK)
+            r.text = K.Text(r, 12, C.text)
+            r.text:SetPoint("TOPLEFT", 36, -10)
+            r.text:SetPoint("RIGHT", -70, 0)
+            r.xp = K.Title(r, 11, C.amber, "RIGHT")
+            r.xp:SetPoint("TOPRIGHT", -10, -10)
+            r.track = r:CreateTexture(nil, "ARTWORK")
+            r.track:SetPoint("BOTTOMLEFT", 36, 12)
+            r.track:SetPoint("BOTTOMRIGHT", -60, 12)
+            r.track:SetHeight(5)
+            r.track:SetColorTexture(1, 1, 1, 0.07)
+            r.fill = r:CreateTexture(nil, "OVERLAY")
+            r.fill:SetPoint("BOTTOMLEFT", r.track, "BOTTOMLEFT")
+            r.fill:SetHeight(5)
+            r.fill:SetColorTexture(C.mint[1], C.mint[2], C.mint[3], 1)
+            r.prog = K.Text(r, 10, C.muted, "RIGHT")
+            r.prog:SetPoint("BOTTOMRIGHT", -10, 9)
+            week.rows[i] = r
+        end
+        week.bonus = K.Text(week, 11, C.muted)
+        week.bonus:SetPoint("TOPLEFT", 12, -226)
+        week.bonus:SetPoint("RIGHT", -12, 0)
+        week.x2 = K.Text(week, 12, C.amber)
+        week.x2:SetPoint("TOPLEFT", 12, -250)
+        week.x2:SetPoint("RIGHT", -12, 0)
+        p.week = week
+
+        -- Rewards
+        local rw = panel(p, L["Rewards"], C.accent)
+        rw:SetPoint("TOPLEFT", 381, 0)
+        rw:SetPoint("BOTTOMRIGHT")
+        rw.list = K.List(rw, 40, function(l)
+            local r = K.Row(l)
+            r.lvl = CreateFrame("Frame", nil, r)
+            r.lvl:SetSize(36, 30)
+            r.lvl:SetPoint("LEFT", 6, 0)
+            r.lvl.bg = K.Fill(r.lvl, C.raised)
+            r.lvl.top = r.lvl:CreateTexture(nil, "ARTWORK")
+            r.lvl.top:SetPoint("TOPLEFT") r.lvl.top:SetPoint("TOPRIGHT") r.lvl.top:SetHeight(2)
+            r.lvl.a = K.Text(r.lvl, 8, C.dim, "CENTER")
+            r.lvl.a:SetPoint("TOP", 0, -4)
+            r.lvl.a:SetText(K.Upper(L["Rank"]))
+            r.lvl.n = K.Title(r.lvl, 12, C.text, "CENTER")
+            r.lvl.n:SetPoint("BOTTOM", 0, 3)
+            r.icon = K.Glyph(r, 16, nil)
+            r.icon:SetPoint("LEFT", 52, 0)
+            r.name = K.Text(r, 12, C.text)
+            r.name:SetPoint("TOPLEFT", 76, -6)
+            r.name:SetPoint("RIGHT", -90, 0)
+            r.desc = K.Text(r, 10, C.muted)
+            r.desc:SetPoint("BOTTOMLEFT", 76, 6)
+            r.desc:SetPoint("RIGHT", -90, 0)
+            r.state = K.Text(r, 10, C.dim, "RIGHT")
+            r.state:SetPoint("RIGHT", -10, 0)
+            r:SetScript("OnClick", function(self)
+                local x = self.item
+                if not x or myLevel() < x.lvl then return end
+                if x.kind == "theme" or x.kind == "sound" or x.kind == "dice" then
+                    if RW.IsEquipped(x) then RW.Unequip(x.kind) else RW.Equip(x) end
+                elseif x.kind == "bg" and ns.Insta and not ns.Insta.SOON then
+                    ns.Insta.OpenComposer(false)
+                elseif x.kind == "emoji" and ns.Emoji then
+                    ns.Emoji.TogglePicker()
+                end
+            end)
+            return r
+        end, function(r, x, idx)
+            local lvl = myLevel()
+            local open = lvl >= x.lvl
+            local fc = ns.Rank.Frame(x.lvl).color
+            r.lvl.top:SetColorTexture(fc[1], fc[2], fc[3], 1)
+            r.lvl.n:SetText(x.lvl)
+            r.icon:SetTexture(ns.ICONS[KIND_ICON[x.kind]] or ns.ICONS.badges)
+            local ic = open and (x.color or (x.hex and K.FromHex(x.hex)) or C.amber) or C.dim
+            r.icon:SetVertexColor(ic[1], ic[2], ic[3])
+            r.name:SetText(open and L[x.name] or ("|cff777777" .. L[x.name] .. "|r"))
+            local soon = x.kind == "bg" and ns.Insta and ns.Insta.SOON
+            r.desc:SetText("|cff888888" .. L[KIND_NAME[x.kind]] .. "  ·  |r" .. L[x.desc] .. (soon and ("  |cffff7fa8(" .. L["coming soon"] .. ")|r") or ""))
+            local equip = x.kind == "theme" or x.kind == "sound" or x.kind == "dice"
+            if not open then
+                r.state:SetText("|cff666666" .. L["locked"] .. "|r")
+            elseif equip and RW.IsEquipped(x) then
+                r.state:SetText("|cff66db9e" .. L["ACTIVE"] .. "|r")
+            elseif equip then
+                r.state:SetText("|cffffd24a" .. L["Create"] .. "|r")
+            else
+                r.state:SetText("|cff66db9e" .. L["open"] .. "|r")
+            end
+            r:SetAlpha(open and 1 or 0.7)
+            if p.fresh then K.FadeIn(r, math.min(0.8, (idx or 1) * 0.03)) end
+        end)
+        rw.list:SetPoint("TOPLEFT", 4, -38)
+        rw.list:SetPoint("BOTTOMRIGHT", -4, 6)
+        p.rw = rw
+    end,
+    refresh = function(p)
+        local fresh = p.fresh
+        local r = ns.Rank and ns.Rank.Mine()
+        if not r then return end
+        local c = p.card
+        local st = r.frame
+        local key = st.name .. (K.RingTier and K.RingTier(r.level) or "")
+        if c.frame.styleName ~= key then c.frame:SetStyle(st, r.level) c.frame.styleName = key end
+        if SetPortraitTexture then
+            pcall(SetPortraitTexture, c.face, "player")
+            if c.face.SetMask and not c.masked then c.masked = pcall(c.face.SetMask, c.face, MASK) end
+        end
+        c.num:SetText(r.level)
+        c.num:SetTextColor(st.color[1], st.color[2], st.color[3])
+        c.title:SetText(r.title)
+        c.frameName:SetText(K.hex(st.color) .. L[st.name] .. "|r  ·  " .. (L["VPS Hub rank %d"]):format(r.level))
+        local w = (c.track:GetWidth() or 0) > 10 and c.track:GetWidth() or 220
+        local pct = math.min(1, r.into / math.max(1, r.need))
+        if fresh then
+            c.fill:SetWidth(1)
+            K.Tween(c.fill, 1.1, function(q) c.fill:SetWidth(math.max(1, w * pct * q)) end, nil, 0.2)
+        else
+            c.fill:SetWidth(math.max(1, w * pct))
+        end
+        c.xp:SetText((L["%d / %d XP to the next rank"]):format(r.into, r.need))
+        c.total:SetText((L["%d XP total"]):format(r.xp))
+        -- next reward + next frame
+        local nextR
+        for _, x in ipairs(RW.LIST) do if x.lvl > r.level then nextR = x break end end
+        local nextF = r.level < 100 and ns.Rank.Frame(math.min(100, (math.floor(r.level / 10) + 1) * 10)) or nil
+        local lines = {}
+        if nextR then lines[#lines + 1] = (L["Next reward: %s (rank %d)"]):format(L[nextR.name], nextR.lvl) end
+        if nextF and nextF ~= st then lines[#lines + 1] = (L["Next frame: %s (rank %d)"]):format(K.hex(nextF.color) .. L[nextF.name] .. "|r", math.min(100, (math.floor(r.level / 10) + 1) * 10)) end
+        c.next:SetText(table.concat(lines, "\n"))
+        -- Weekly tasks
+        local tasks = RW.Tasks()
+        local left = RW.WeekLeft()
+        p.week.left:SetText((L["%d d %d h left"]):format(math.floor(left / 86400), math.floor(left % 86400 / 3600)))
+        local nDone = 0
+        for i, row in ipairs(p.week.rows) do
+            local t = tasks[i]
+            if t then
+                row.text:SetText(t.done and ("|cff66db9e" .. t.text .. "|r") or t.text)
+                row.xp:SetText("+" .. TASK_XP .. " XP")
+                row.prog:SetText(t.have .. " / " .. t.need)
+                local cc = t.done and C.mint or C.dim
+                row.check:SetVertexColor(cc[1], cc[2], cc[3])
+                local tw = (row.track:GetWidth() or 0) > 10 and row.track:GetWidth() or 230
+                local tp = math.min(1, t.have / math.max(1, t.need))
+                if fresh then
+                    row.fill:SetWidth(1)
+                    K.Tween(row.fill, 0.9, function(q) row.fill:SetWidth(math.max(1, tw * tp * q)) end, nil, 0.2 + i * 0.1)
+                else
+                    row.fill:SetWidth(math.max(1, tw * tp))
+                end
+                if t.done then nDone = nDone + 1 end
+                row:Show()
+            else
+                row:Hide()
+            end
+        end
+        p.week.head:SetCount(nDone .. "/3")
+        p.week.bonus:SetText((L["All three done: +%d XP bonus"]):format(ALL_XP) .. (nDone == 3 and "  |cff66db9e✓|r" or ""))
+        local until2 = RW.DoubleUntil()
+        p.week.x2:SetText(until2 and ("|cffffd24a" .. L["Double XP: double VPS Hub XP!"] .. "|r  " .. (L["%d h left"]):format(math.ceil((until2 - ns.now()) / 3600))) or "")
+        p.rw.list:SetData(RW.LIST)
+        p.rw.head:SetCount(r.level >= 1 and (function() local n = 0 for _, x in ipairs(RW.LIST) do if r.level >= x.lvl then n = n + 1 end end return n .. "/" .. #RW.LIST end)() or nil)
+        if fresh then K.FadeIn(p.card, 0) K.FadeIn(p.week, 0.1) end
+        p.fresh = false
+    end,
+})
+ns.slash.belohnungen = function() ns.ShowPage("rank") end
+
+
+-- Guild crest on the profile bar
+function RW.UpdateCrest()
+    local c = RW.card
+    if not c or not c.crest then return end
+    local tex, col = ns.Officer and ns.Officer.Crest and ns.Officer.Crest()
+    if tex then
+        c.crest:SetTexture(tex)
+        c.crest:SetVertexColor(col[1], col[2], col[3])
+        c.crest:Show()
+        c.x2:ClearAllPoints()
+        c.x2:SetPoint("RIGHT", c.crest, "LEFT", -10, 0)
+    else
+        c.crest:Hide()
+        c.x2:ClearAllPoints()
+        c.x2:SetPoint("TOPRIGHT", c, "TOPRIGHT", -16, -9)
+    end
+end
+ns.Listen("LOGIN", function() ns.After(5, RW.UpdateCrest) end)
+ns.Listen("STORE", function(coll) if coll == "guildcfg" then ns.After(0.5, RW.UpdateCrest) end end)
