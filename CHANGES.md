@@ -1,3 +1,7 @@
+# VPS Hub 2.4.0-beta.4
+
+Rendimiento (tirones de FPS): las tareas periódicas arrancan desfasadas en vez de todas a la vez; la lista de hermandad se pide cada 45 s en vez de 20 s y los módulos que dependen de ella se agrupan (Alts, historial, social, crafting); los sonidos de clic ya no recorren toda la ventana cada 2 s; las marcas de misión en placas de nombre se agrupan; quitado un aviso interno del motor de objetos que se disparaba con cada objeto cargado.
+
 # VPS Hub 2.4.0-beta.3
 
 Removed guild position tracking and gathering map remnants. Campfire and waypoint updates run only while needed. Roster consumers refresh on changes and rank migrations reuse one statistics snapshot.

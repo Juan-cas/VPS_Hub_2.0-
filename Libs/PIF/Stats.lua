@@ -678,5 +678,4 @@ ns.On("GET_ITEM_INFO_RECEIVED", function(_, id)
     if id then
         requested[id] = nil
     end
-    ns.Fire("PIF_ITEM_DATA")
 end)

@@ -1671,7 +1671,7 @@ ns.Listen("LOGIN", function()
 end)
 
 -- online status comes from the guild roster: redraw on every update
-ns.Listen("ROSTER", function() refreshSocial() end)
+ns.Listen("ROSTER", function() ns.Debounce("socialRoster", 3, function() refreshSocial() end) end)
 
 ------------------------------------------------------------------------
 -- warning for badly rated companions (X in "Recent companions")

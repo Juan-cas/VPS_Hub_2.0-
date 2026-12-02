@@ -226,7 +226,9 @@ local function parseNote(note)
         or n:match("^twink%s+" .. W) or n:match("^alt%s+" .. W)
 end
 
-ns.Listen("ROSTER", function()
+local rebuildAlts
+ns.Listen("ROSTER", function() ns.Debounce("altNotes", 5, function() pcall(rebuildAlts) end) end)
+rebuildAlts = function()
     local byShort = {}
     for _, m in ipairs(ns.Radar.roster) do byShort[ns.short(m.name):lower()] = m.name end
     wipe(ns.db.altNotes)
@@ -243,7 +245,7 @@ ns.Listen("ROSTER", function()
             if full and full ~= m.name then ns.db.altNotes[m.name] = full end
         end
     end
-end)
+end
 
 ------------------------------------------------------------------------
 -- Display helper: "Mira (Anna)"

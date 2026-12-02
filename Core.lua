@@ -4,7 +4,7 @@
 local ADDON, ns = ...
 local L = ns.L
 VPSHub = ns
-ns.version = "2.4.0-beta.3"
+ns.version = "2.4.0-beta.4"
 ns.versionDate = "02.12.2026"
 ns.SUPPORT_URL = ""   -- Link for "Copy report" (e.g. Discord invite); empty = text only
 ns.WAGO_ID = ""       -- Wago project ID for Wago Analytics (empty = off)   -- Version date: update with EVERY new version (update notice in guild chat)
@@ -776,10 +776,22 @@ function ns.After(sec, fn)
 end
 function ns.Every(sec, fn)
     local lbl = "Ticker " .. (caller() or "?")
-    return C_Timer.NewTicker(sec, function()
+    local function run()
         local ok, e = timed(fn, lbl)
         if not ok then ns.err("Ticker", e) end
+    end
+    sec = tonumber(sec) or 1
+    -- performance: jobs of 5 s or more start at a random offset, so the many 30/60 s jobs
+    -- that are all created at login do not run together in one frame (regular hitch every minute)
+    if sec < 5 then return C_Timer.NewTicker(sec, run) end
+    local h = {}
+    C_Timer.After(math.random() * sec, function()
+        if h.cancelled then return end
+        h.ticker = C_Timer.NewTicker(sec, run)
     end)
+    function h:Cancel() self.cancelled = true if self.ticker then self.ticker:Cancel() end end
+    function h:IsCancelled() return self.cancelled == true end
+    return h
 end
 -- Performance measurement (0.5.528): /vps leistung -> 60 s of CPU time per Oasis function (events, timers)
 do

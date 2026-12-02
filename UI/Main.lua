@@ -519,6 +519,7 @@ function ns.MarkSeen(key)
 end
 function ns.PageDef(key) return pages[key] end
 local function showPage(key)
+    if ns.SoundifySoon then ns.SoundifySoon() end
     if key == "macros" or key == "talents" or (key == "recommendedaddons" and ns.PageVisible(key)) then
         ns.gameHelpTab = key
         key = "gamehelp"
@@ -624,8 +625,10 @@ local function buildMain()
         function() if ns.Collapse then ns.Collapse() else main:Hide() end end) end   -- Esc closes like the X button (with animation)
     main:HookScript("OnShow", function() ns.mainFocus = true if ns.EscUpdate then ns.EscUpdate() end end)
     -- click sounds: regularly retrofit newly built buttons (list rows ...) while Oasis is open
-    if C_Timer and C_Timer.NewTicker and not ns.sndTicker then
-        ns.sndTicker = C_Timer.NewTicker(2, function() if main and main:IsShown() and K.SoundifyTree then K.SoundifyTree(main) end end)
+    -- performance: walking every frame of the window every 2 s caused hitches on long lists;
+    -- now only once, shortly after a page is shown (see showPage)
+    function ns.SoundifySoon()
+        ns.Debounce("soundify", 0.5, function() if main and main:IsShown() and K.SoundifyTree then K.SoundifyTree(main) end end)
     end
     main:SetMovable(true)
     main:SetClampedToScreen(true)
