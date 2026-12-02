@@ -4,8 +4,8 @@
 local ADDON, ns = ...
 local L = ns.L
 VPSHub = ns
-ns.version = "2.3.21"
-ns.versionDate = "30.11.2026"
+ns.version = "2.4.0-beta.3"
+ns.versionDate = "02.12.2026"
 ns.SUPPORT_URL = ""   -- Link for "Copy report" (e.g. Discord invite); empty = text only
 ns.WAGO_ID = ""       -- Wago project ID for Wago Analytics (empty = off)   -- Version date: update with EVERY new version (update notice in guild chat)
 ns.MEDIA = "Interface\\AddOns\\VPSHub\\Media\\"
@@ -557,8 +557,14 @@ end
 -- Simple hash (for "did something change?")
 ------------------------------------------------------------------------
 function ns.hash(str)
+    -- 2026-12-02: three djb2 steps; intermediate integer stays below 2^47.
     local h = 5381
-    for i = 1, #str do
+    local stop=#str-#str%3
+    for i=1,stop,3 do
+        local a,b,c=str:byte(i,i+2)
+        h=(h*35937+a*1089+b*33+c)%2147483647
+    end
+    for i = stop+1, #str do
         -- stay below 2^31 so %x formats safely even with 32-bit long
         h = (h * 33 + str:byte(i)) % 2147483647
     end
@@ -718,7 +724,7 @@ evFrame:SetScript("OnEvent", function(_, event, ...)
         for i = 1, #list do
             local t0 = debugprofilestop()
             local ok, e = xpcall(list[i], errTrace, ...)
-            ns.prof.add(list[i], event, debugprofilestop() - t0)
+            if ns.prof then ns.prof.add(list[i], event, debugprofilestop() - t0) end
             if not ok then ns.err(event, e) end
         end
         return
@@ -756,7 +762,7 @@ local function timed(fn, what)
     if not ns.prof then return xpcall(fn, errTrace) end
     local t0 = debugprofilestop()
     local ok, e = xpcall(fn, errTrace)
-    ns.prof.add(fn, what, debugprofilestop() - t0)
+    if ns.prof then ns.prof.add(fn, what, debugprofilestop() - t0) end
     return ok, e
 end
 function ns.After(sec, fn)
@@ -794,6 +800,7 @@ do
             local w = where(fn)
             if w == "?" and ns.handlerSrc and ns.handlerSrc[fn] then w = ns.handlerSrc[fn] end
             local k = (w ~= "?" and (w .. "  ") or "") .. tostring(what)
+            if not P.rows[k] then P.keys=(P.keys or 0)+1 if P.keys>512 then k="..." end end
             local r = P.rows[k]
             if not r then r = { k = k, ms = 0, n = 0, max = 0 } P.rows[k] = r end
             r.ms, r.n = r.ms + ms, r.n + 1
@@ -802,7 +809,9 @@ do
         ns.prof = P
         -- 0.5.625: count frame times (stutter = frame takes longer than 33 or 50 ms)
         P.frames, P.h33, P.h50, P.maxEl, P.sumEl = 0, 0, 0, 0, 0
-        P.fr = P.fr or CreateFrame("Frame")
+        ns.perfFrame = ns.perfFrame or CreateFrame("Frame")
+        P.fr=ns.perfFrame
+        P.fr:Show()
         P.fr:SetScript("OnUpdate", function(_, el)
             if ns.prof ~= P then return end
             P.frames, P.sumEl = P.frames + 1, P.sumEl + el
@@ -814,8 +823,8 @@ do
         if C_AddOnProfiler and C_AddOnProfiler.GetAddOnMetric and Enum and Enum.AddOnProfilerMetric then
             pcall(function() m0 = C_AddOnProfiler.GetAddOnMetric(ADDON, Enum.AddOnProfilerMetric.SessionAverageTime) end)
         end
-        ns.print(("Leistung: messe %d Sekunden ... (einfach normal weiterspielen)"):format(sec))
-        C_Timer.After(sec, function() ns.PerfStop(m0) end)
+        ns.print((tostring(ns.lang):lower():match("^en") and "Measuring for %d seconds. Keep playing." or "Midiendo durante %d segundos. Sigue jugando."):format(sec))
+        C_Timer.After(sec, function() if ns.prof==P then ns.PerfStop(m0) end end)
     end
     function ns.PerfStop()
         local P = ns.prof
@@ -825,22 +834,28 @@ do
         local list, total = {}, 0
         for _, r in pairs(P.rows) do list[#list + 1] = r total = total + r.ms end
         table.sort(list, function(a, b) return a.ms > b.ms end)
-        local out = { ("VPS Hub-Leistung: %.0f s gemessen, %.1f ms Rechenzeit in Ereignissen/Timern/Listen (%.2f ms pro Sekunde)"):format(dur, total, total / math.max(1, dur)) }
+        local out = { (tostring(ns.lang):lower():match("^en") and "VPS Hub %.0f s, events and timers %.1f ms (%.2f ms/s)" or "VPS Hub %.0f s, eventos y temporizadores %.1f ms (%.2f ms/s)"):format(dur, total, total / math.max(1, dur)) }
         if P.fr then P.fr:SetScript("OnUpdate", nil) end
         if (P.frames or 0) > 0 then
-            out[#out + 1] = ("Bilder: %.0f FPS im Schnitt, Ruckler: %d Bilder ueber 33 ms, %d ueber 50 ms, laengstes %.0f ms"):format(
+            out[#out + 1] = (tostring(ns.lang):lower():match("^en") and "Mean %.0f FPS, %d frames >33 ms, %d >50 ms, max %.0f ms" or "Media %.0f FPS, %d fotogramas >33 ms, %d >50 ms, máximo %.0f ms"):format(
                 P.frames / math.max(0.001, P.sumEl), P.h33, P.h50, P.maxEl * 1000)
         end
         if C_AddOnProfiler and C_AddOnProfiler.GetAddOnMetric and Enum and Enum.AddOnProfilerMetric then
             local M = Enum.AddOnProfilerMetric
             local function m(k) local ok, v = pcall(C_AddOnProfiler.GetAddOnMetric, ADDON, M[k]) return ok and v or nil end
             local ra, pk = m("RecentAverageTime"), m("PeakTime")
-            if ra or pk then out[#out + 1] = ("Blizzard-Messung (alles inkl. Fenster): zuletzt %.3f ms je Bild, Spitze %.1f ms"):format(ra or 0, pk or 0) end
+            if ra or pk then out[#out + 1] = (tostring(ns.lang):lower():match("^en") and "Blizzard %.3f ms/frame, max %.1f ms" or "Blizzard %.3f ms/fotograma, máximo %.1f ms"):format(ra or 0, pk or 0) end
         end
         for i = 1, math.min(15, #list) do
             local r = list[i]
             out[#out + 1] = ("%2d. %6.1f ms  %5dx  max %5.1f  %s"):format(i, r.ms, r.n, r.max, r.k)
         end
+        pcall(function()
+            local api=C_AddOns or {}
+            local update=api.UpdateAddOnMemoryUsage or UpdateAddOnMemoryUsage
+            local get=api.GetAddOnMemoryUsage or GetAddOnMemoryUsage
+            if update and get then update() out[#out+1]=("VPS Hub %.0f KiB"):format(get(ADDON)) end
+        end)
         ns.db.perfReport = { ts = ns.now(), v = ns.version, lines = out }
         for i = 1, math.min(8, #out) do ns.print(out[i]) end
         if ns.Bugs and ns.Bugs.ShowCopy then pcall(ns.Bugs.ShowCopy, table.concat(out, "\n")) end
@@ -868,18 +883,14 @@ end
 ------------------------------------------------------------------------
 local DEFAULT_SETTINGS = {
     topbarMode = "off",
-    shareMap = false,       -- 0.5.617 privacy: off by default
     shareRep = false,
     wantAlarm = false,      -- Wish list alert (market) - VPS: notices start off, members switch them on
     xpFloat = true,         -- VPSHub XP as +XP on screen
     priceAnswer = true,     -- answer 'pc [Item]' in guild chat
     shareTrade = false,     -- share trade balance for the leaderboard (optional)
-    mapNames = true,
-    minimapDots = true,
     inactiveDays = 30,
     deathToasts = false,
     deathPins = true,
-    mapInterval = 8,
     toasts = true,
     announceMilestones = false,
     minimap = true,
@@ -1084,7 +1095,16 @@ ns.slash.einsteiger = function()
     ns.print(ns.L["Beginner settings applied: calmer notices, fewer pages. Show pages again under Settings > Areas. Please /reload."])
 end
 ns.slash.leistung = function(a) if ns.prof then ns.PerfStop() else ns.PerfStart(tonumber(a) or 60) end end
-ns.slash.perf = ns.slash.leistung
+ns.slash.perf = function(a)
+    if a=="start" then if not ns.prof then ns.PerfStart(60) end
+    elseif a=="stop" then ns.PerfStop()
+    elseif a=="reset" then ns.PerfStop() ns.db.perfReport=nil ns.Comm.Perf(true)
+    elseif a=="comm" then ns.Comm.Perf()
+    elseif a=="report" then
+        for _,line in ipairs(ns.db.perfReport and ns.db.perfReport.lines or {}) do print(line) end
+        ns.Comm.Perf()
+    else ns.slash.leistung(a) end
+end
 ns.slash.freischalten = function(arg)
     arg = tostring(arg or ""):lower()
     local on = ns.db.settings.unlockAll == true

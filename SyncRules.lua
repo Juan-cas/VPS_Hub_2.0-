@@ -5,8 +5,20 @@ ns.SyncRules = R
 R.Limits = { message = 262144, record = 96000, fields = 1500, key = 64, value = 8000,
     wireField = 96000, chunk = 238, zip = 24000 }
 function R.Finite(x) return type(x) == "number" and x == x and x > -1e15 and x < 1e15 end
+-- 2026-12-02: fixed escape alphabet, identical uppercase hex.
+local escapes={}
+for c in ("%^\n|;=,:"):gmatch(".") do escapes[c]=("%%%02X"):format(c:byte()) end
+-- 2026-12-02: fixed escape alphabet, identical uppercase hex.
+local escapes={}
+for c in ("%^\n|;=,:"):gmatch(".") do escapes[c]=("%%%02X"):format(c:byte()) end
+-- 2026-12-02: fixed escape alphabet, identical uppercase hex.
+local escapes={}
+for c in ("%^\n|;=,:"):gmatch(".") do escapes[c]=("%%%02X"):format(c:byte()) end
+-- 2026-12-02: fixed escape alphabet, identical uppercase hex.
+local escapes={}
+for c in ("%^\n|;=,:"):gmatch(".") do escapes[c]=("%%%02X"):format(c:byte()) end
 function R.Escape(s)
-    return (tostring(s == nil and "" or s):gsub("[%%%^\n|;=,:]", function(c) return ("%%%02X"):format(c:byte()) end))
+    return (tostring(s == nil and "" or s):gsub("[%%%^\n|;=,:]", escapes))
 end
 function R.Unescape(s)
     return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))

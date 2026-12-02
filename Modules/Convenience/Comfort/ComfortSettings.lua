@@ -14,46 +14,30 @@ if not (K and ns.RegisterPage) then return end
 -- None of the Comfort settings stay in the big Oasis settings window while this add-on is loaded.
 -- 0.6.610: seven sidebar pages under "Comfort" (gathering, world map, quests & vendor, interface, game chat,
 -- helpers, upgrade exchange) instead of few big ones
-local KEY, GKEY, WKEY, CHKEY, QKEY, UKEY = "comfortset", "gatherset", "worldmapset", "chatset", "questset", "uiset"
-ns.GatherSettingsPage = GKEY
+local KEY, WKEY, CHKEY, QKEY, UKEY = "comfortset", "worldmapset", "chatset", "questset", "uiset"
 ns.ConvenienceOwnPages = true
 ns.SETTINGS_ELSEWHERE = ns.SETTINGS_ELSEWHERE or {}
 ns.SETTINGS_ELSEWHERE.comfort, ns.SETTINGS_ELSEWHERE.gamechat, ns.SETTINGS_ELSEWHERE.helpers = true, true, true
 if ns.ICONS then
     ns.ICONS[KEY] = ns.ICONS.settings or ns.ICONS.home
-    ns.ICONS[GKEY] = ns.ICONS.map or ns.ICONS.compass or ns.ICONS.settings or ns.ICONS.home
     ns.ICONS[WKEY] = ns.ICONS.map or ns.ICONS.compass or ns.ICONS.home
     ns.ICONS[CHKEY] = ns.ICONS.announce or ns.ICONS.chat or ns.ICONS.home
     ns.ICONS[QKEY] = ns.ICONS.checklist or ns.ICONS.quest or ns.ICONS.home
     ns.ICONS[UKEY] = ns.ICONS.brush or ns.ICONS.eye or ns.ICONS.home
 end
 -- 0.6.690: no own sidebar pages any more - these pages are tabs of the ONE settings window (Settings.lua GROUPS)
-ns.ComfortSettingsTabs = { [GKEY] = true, [WKEY] = true, [QKEY] = true, [UKEY] = true, [CHKEY] = true, [KEY] = true }
+ns.ComfortSettingsTabs = { [WKEY] = true, [QKEY] = true, [UKEY] = true, [CHKEY] = true, [KEY] = true }
 
 local function S() return ns.db.settings end
 -- toggles that are on until switched off (nil = on)
-local ON = { gcLiveSelect = true, gcAltSelect = true, mapDungeons = true, mapPoi = true, layerAsk = true, mapRevealTint = true, gatherScan = true, gatherSymbols = true, gatherArrowHerb = true, gatherArrowOre = true, gatherArrowTreasure = true,
-    gatherArrowRare = true, gatherArrowLeyline = true, gatherAlerts = true, gatherAlertsShare = true, gatherWanted = true, gatherShareArea = true, shareNodes = true, mapGather = true,
-    gatherFresh = true, gatherHarvest = true, glimmer = true, glimmerSound = true }
--- 0.6.690: switches named positively ("Show ore") for keys stored as "off" (gatherOff_ore = true)
-local INVERSE = { gatherMiniOn = "gatherMiniOff", gatherRingOn = "gatherRingOff", gatherShow_herb = "gatherOff_herb", gatherShow_ore = "gatherOff_ore",
-    gatherShow_fish = "gatherOff_fish", gatherShow_treasure = "gatherOff_treasure", gatherShow_lock = "gatherOff_lock" }
+local ON = { gcLiveSelect=true, gcAltSelect=true, mapDungeons=true, mapPoi=true, layerAsk=true, mapRevealTint=true }
 local function get(k)
-    if INVERSE[k] then return not S()[INVERSE[k]] end
     if ON[k] then return S()[k] ~= false end return S()[k] and true or false
 end
 local function set(k, v)
-    if INVERSE[k] then S()[INVERSE[k]] = (not v) or nil return end
     if ON[k] then S()[k] = v and true or false else S()[k] = v and true or nil end
 end
 
-local GTABS = {
-    { key = "mini", text = "Minimap", preview = true },
-    { key = "arrow", text = "Arrow", preview = true },
-    { key = "sparkle", text = "Sparkles & pin", preview = true },
-    { key = "guild", text = "Guild", preview = true },
-    { key = "nodes", text = "On the map" },   -- 0.6.690: was only in a never shown copy in the big settings
-}
 local WTABS = {
     { key = "worldmap", text = "World map", mappreview = true },
     { key = "mapextras", text = "Map extras" },
@@ -84,39 +68,6 @@ local CHTABS = {
     { key = "whisper", text = "Whispers" },
 }
 local OPTS = {
-    mini = {
-        { "Minimap scan: find nodes by themselves", "gatherScan" },
-        { "Gathering symbols on the minimap", "gatherSymbols" },
-        { "Switch finders automatically", "gatherSwitch" },
-        { "Sound for new nodes", "gatherSound" },
-        { "Hide the skill needed in the tooltip", "gatherSkillOff" },
-        slider = {
-            { "Gathering symbols: shape", "gatherShape", 1, 4, 1, 3, function(v) return L[({ "Square", "Round", "Round with ring", "Slim ring" })[v] or "Round with ring"] end },
-            { "Gathering symbols: size", "gatherSymbolSize", 0.6, 1.8, 0.05, 1 },
-            { "Game's yellow dots under the symbols: size", "gatherDotScale", 0.5, 1, 0.05, 1 },
-        },
-    },
-    arrow = {
-        { "Arrow to the nearest node", "gatherArrow" },
-        { "Lock arrow", "gatherArrowLock" },
-        { "Arrow: herbs and ore first", "gatherArrowProfFirst" },
-        { "Arrow: also nodes in caves", "gatherArrowCaves" },
-        { "Arrow: herbs", "gatherArrowHerb" },
-        { "Arrow: ore", "gatherArrowOre" },
-        { "Arrow: treasures", "gatherArrowTreasure" },
-        { "Arrow: rares", "gatherArrowRare" },
-        { "Arrow: leylines", "gatherArrowLeyline" },
-    },
-    sparkle = {
-        { "Sparkles on herbs and ore nearby", "gatherSparkle" },
-        { "Sparkles: hide the game's interact icons", "gatherSparkleHideIcons" },
-        { "Sparkles far away (beta)", "gatherSparkleFar" },
-        { "Map pin on the nearest node", "gatherPin" },
-        slider = {
-            { "Sparkle size", "gatherSparklePct", 0, 100, 5, 50, function(v) return v .. " %" end },   -- 0.6.646: 0-100, 50 = normal
-        },
-        colors = true,
-    },
     worldmap = {
         { "Show unexplored areas on the world map", "mapReveal" },
         { "Tint unexplored areas", "mapRevealTint" },
@@ -139,7 +90,6 @@ local OPTS = {
         resetPos = true,
     },
     mapextras = {
-        { "Herbs & ore on the world map", "mapGather" },
         { "Dungeon entrances", "mapDungeons" },
         { "Danger zones", "mapDanger" },
         { "Vendors, repair, mailboxes and flight points", "mapPoi" },
@@ -305,353 +255,10 @@ local OPTS = {
     whisper = {
         { "Offer whispers to offline characters to their alt", "whisperForward" },
     },
-    nodes = {
-        intro = "Which herbs, ore and fishing spots the world map and minimap show, and how they look.",
-        { "Herbs & ore on the minimap", "gatherMiniOn" },
-        { "Show herbs", "gatherShow_herb" },
-        { "Show ore", "gatherShow_ore" },
-        { "Show fishing spots", "gatherShow_fish" },
-        { "Show treasures", "gatherShow_treasure" },
-        { "Show locked chests", "gatherShow_lock" },
-        { "Color nodes by freshness", "gatherFresh" },
-        { "Show just-harvested spots in gray", "gatherHarvest" },
-        { "Dark disc and ring around nodes", "gatherRingOn" },
-        { "Glimmer: nearby nodes light up", "glimmer" },
-        { "Glimmer sound", "glimmerSound" },
-        typeFilter = true,
-    },
-    guild = {
-        { "Share gathering nodes", "shareNodes" },
-        { "Show nodes for all professions", "gatherAllProfs" },
-        { "World map: nodes only on zone maps", "gatherZoneOnly" },
-        { "Guild finds: notices", "gatherAlerts" },
-        { "Guild finds: share mine", "gatherAlertsShare" },
-        { "Wishlist nodes first", "gatherWanted" },
-        { "Leave nearby guild farmers their side", "gatherShareArea" },
-        { "Gathering route", "gatherRoute" },
-        { "Skill-up route", "gatherRouteSkill" },
-        buttons = true,
-    },
+
 }
 
 ------------------------------------------------------------------------
--- preview minimap with sample nodes (pixels from the middle, 110 = edge)
-------------------------------------------------------------------------
-local SAMPLE = {
-    { name = "Peacebloom", kind = "herb", x = 42, y = 30 },
-    { name = "Copper Vein", kind = "ore", x = -52, y = 18 },
-    { name = "Tin Vein", kind = "ore", x = -22, y = -58 },
-    { name = "Iron Deposit", kind = "ore", x = 69, y = -41 },
-    { name = "Kingsblood", kind = "herb", x = -75, y = -28, wanted = true },
-    { name = "Liferoot", kind = "herb", x = 22, y = 77, cave = true },
-    { name = "Battered Chest", kind = "treasure", x = 68, y = 41 },
-    { name = "Silverleaf", kind = "herb", x = -38, y = 70, held = true },
-    { name = "Icecap", kind = "herb", x = 5, y = -80, hard = true },
-    { name = "Leyline", kind = "leyline", x = -74, y = 31 },
-}
-local function previewTarget()
-    local best, bd
-    local ARROW_KEY = { herb = "gatherArrowHerb", ore = "gatherArrowOre", treasure = "gatherArrowTreasure", rare = "gatherArrowRare", leyline = "gatherArrowLeyline" }
-    local function try(d, profOnly)
-        if not get(ARROW_KEY[d.kind] or "") or d.hard or d.held then return end
-        if d.cave and not get("gatherArrowCaves") then return end
-        if profOnly and not (d.kind == "herb" or d.kind == "ore") then return end
-        local dist = math.sqrt(d.x * d.x + d.y * d.y) * ((d.wanted and get("gatherWanted")) and 0.6 or 1)
-        if not bd or dist < bd then best, bd = d, dist end
-    end
-    for _, d in ipairs(SAMPLE) do try(d, get("gatherArrowProfFirst")) end
-    if not best and get("gatherArrowProfFirst") then for _, d in ipairs(SAMPLE) do try(d, false) end end
-    return best
-end
-
-local function buildPreview(p)
-    local pv = CreateFrame("Frame", nil, p)
-    pv:SetSize(250, 300)
-    pv:SetPoint("TOPLEFT", 0, -44)
-    local map = CreateFrame("Frame", nil, pv)
-    map:SetSize(200, 200)
-    map:SetPoint("TOP", 0, -26)
-    -- 0.6.605: Blizzard look - ground in the minimap's terrain colors (the world map art is parchment, the
-    -- minimap is not), border and zone plate copied 1:1 from the real minimap (texture, cut-out, size, offset),
-    -- so it also fits a minimap restyled by a UI addon
-    map.bg = map:CreateTexture(nil, "BACKGROUND")
-    map.bg:SetAllPoints()
-    map.bg:SetColorTexture(1, 1, 1, 1)
-    if map.bg.SetGradient and CreateColor then
-        pcall(map.bg.SetGradient, map.bg, "VERTICAL", CreateColor(0.17, 0.22, 0.12, 1), CreateColor(0.27, 0.33, 0.18, 1))
-    else
-        map.bg:SetColorTexture(0.22, 0.28, 0.15, 1)
-    end
-    -- 0.6.615: a real piece of WoW - the map art of the zone you are in, around your position
-    map.art = map:CreateTexture(nil, "BACKGROUND", nil, 2)
-    map.art:SetAllPoints()
-    pcall(function()
-        local mid = C_Map.GetBestMapForUnit("player")
-        local pos = mid and C_Map.GetPlayerMapPosition(mid, "player")
-        local layers = mid and C_Map.GetMapArtLayers and C_Map.GetMapArtLayers(mid)
-        local texs = mid and C_Map.GetMapArtLayerTextures and C_Map.GetMapArtLayerTextures(mid, 1)
-        local lay = layers and layers[1]
-        if not (pos and lay and texs and #texs > 0) then return end
-        local px, py = pos:GetXY()
-        local tw, th = lay.tileWidth or 256, lay.tileHeight or 256
-        local cols = math.ceil((lay.layerWidth or 1002) / tw)
-        local ax, ay = px * (lay.layerWidth or 1002), py * (lay.layerHeight or 668)
-        local col, row = math.floor(ax / tw), math.floor(ay / th)
-        local id = texs[row * cols + col + 1]
-        if not id then return end
-        map.art:SetTexture(id)
-        -- the part of the tile around you (a third of it, like the minimap's view)
-        local fx, fy = (ax - col * tw) / tw, (ay - row * th) / th
-        local r = 0.33
-        local l, t = math.max(0, math.min(1 - 2 * r, fx - r)), math.max(0, math.min(1 - 2 * r, fy - r))
-        map.art:SetTexCoord(l, l + 2 * r, t, t + 2 * r)
-        map.realArt = true
-    end)
-    if not map.realArt then map.art:Hide() end
-    -- a little terrain: two soft patches (meadow / path)
-    map.p1 = map:CreateTexture(nil, "BACKGROUND", nil, 1)
-    map.p1:SetTexture(ns.MEDIA .. "dot") map.p1:SetVertexColor(0.36, 0.42, 0.22, 0.6)
-    map.p1:SetSize(120, 90) map.p1:SetPoint("CENTER", -30, 25)
-    map.p2 = map:CreateTexture(nil, "BACKGROUND", nil, 1)
-    map.p2:SetTexture(ns.MEDIA .. "dot") map.p2:SetVertexColor(0.45, 0.38, 0.24, 0.55)
-    map.p2:SetSize(150, 26) map.p2:SetPoint("CENTER", 20, -20) map.p2:SetRotation(0.5)
-    if map.CreateMaskTexture and map.bg.AddMaskTexture then
-        pcall(function()
-            local m = map:CreateMaskTexture()
-            m:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-            m:SetAllPoints(map)
-            map.bg:AddMaskTexture(m) map.p1:AddMaskTexture(m) map.p2:AddMaskTexture(m) map.art:AddMaskTexture(m)
-        end)
-    end
-    local rimF = CreateFrame("Frame", nil, map)
-    rimF:SetAllPoints()
-    rimF:SetFrameLevel(map:GetFrameLevel() + 8)
-    -- copy a texture of the real minimap into the preview (same place relative to the minimap, scaled)
-    local function mirror(src)
-        if not (src and src.GetTexture and Minimap and Minimap.GetCenter) then return nil end
-        if src.IsVisible and not src:IsVisible() then return nil end   -- hidden (other UI): try the next one
-        local mx, my = Minimap:GetCenter()
-        local sx, sy = src:GetCenter()
-        local mw = Minimap:GetWidth()
-        if not (mx and sx and mw and mw > 0) then return nil end
-        local t = rimF:CreateTexture(nil, "OVERLAY")
-        local atlas = src.GetAtlas and src:GetAtlas()
-        if atlas then t:SetAtlas(atlas) else
-            local file = src:GetTexture()
-            if not file then return nil end
-            t:SetTexture(file)
-            t:SetTexCoord(src:GetTexCoord())
-        end
-        local me, se = Minimap:GetEffectiveScale(), src:GetEffectiveScale()
-        local k = 200 / mw
-        local w, h = src:GetSize()
-        local dx, dy = (sx * se - mx * me) / me * k, (sy * se - my * me) / me * k
-        -- 0.6.623: a ring sits centred on the map - its measured offset only counts for the zone plate above it
-        if math.abs(dx) < 30 and math.abs(dy) < 30 then
-            local size = math.max(w, h) * se / me * k
-            if size < 206 or size > 240 then size = 218 end   -- odd measurement: Blizzard's ring is about 9 % larger than the map
-            t:SetSize(size, size)
-            t:SetPoint("CENTER", map, "CENTER", 0, 0)
-        else
-            t:SetSize(w * se / me * k, h * se / me * k)
-            t:SetPoint("CENTER", map, "CENTER", dx, dy)
-        end
-        local r, g, b, a = src:GetVertexColor()
-        if r then t:SetVertexColor(r, g, b, a) end
-        return t
-    end
-    map.rim = mirror(_G.MinimapBorder) or mirror(_G.MinimapCompassTexture)
-    map.top = mirror(_G.MinimapBorderTop) or mirror(MinimapCluster and MinimapCluster.BorderTop)
-    -- not found on the minimap: Blizzard's own minimap frame art
-    if not map.rim and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("ui-hud-minimap-frame") then
-        map.rim = rimF:CreateTexture(nil, "OVERLAY")
-        map.rim:SetAtlas("ui-hud-minimap-frame")
-        map.rim:SetPoint("TOPLEFT", -14, 14) map.rim:SetPoint("BOTTOMRIGHT", 14, -14)
-    end
-    if not map.rim then
-        -- no game border found: simple dark ring
-        map.rim = rimF:CreateTexture(nil, "OVERLAY")
-        map.rim:SetTexture(ns.MEDIA .. "pinring")
-        map.rim:SetPoint("TOPLEFT", -5, 5) map.rim:SetPoint("BOTTOMRIGHT", 5, -5)
-        map.rim:SetVertexColor(0.25, 0.22, 0.18, 1)
-    end
-    map.zone = rimF:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    if map.top then map.zone:SetPoint("CENTER", map.top, "CENTER", 0, 0) else map.zone:SetPoint("BOTTOM", map, "TOP", 0, 8) end
-    local zoneText = _G.MinimapZoneText or (MinimapCluster and MinimapCluster.ZoneTextButton and MinimapCluster.ZoneTextButton.Text)
-    map.zone:SetText((zoneText and zoneText.GetText and ns.safe(zoneText:GetText())) or (GetMinimapZoneText and GetMinimapZoneText()) or "")
-    map.me = map:CreateTexture(nil, "OVERLAY")
-    map.me:SetTexture("Interface\\Minimap\\MinimapArrow")
-    map.me:SetSize(22, 22)
-    map.me:SetPoint("CENTER")
-    pv.map = map
-    pv.dots, pv.syms = {}, {}
-    for i, d in ipairs(SAMPLE) do
-        local dot = map:CreateTexture(nil, "ARTWORK")
-        -- the game's tracking icons (herb / ore), else a plain yellow dot
-        local atlas = (d.kind == "herb" and "Professions_Tracking_Herb") or (d.kind == "ore" and "Professions_Tracking_Ore") or nil
-        if not (atlas and dot.SetAtlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) and dot:SetAtlas(atlas) ~= false) then
-            dot:SetTexture("Interface\\Minimap\\ObjectIcons")
-            dot:SetTexCoord(0.25, 0.375, 0, 0.5)   -- yellow tracking dot
-            dot.plain = true
-        end
-        dot:SetPoint("CENTER", map, "CENTER", d.x * 200 / 230, d.y * 200 / 230)
-        pv.dots[i] = dot
-        local s = ns.GatherSight and ns.GatherSight.NewSymbol(map)
-        if s then
-            s:SetPoint("CENTER", map, "CENTER", d.x * 200 / 230, d.y * 200 / 230)
-            s:SetFrameLevel(map:GetFrameLevel() + 3)
-            s.d = d
-            pv.syms[i] = s
-        end
-    end
-    -- arrow below the map (like the one on the screen)
-    pv.arrow = pv:CreateTexture(nil, "ARTWORK")
-    pv.arrow:SetSize(34, 34)
-    pv.arrow:SetPoint("TOP", map, "BOTTOM", -60, -10)
-    if not (pv.arrow.SetAtlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("MiniMap-QuestArrow") and pv.arrow:SetAtlas("MiniMap-QuestArrow") ~= false) then
-        pv.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
-    end
-    pv.arrowText = K.Text(pv, 11, C.text)
-    pv.arrowText:SetPoint("LEFT", pv.arrow, "RIGHT", 8, 0)
-    -- 0.6.612: everything a switch does is visible here
-    local over = CreateFrame("Frame", nil, map)
-    over:SetAllPoints() over:SetFrameLevel(map:GetFrameLevel() + 12)
-    pv.over = over
-    -- scan: a sweeping line
-    pv.sweep = over:CreateTexture(nil, "OVERLAY")
-    pv.sweep:SetColorTexture(1, 1, 0.6, 0.35)
-    pv.sweep:SetSize(2, 96) pv.sweep:SetPoint("BOTTOM", map, "CENTER", 0, 0)
-    pv.sweepA = 0
-    over:SetScript("OnUpdate", function(_, el)
-        if not pv.sweep:IsShown() then return end
-        pv.sweepA = (pv.sweepA + (el or 0) * 2) % 6.283
-        pv.sweep:SetRotation(pv.sweepA)
-        pv.sweep:ClearAllPoints()
-        pv.sweep:SetPoint("CENTER", map, "CENTER", -math.sin(pv.sweepA) * 48, math.cos(pv.sweepA) * 48)
-        pv.flip = (pv.flip or 0) + (el or 0)
-        if pv.flip > 2 and pv.switching then pv.flip = 0 pv.herbs = not pv.herbs pv:Update(pv.tab) end
-    end)
-    -- finder line, skill tooltip, dot legend
-    pv.finder = K.Text(pv, 10, C.muted) pv.finder:SetPoint("TOP", map, "BOTTOM", 0, -50)
-    pv.tip = CreateFrame("Frame", nil, over)
-    pv.tip:SetSize(196, 58) pv.tip:SetPoint("BOTTOMLEFT", map, "CENTER", -92, 0)
-    K.Fill(pv.tip, { 0.03, 0.03, 0.05, 0.92 }) K.Border(pv.tip, C.line)
-    pv.tip.a = K.Text(pv.tip, 10, C.text) pv.tip.a:SetPoint("TOPLEFT", 6, -4) pv.tip.a:SetText("Kingsblood")
-    pv.tip.b = K.Text(pv.tip, 9, { 1, 0.5, 0.25 }) pv.tip.b:SetPoint("TOPLEFT", 6, -18) pv.tip.b:SetText((ITEM_MIN_SKILL or "Requires %s (%d)"):format(L["Herbalism"], 125))
-    pv.tip.c = K.Text(pv.tip, 8, C.dim) pv.tip.c:SetPoint("TOPLEFT", 6, -31) pv.tip.c:SetWidth(184) pv.tip.c:SetJustifyH("LEFT") pv.tip.c:SetWordWrap(true)
-    pv.tip.c:SetText(L["VPS Hub adds this line: skill needed. Red = too low, orange/yellow/green = chance of a skill-up"])
-    pv.legend = map:CreateTexture(nil, "OVERLAY")
-    pv.legend:SetPoint("CENTER", map, "TOPRIGHT", 4, 2)
-    pv.legendT = K.Text(pv, 10, C.muted) pv.legendT:SetPoint("BOTTOM", pv.legend, "TOP", 0, 2) pv.legendT:SetText(L["game dot"])
-    -- arrow lock, pin, interact icon, far sparkle spots
-    pv.lock = pv:CreateTexture(nil, "OVERLAY") pv.lock:SetTexture("Interface\\PetBattles\\PetBattle-LockIcon") pv.lock:SetSize(14, 14)
-    pv.lock:SetPoint("BOTTOMRIGHT", pv.arrow, "BOTTOMRIGHT", 4, -2)
-    pv.pin = over:CreateTexture(nil, "OVERLAY") pv.pin:SetTexture("Interface\\Minimap\\Waypoint-MapPin-Untracked") pv.pin:SetSize(20, 20)
-    if pv.pin.SetAtlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("Waypoint-MapPin-Tracked") then pv.pin:SetAtlas("Waypoint-MapPin-Tracked") end
-    pv.hand = over:CreateTexture(nil, "OVERLAY") pv.hand:SetTexture("Interface\\Cursor\\UnableGatherHerbs") pv.hand:SetSize(16, 16)
-    if pv.hand.SetAtlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("Cursor_Herb_32") then pv.hand:SetAtlas("Cursor_Herb_32") end
-    -- guild: a farming guild member, a notice, route lines
-    pv.mate = over:CreateTexture(nil, "OVERLAY") pv.mate:SetTexture(ns.MEDIA .. "dot") pv.mate:SetVertexColor(0.3, 1, 0.4) pv.mate:SetSize(12, 12)
-    pv.mate:SetPoint("CENTER", map, "CENTER", 60, -60)
-    pv.toast = K.Text(pv, 10, { 1, 0.82, 0 }) pv.toast:SetPoint("BOTTOM", map, "TOP", 0, 22)
-    pv.lines = {}
-    pv.note = K.Text(pv, 10, C.dim)
-    pv.note:SetPoint("TOP", map, "BOTTOM", 0, -68)
-    pv.note:SetText(L["Preview with sample nodes - changes show at once"])
-    function pv:Update(tab)
-        local dotScale = S().gatherDotScale or 1
-        local symbols = get("gatherSymbols")
-        for i, d in ipairs(SAMPLE) do
-            local gray = d.cave
-            self.dots[i]:SetSize(14 * dotScale, 14 * dotScale)
-            if self.dots[i].SetDesaturated then self.dots[i]:SetDesaturated(gray and true or false) end
-            self.dots[i]:SetVertexColor(gray and 0.7 or 1, gray and 0.7 or 1, gray and 0.7 or 1, 1)
-            local s = self.syms[i]
-            if s then
-                if symbols then ns.GatherSight.StyleSymbol(s, d, d.x, d.y) s:Show() else s:Hide() end
-            end
-        end
-        local t = previewTarget()
-        local GS = ns.GatherSight
-        if get("gatherArrow") and t then
-            self.arrow:SetRotation(math.atan2 and math.atan2(-t.x, t.y) or math.atan(-t.x, t.y))
-            self.arrow:Show()
-            self.arrowText:SetText(("%s  |cffffd100%d m|r"):format(t.name, math.floor(math.sqrt(t.x * t.x + t.y * t.y) * 2)))
-        else
-            self.arrow:Hide()
-            self.arrowText:SetText(get("gatherArrow") and "" or ("|cff888888" .. L["Arrow is off"] .. "|r"))
-        end
-        self.tab = tab
-        local k = 200 / 230
-        -- minimap tab: scan sweep, finder switch, skill line, dot legend
-        self.sweep:SetShown(tab == "mini" and get("gatherScan"))
-        self.switching = tab == "mini" and get("gatherSwitch")
-        if self.switching then
-            self.finder:SetText(self.herbs and ("|cff7fd77f" .. L["Find Herbs"] .. "|r  /  " .. L["Find Minerals"]) or (L["Find Herbs"] .. "  /  |cffd8b04a" .. L["Find Minerals"] .. "|r"))
-            for i, d in ipairs(SAMPLE) do
-                local held = (self.herbs and d.kind == "ore") or (not self.herbs and d.kind == "herb")
-                if self.syms[i] and self.syms[i]:IsShown() and held then self.syms[i]:SetAlpha(0.45) end
-            end
-        else
-            self.finder:SetText(tab == "mini" and (get("gatherSound") and L["A soft ping for new nodes"] or "") or "")
-        end
-        self.tip:Hide()
-        self.finder:SetText(self.switching and self.finder:GetText() or (tab == "mini" and not get("gatherSkillOff") and L["Hover a symbol: shows the skill you need"] or self.finder:GetText()))
-        local ds = 24 * (S().gatherDotScale or 1)
-        if self.legend.SetAtlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("Professions_Tracking_Herb") then self.legend:SetAtlas("Professions_Tracking_Herb")
-        else self.legend:SetTexture(ns.MEDIA .. "dot") self.legend:SetVertexColor(1, 0.85, 0.2) end
-        self.legend:SetSize(ds, ds)
-        self.legend:Hide() self.legendT:Hide()   -- 0.6.645: the lone sample dot only confused
-        -- arrow tab: lock
-        self.lock:SetShown(get("gatherArrow") and get("gatherArrowLock") and true or false)
-        -- sparkle tab: pin and the game's interact icon on the target
-        self.pin:Hide() self.hand:Hide()
-        if t and tab == "sparkle" then
-            if get("gatherPin") or get("gatherSparkleFar") then self.pin:ClearAllPoints() self.pin:SetPoint("BOTTOM", self.map, "CENTER", t.x * k, t.y * k + 8) self.pin:Show() end
-            if get("gatherSparkle") and not get("gatherSparkleHideIcons") then self.hand:ClearAllPoints() self.hand:SetPoint("BOTTOM", self.map, "CENTER", t.x * k, t.y * k + 22) self.hand:Show() end
-        end
-        -- guild tab: farmer, notice, route
-        local guild = tab == "guild"
-        self.mate:SetShown(guild and get("gatherShareArea"))
-        if guild and get("gatherShareArea") then
-            for i, d in ipairs(SAMPLE) do
-                if self.syms[i] and self.syms[i]:IsShown() and d.x > 30 and d.y < -20 then self.syms[i]:SetAlpha(0.3) end
-            end
-        end
-        self.toast:SetText(guild and get("gatherAlerts") and ("|TInterface\\Icons\\INV_Misc_Herb_BlackLotus:14|t " .. L["Guild find: Black Lotus - Toran sees it"]) or "")
-        for _, l in ipairs(self.lines) do l:Hide() end
-        if guild and get("gatherRoute") and self.map.CreateLine then
-            local pts = {}
-            for _, d in ipairs(SAMPLE) do
-                local skip = d.kind ~= "herb" and d.kind ~= "ore" or (get("gatherRouteSkill") and (d.hard or d.name == "Peacebloom" or d.name == "Copper Vein"))
-                if not skip then pts[#pts + 1] = d end
-            end
-            for i = 1, #pts do
-                local a, b = pts[i], pts[i % #pts + 1]
-                local l = self.lines[i]
-                if not l then
-                    l = self.over:CreateLine(nil, "ARTWORK")
-                    if l then l:SetThickness(2) l:SetColorTexture(1, 0.85, 0.3, 0.7) self.lines[i] = l end
-                end
-                if l then
-                    l:SetStartPoint("CENTER", self.map, a.x * k, a.y * k)
-                    l:SetEndPoint("CENTER", self.map, b.x * k, b.y * k)
-                    l:Show()
-                end
-            end
-        end
-        -- sparkles on the arrow's node (tab "Sparkles & pin")
-        if GS and GS.SparkleOn then
-            local host
-            for i, d in ipairs(SAMPLE) do if d == t then host = self.syms[i] end end
-            if tab == "sparkle" and get("gatherSparkle") and host and host:IsShown() then GS.SparkleOn(host, "preview", 0)
-            else GS.SparkleOff("preview") end
-        end
-    end
-    pv:SetScript("OnHide", function() if ns.GatherSight and ns.GatherSight.SparkleOff then ns.GatherSight.SparkleOff("preview") end end)
-    return pv
-end
-
 -- 0.6.630: settings tabs (game chat, helpers, guild helpers) - before they sat in a plain frame and ran out of the
 -- window at the bottom. Now: scroll area like the settings page, with a live example on top (ComfortPreviews "tab_<key>").
 local function buildTabPage(p, tabKey)
@@ -844,7 +451,6 @@ end
 ------------------------------------------------------------------------
 local cur = "mini"
 local function apply(p)
-    if ns.GatherSight then pcall(ns.GatherSight.Apply) end
     if ns.ComfortTweaks then pcall(ns.ComfortTweaks.Apply) end
     if ns.ComfortMore then pcall(ns.ComfortMore.Apply) end
     if ns.ComfortQuestBags then pcall(ns.ComfortQuestBags.Apply) end
@@ -855,10 +461,6 @@ local function apply(p)
     if ns.ComfortPlus and ns.ComfortPlus.ApplyChat then pcall(ns.ComfortPlus.ApplyChat) end
     if ns.ComfortPlus and ns.ComfortPlus.UpdateXP then pcall(ns.ComfortPlus.UpdateXP) end
     if ns.Upgrade and ns.Upgrade.RefreshBadges then pcall(ns.Upgrade.RefreshBadges) end
-    if ns.Gather then
-        if ns.Gather.ResetOwnKinds then pcall(ns.Gather.ResetOwnKinds) end
-        if ns.Gather.Refresh then pcall(ns.Gather.Refresh) end
-    end
     if ns.Map then pcall(ns.Map.UpdateWorldPins) pcall(ns.Map.UpdateMinimap) end
     if ns.ComfortPlus and ns.ComfortPlus.ApplyAll then pcall(ns.ComfortPlus.ApplyAll) end
     S().trailMinutes = S().trailSession and 0 or nil
@@ -955,45 +557,8 @@ local TILE = {
     gcHideChannel = { "Interface\\Icons\\INV_Misc_Gear_03", "Removes the channel button" },
     gcHideSocial = { "Interface\\Icons\\INV_Misc_GroupLooking", "Removes the social button" },
     gcHideScroll = { "Interface\\Icons\\INV_Misc_ArrowDown", "Removes the scroll buttons" },
-    gatherScan = { "Interface\\Icons\\INV_Misc_Spyglass_02", "Finds herb and ore dots on the minimap by itself" },
-    gatherSymbols = { "Interface\\Icons\\INV_Misc_Flower_02", "Real herb and ore pictures instead of yellow dots" },
-    gatherSwitch = { "Interface\\Icons\\INV_Pick_02", "Switches herb and mineral search while you walk" },
-    gatherSound = { "Interface\\Icons\\INV_Misc_Bell_01", "A soft ping when something new appears" },
-    gatherSkillOff = { "Interface\\Icons\\INV_Misc_Book_09", "No skill line when you hover a dot" },
-    gatherArrow = { "Interface\\Icons\\Ability_Hunter_Pathfinding", "An arrow on the screen to the nearest node" },
-    gatherArrowLock = { "Interface\\Icons\\INV_Misc_Key_03", "The arrow stays put, clicks go through it" },
-    gatherArrowProfFirst = { "Interface\\Icons\\INV_Misc_Herb_10", "Treasures and rares only when no herb or ore is near" },
-    gatherArrowCaves = { "Interface\\Icons\\INV_Misc_Lantern_01", "Also nodes in caves and on other levels" },
-    gatherArrowHerb = { "Interface\\Icons\\INV_Misc_Flower_02", "The arrow points to herbs" },
-    gatherArrowOre = { "Interface\\Icons\\INV_Ore_Copper_01", "The arrow points to ore" },
-    gatherArrowTreasure = { "Interface\\Icons\\INV_Box_01", "The arrow points to chests" },
-    gatherArrowRare = { "Interface\\Icons\\Ability_Hunter_MarkedForDeath", "The arrow points to rare enemies" },
-    gatherArrowLeyline = { "Interface\\Icons\\Spell_Arcane_Arcane04", "The arrow points to leylines" },
-    gatherSparkle = { "Interface\\Icons\\Spell_Holy_HolyBolt", "Gold sparkles on the node in front of you" },
-    gatherSparkleHideIcons = { "Interface\\Icons\\Spell_Shadow_DetectInvisibility", "Only the sparkles, no game icon above the node" },
-    gatherSparkleFar = { "Interface\\Icons\\Spell_Holy_MindVision", "Sparkles on nodes further away (beta)" },
-    gatherPin = { "Interface\\Icons\\INV_Misc_Map_01", "The game's map pin with a marker in the world" },
-    shareNodes = { "Interface\\Icons\\INV_Misc_Map_01", "Your herb and ore finds go to the guild gathering map" },
-    gatherMiniOn = { "Interface\\Icons\\INV_Misc_Map_01", "Nodes you and the guild found, on the minimap" },
-    gatherShow_herb = { "Interface\\Icons\\INV_Misc_Herb_07", "Herbs on the world map and minimap" },
-    gatherShow_ore = { "Interface\\Icons\\INV_Ore_Copper_01", "Ore veins on the world map and minimap" },
-    gatherShow_fish = { "Interface\\Icons\\INV_Misc_Fish_02", "Fishing spots on the world map and minimap" },
-    gatherShow_treasure = { "Interface\\Icons\\INV_Box_02", "Chests and treasures" },
-    gatherShow_lock = { "Interface\\Icons\\INV_Misc_Lockbox_1", "Locked chests" },
-    gatherFresh = { "Interface\\Icons\\Spell_Nature_Regenerate", "Fresh nodes bright, old ones fade" },
-    gatherHarvest = { "Interface\\Icons\\INV_Misc_Herb_01", "Gray if someone gathered there in the last 5 minutes" },
-    gatherRingOn = { "Interface\\Icons\\INV_Misc_Gem_Pearl_04", "Off = only the icon, without dark disc and ring" },
     glimmer = { "Interface\\Icons\\Spell_Holy_HolyBolt", "Known nodes within 60 m pulse on the minimap" },
     glimmerSound = { "Interface\\Icons\\INV_Misc_Bell_01", "Soft sound when you get close to a node (25 m)" },
-    mapGather = { "Interface\\Icons\\INV_Ore_Copper_01", "Herbs, ore and fishing spots you and the guild have found" },
-    gatherAllProfs = { "Interface\\Icons\\INV_Misc_Herb_07", "Off = only herbs/ore/fishing spots of your own gathering professions" },
-    gatherZoneOnly = { "Interface\\Icons\\INV_Misc_Map02", "Continent and world maps stay clean; nodes show once you open a zone" },
-    gatherAlerts = { "Interface\\Icons\\INV_Misc_Herb_BlackLotus", "A notice when the guild sees a node you watch" },
-    gatherAlertsShare = { "Interface\\Icons\\INV_Letter_15", "Your valuable finds go to the guild" },
-    gatherWanted = { "Interface\\Icons\\INV_Misc_Bag_10", "What the guild needs glows gold and comes first" },
-    gatherShareArea = { "Interface\\Icons\\Spell_Holy_PrayerOfSpirit", "The arrow leaves nearby guild farmers their side" },
-    gatherRouteSkill = { "Interface\\Icons\\INV_Misc_Book_11", "The route only takes nodes that still give skill" },
-    gatherRoute = { "Interface\\Icons\\INV_Misc_Map02", "A round trip through the zone's nodes" },
     mapReveal = { "Interface\\Icons\\INV_Misc_Map_01", "Shows the parts of the map you have not explored" },
     mapRevealTint = { "Interface\\Icons\\INV_Misc_Ink_01", "Those parts slightly tinted" },
     wmMove = { "Interface\\Icons\\Spell_Nature_FarSight", "Drag the world map by its title bar" },
@@ -1046,12 +611,6 @@ local TILE = {
 }
 -- 0.6.647: options that only work with another one: shown indented under it, greyed while it is off
 local PARENT = {
-    gatherSymbols = "gatherScan", gatherSwitch = "gatherScan", gatherSound = "gatherScan",
-    gatherArrowLock = "gatherArrow", gatherArrowProfFirst = "gatherArrow", gatherArrowCaves = "gatherArrow",
-    gatherArrowHerb = "gatherArrow", gatherArrowOre = "gatherArrow", gatherArrowTreasure = "gatherArrow",
-    gatherArrowRare = "gatherArrow", gatherArrowLeyline = "gatherArrow",
-    gatherSparkleHideIcons = "gatherSparkle",
-    gatherRouteSkill = "gatherRoute",
     mapRevealTint = "mapReveal", trailSession = "mapTrails",
     -- game chat: everything hangs on the master switch, the filter options on "Enable filters"
     gcAllChannels = "gcOn", gcLiveSelect = "gcOn", gcAltSelect = "gcOn",
@@ -1196,7 +755,6 @@ local function makeTile(box, row, p, w)
         -- children follow their parent
         if box.ctrls then for _, c in ipairs(box.ctrls) do if c.parentKey and c.Refresh then c:Refresh() end end end
         apply(p)
-        if v and row[2] == "gatherSound" and PlaySound then pcall(PlaySound, SOUNDKIT and SOUNDKIT.MAP_PING or 3175, "Master") end
     end)
     t.kx = get(row[2]) and 1 or 0
     t:Refresh()
@@ -1411,26 +969,6 @@ local function buildControls(p, key, withPreview)
         rb:SetPoint("TOPLEFT", 0, y - 4)
         y = y - 36
     end
-    if o.colors and ns.GatherSight then
-        y = y - 4
-        local lab = K.Text(box, 11, C.muted)
-        lab:SetPoint("TOPLEFT", 0, y)
-        lab:SetText(L["Sparkle color"])
-        local x = 0
-        for _, name in ipairs({ "gold", "white", "green", "blue", "purple", "red" }) do
-            local c = ns.GatherSight.COLORS[name]
-            local b = CreateFrame("Button", nil, box)
-            b:SetSize(26, 26)
-            b:SetPoint("TOPLEFT", x, y - 18)
-            b.t = b:CreateTexture(nil, "ARTWORK")
-            b.t:SetAllPoints()
-            b.t:SetTexture(ns.MEDIA .. "dot")
-            b.t:SetVertexColor(c[1], c[2], c[3])
-            b:SetScript("OnClick", function() S().gatherSparkleColor = name apply(p) end)
-            x = x + 34
-        end
-        y = y - 54
-    end
     if o.restockButtons and ns.ComfortMore then
         y = y - 4
         local rb
@@ -1455,35 +993,6 @@ local function buildControls(p, key, withPreview)
             x = x + 98
         end
         y = y - 54
-    end
-    if o.typeFilter and ns.Gather then
-        y = y - 4
-        local sorts
-        sorts = K.Button(box, L["Filter individual types"], 230, 26, nil, function()
-            local items, G = {}, ns.Gather
-            for _, e in ipairs(G.Names and G.Names() or {}) do
-                local k = G.KINDS[e.kind] or {}
-                items[#items + 1] = { text = (k.color and K.hex(k.color) or "") .. e.name .. "|r  |cff888888" .. e.n .. "|r", checked = not (S().gatherHide and S().gatherHide[e.name]),
-                    fn = function()
-                        S().gatherHide = S().gatherHide or {}
-                        S().gatherHide[e.name] = (not S().gatherHide[e.name]) or nil
-                        apply(p)
-                    end }
-            end
-            if #items == 0 then items[1] = { text = L["No named nodes yet."], disabled = true } end
-            K.ShowMenu(sorts, items, L["Filter individual types"])
-        end)
-        sorts:SetPoint("TOPLEFT", 0, y)
-        y = y - 34
-    end
-    if o.buttons and ns.GatherGuild then
-        y = y - 4
-        local watch
-        watch = K.Button(box, L["Guild finds: notify me for"], 230, 26, nil, function() ns.GatherGuild.WatchMenu(watch) end)
-        watch:SetPoint("TOPLEFT", 0, y)
-        local stats = K.Button(box, L["Farm statistics"], 180, 26, nil, function() ns.GatherGuild.ShowPanel() end)
-        stats:SetPoint("TOPLEFT", 240, y)
-        y = y - 34
     end
     box:SetHeight(math.max(1, -y + 12))
     local thumb = sc:CreateTexture(nil, "OVERLAY")
@@ -1517,7 +1026,6 @@ local function buildControls(p, key, withPreview)
 end
 local function show(p, key)
     p.cur = key
-    if p.tabs == GTABS then cur = key end
     for _, t in ipairs(p.tabs) do
         local f = p.views[t.key]
         if t.key == key then
@@ -1556,7 +1064,7 @@ local function show(p, key)
     apply(p)
 end
 
-local MODULE_OF = { gatherset = "VPSHub_MapExtras", worldmapset = "VPSHub_MapExtras", questset = "VPSHub_Comfort", uiset = "VPSHub_Comfort",
+local MODULE_OF = { worldmapset = "VPSHub_MapExtras", questset = "VPSHub_Comfort", uiset = "VPSHub_Comfort",
     comfortset = "VPSHub_Comfort", chatset = "VPSHub_GameChat" }
 local function register(key, title, sub, order, tabs, withPreview)
     local function build(p)
@@ -1567,7 +1075,6 @@ local function register(key, title, sub, order, tabs, withPreview)
         p.seg:SetPoint("TOPLEFT", 0, 0)
         p.views = {}
         p.ShowTab = function(k) show(p, k) end
-        if withPreview then p.pv = buildPreview(p) end
         show(p, tabs[1].key)
     end
     local function refresh(p) if p.views then show(p, p.cur or tabs[1].key) end end

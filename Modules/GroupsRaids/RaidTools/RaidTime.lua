@@ -290,7 +290,8 @@ local function sample()
         end
     end
 end
-ns.Listen("ROSTER", function() pcall(sample) end)
+ns.Listen("ROSTER_SAMPLE", function() pcall(sample) end)
+ns.Listen("ROSTER", function(sampled) if not sampled then pcall(sample) end end)
 
 -- own observation of a main -> bits + coverage
 local function ownMask(main)

@@ -592,12 +592,6 @@ function WL.AddFriend(name)
     elseif AddFriend then pcall(AddFriend, n)
     else ns.print(L["Friends list is not available here."]) end
 end
-function WL.ShowOnMap(name)
-    local m = member(name)
-    if not m or not ns.Map or not ns.Map.ShowMember then return end
-    local ok, shown = pcall(ns.Map.ShowMember, m.name, m.zone)
-    if not ok or not shown then ns.print(L["Position unknown."]) end
-end
 function WL.Export(name)
     local lines = {}
     for _, e in ipairs(log()) do
@@ -731,7 +725,6 @@ function WL.ThreadMenu(owner, name)
         items[#items + 1] = { text = L["Add friend"], disabled = not (C_FriendList and C_FriendList.AddFriend) and not AddFriend, fn = function() WL.AddFriend(name) end }
         if ns.Profile and ns.Profile.Show then items[#items + 1] = { text = L["View profile"], fn = function() ns.Profile.Show(name) end } end
         if ns.Talents then items[#items + 1] = { text = L["View talents"], fn = function() ns.Talents.Show(name) end } end
-        items[#items + 1] = { text = L["Show on map"], disabled = not (mem and ns.Map and ns.Map.ShowMember), fn = function() WL.ShowOnMap(name) end }
     end
     items[#items + 1] = { text = m.note and L["Edit note"] or L["Note about this person"], fn = function() WL.EditNote(name) end }
     items[#items + 1] = { text = L["Export history"], fn = function() WL.Export(name) end }

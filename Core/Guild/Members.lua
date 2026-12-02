@@ -1,0 +1,427 @@
+-- Modified by Messihas and Momon for VPS Hub on 2026-11-30; see CHANGES.md. Upstream: OASIS 0.6.715.
+-- Modified for VPS Hub, an independent fork of OASIS 0.6.715 (2026-11-30).
+-- Oasis: member extras
+-- Playtime + time of day, level pace, group/dungeon status, online lineup,
+-- officer note, birthdays and guild anniversaries, right-click menu
+local ADDON, ns = ...
+local L = ns.L
+local K, C = ns.K, ns.K.C
+
+local Members = {}
+ns.Members = Members
+local KEEP_DAYS = 30
+
+local function dayKey(ts) return date("%Y-%m-%d", ts or ns.now()) end
+local function store()
+    ns.db.play = ns.db.play or {}       -- [name] = { d = { [day] = seconds }, h = { [hour] = seconds } }
+    ns.db.lvlHist = ns.db.lvlHist or {} -- [name] = { [day] = level }
+    return ns.db.play, ns.db.lvlHist
+end
+Members.Store = store
+Members.DayKey = dayKey
+
+------------------------------------------------------------------------
+-- Recorded from the guild roster (every read, about every 45 s)
+------------------------------------------------------------------------
+local lastSample
+local function sample()
+    if not (ns.Radar and ns.Radar.roster) then return end
+    local now = ns.now()
+    local delta = lastSample and (now - lastSample) or 0
+    lastSample = now
+    if delta > 180 then delta = 0 end   -- Gap (e.g. loading screen): do not extrapolate
+    local play, hist = store()
+    local today, hour = dayKey(now), tonumber(date("%H", now))
+    for _, m in ipairs(ns.Radar.roster) do
+        if m.online then
+            local e = play[m.name] or { d = {}, h = {} }
+            play[m.name] = e
+            if delta > 0 and ns.db.settings.trackPlay ~= false and ns.Radar.UsesOasis and ns.Radar.UsesOasis(m.name) then
+                e.d[today] = (e.d[today] or 0) + delta
+                e.h[hour] = (e.h[hour] or 0) + delta
+            end
+        end
+        if (m.level or 0) > 0 then
+            local h = hist[m.name] or {}
+            hist[m.name] = h
+            if (h[today] or 0) < m.level then h[today] = m.level end
+        end
+    end
+end
+ns.Listen("ROSTER_SAMPLE", function() pcall(sample) end)
+ns.Listen("ROSTER", function(sampled) if not sampled then pcall(sample) end end)
+
+-- clear out old days
+local function prune()
+    local play, hist = store()
+    local cut = dayKey(ns.now() - KEEP_DAYS * 86400)
+    for name, e in pairs(play) do
+        for d in pairs(e.d or {}) do if d < cut then e.d[d] = nil end end
+        -- 0.5.617: no days left in the period (or not an Oasis user) -> also delete the hourly profile
+        if not next(e.d or {}) or (ns.Radar and ns.Radar.UsesOasis and next(ns.db.members or {}) and not ns.Radar.UsesOasis(name)) then play[name] = nil end
+    end
+    for _, h in pairs(hist) do for d in pairs(h) do if d < cut then h[d] = nil end end end
+end
+
+------------------------------------------------------------------------
+-- Evaluation
+------------------------------------------------------------------------
+function Members.PlayToday(name)
+    local e = store()[name]
+    return e and e.d and e.d[dayKey()] or 0
+end
+function Members.PlayWeek(name)
+    local e, sum = store()[name], 0
+    if not e or not e.d then return 0 end
+    local cut = dayKey(ns.now() - 7 * 86400)
+    for d, s in pairs(e.d) do if d > cut then sum = sum + s end end
+    return sum
+end
+function Members.FmtDuration(sec)
+    sec = math.floor(sec or 0)
+    if sec < 60 then return L["under 1 min"] end
+    local h, m = math.floor(sec / 3600), math.floor(sec % 3600 / 60)
+    if h == 0 then return (L["%d min"]):format(m) end
+    return (L["%d:%02d h"]):format(h, m)
+end
+-- Time of day with the most playtime (4-hour window)
+local PARTS = {
+    { 5, 11, "in the morning" }, { 11, 14, "around noon" }, { 14, 18, "in the afternoon" }, { 18, 23, "in the evening" },
+}
+function Members.Peak(name)
+    local e = store()[name]
+    if not e or not e.h then return end
+    local total = 0
+    for _, s in pairs(e.h) do total = total + s end
+    if total < 1800 then return end
+    local best, bestH = -1, 0
+    for start = 0, 23 do
+        local sum = 0
+        for k = 0, 3 do sum = sum + (e.h[(start + k) % 24] or 0) end
+        if sum > best then best, bestH = sum, start end
+    end
+    local mid = (bestH + 2) % 24
+    local part = "at night"
+    for _, p in ipairs(PARTS) do if mid >= p[1] and mid < p[2] then part = p[3] end end
+    return (L["mostly %s (%d-%d h)"]):format(L[part], bestH, (bestH + 4) % 24), part
+end
+-- levels gained in the last days
+function Members.LevelGain(name, days, current)
+    local _, hist = store()
+    local h = hist[name]
+    if not h then return 0 end
+    current = current or 0
+    local cut = dayKey(ns.now() - (days or 7) * 86400)
+    local oldestDay, oldestLvl
+    for d, lv in pairs(h) do
+        if d >= cut and (not oldestDay or d < oldestDay) then oldestDay, oldestLvl = d, lv end
+        if lv > current then current = lv end
+    end
+    if not oldestLvl then return 0 end
+    return math.max(0, current - oldestLvl)
+end
+
+------------------------------------------------------------------------
+-- Group status (shared via HELLO: "i5" = in dungeon with 5, "g3" = group of 3)
+------------------------------------------------------------------------
+-- Full names, same signature on all group clients; no zone guessing.
+function Members.MyGroupNames()
+    local n = ns.safe(GetNumGroupMembers and GetNumGroupMembers()) or 0
+    if n < 2 then return "" end
+    local names, seen = {}, {}
+    local function add(unit)
+        local name = ns.UnitName(unit)
+        if not name then return end
+        local key = ns.NameKey(name)
+        if key ~= "" and not seen[key] then seen[key] = true names[#names + 1] = key end
+    end
+    if IsInRaid() then
+        for i = 1, math.min(n, 40) do add("raid" .. i) end
+    else
+        add("player")
+        for i = 1, math.min(n - 1, 4) do add("party" .. i) end
+    end
+    if #names < 2 then return "" end
+    table.sort(names)
+    local raw = table.concat(names, ",")
+    return #raw <= 1500 and raw or ""
+end
+function Members.MyGroupState()
+    local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+    local inInst = ns.inInstance and ns.inInstance()
+    if inInst then return "i" .. math.max(1, n) end
+    if n > 1 then return "g" .. n end
+    return ""
+end
+function Members.Status(name)
+    local p = ns.db.members[name]
+    if ns.isMe(name) then p = { gs = Members.MyGroupState(), seen = ns.now() } end
+    if not p or not p.gs or p.gs == "" then return end
+    if ns.now() - (p.seen or 0) > 900 then return end
+    local kind, n = p.gs:match("^(%a)(%d+)$")
+    if kind == "i" then return "inst", tonumber(n) end
+    if kind == "g" then return "group", tonumber(n) end
+end
+-- small icon for the zone column
+function Members.StatusIcon(name, size)
+    local kind, n = Members.Status(name)
+    if not kind then return "", nil end
+    local c = kind == "inst" and C.accent or C.amber
+    local icon = ns.MEDIA .. "icons\\" .. (kind == "inst" and "dungeons" or "groups")
+    local tex = ("|T%s:%d:%d:0:0:64:64:0:64:0:64:%d:%d:%d|t "):format(icon, size or 12, size or 12, math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255))
+    local txt = kind == "inst" and (L["in a dungeon (%d)"]):format(n or 1) or (L["in a group (%d/5)"]):format(n or 2)
+    return tex, txt
+end
+
+-- Status change quickly to the guild (at most every 20 s)
+local lastHello, pending = 0, false
+local function helloSoon()
+    if pending then return end
+    local wait = math.max(1, 20 - (GetTime() - lastHello))
+    pending = true
+    ns.After(wait, function()
+        pending = false
+        lastHello = GetTime()
+        if ns.Radar and IsInGuild() then pcall(ns.Radar.SendHello) end
+    end)
+end
+local lastState
+local function checkState()
+    local s = Members.MyGroupState() .. ":" .. Members.MyGroupNames()
+    if s ~= lastState then
+        lastState = s
+        if ns.Radar and ns.Radar.myProfileFresh then ns.Radar.myProfileFresh() end
+        ns.RefreshPage("radar")
+        helloSoon()
+    end
+end
+ns.On("GROUP_ROSTER_UPDATE", checkState)
+ns.On("PLAYER_ENTERING_WORLD", function() ns.After(3, checkState) end)
+
+------------------------------------------------------------------------
+-- Online lineup: classes and roles of the people currently on
+------------------------------------------------------------------------
+function Members.Composition()
+    local classes, order = {}, {}
+    local roles = { tank = 0, heal = 0, dps = 0, unknown = 0 }
+    local total = 0
+    for _, m in ipairs(ns.Radar.roster) do
+        if m.online then
+            total = total + 1
+            local c = m.class or "?"
+            if not classes[c] then classes[c] = 0 order[#order + 1] = c end
+            classes[c] = classes[c] + 1
+            local r, known
+            if ns.Profile then r, known = ns.Profile.RolesOf(m.name) end
+            if known then
+                for _, k in ipairs({ "tank", "heal", "dps" }) do if r[k] then roles[k] = roles[k] + 1 end end
+            else
+                roles.unknown = roles.unknown + 1
+            end
+        end
+    end
+    table.sort(order, function(a, b) if classes[a] ~= classes[b] then return classes[a] > classes[b] end return a < b end)
+    return { total = total, classes = classes, order = order, roles = roles }
+end
+
+------------------------------------------------------------------------
+-- Birthdays and anniversaries
+------------------------------------------------------------------------
+function Members.ParseBirthday(s)
+    local d, m = tostring(s or ""):match("^%s*(%d%d?)%.(%d%d?)%.?%s*$")
+    d, m = tonumber(d), tonumber(m)
+    if not d or not m or m < 1 or m > 12 or d < 1 or d > 31 then return end
+    return ("%02d.%02d"):format(d, m)
+end
+function Members.Birthday(name)
+    if ns.isMe(name) then return ns.db.settings.birthday end
+    local p = ns.db.members[name]
+    return p and p.gb ~= "" and p.gb or nil
+end
+function Members.IsBirthday(name)
+    local b = Members.Birthday(name)
+    return b and b == date("%d.%m", ns.now())
+end
+-- full months/years in the guild if today is an anniversary
+function Members.Anniversary(name)
+    local t = ns.Welcome and ns.Welcome.JoinedAt(name)
+    if not t then return end
+    local j, n = date("*t", t), date("*t", ns.now())
+    if j.day ~= n.day then return end
+    local months = (n.year - j.year) * 12 + (n.month - j.month)
+    if months < 1 then return end
+    if months % 12 == 0 then return (L["%d year(s) in the guild"]):format(months / 12) end
+    return (L["%d month(s) in the guild"]):format(months)
+end
+function Members.MemberSince(name)
+    local t = ns.Welcome and ns.Welcome.JoinedAt(name)
+    return t and date(L["%m/%d/%Y"], t)
+end
+
+-- once per day after login: who has a birthday/anniversary today
+ns.GuildOption({ page = "radar", key = "mbBday", default = true, label = "Announce birthdays and anniversaries",
+    desc = "Once a day a notice of who has a birthday or guild anniversary today" })
+local function announce()
+    if ns.GuildOpt("mbBday") == false then return end
+    local today = dayKey()
+    if ns.db.meta and ns.db.meta.bdayShown == today then return end
+    if ns.db.meta then ns.db.meta.bdayShown = today end
+    for _, m in ipairs(ns.Radar.roster) do
+        if Members.IsBirthday(m.name) and not ns.isMe(m.name) then
+            ns.Sound.Next("birthday")
+            K.Toast((L["It's %s's birthday today!"]):format(ns.displayName(m.name)), L["Click: congratulate (whisper)"], C.pink, function()
+                ns.Whisper(m.name, L["Happy birthday!"] .. " ")
+            end)
+        end
+        local a = Members.Anniversary(m.name)
+        if a then K.Toast(ns.displayName(m.name) .. ": " .. a, L["In the guild for this long already"], C.amber) end
+    end
+    if Members.IsBirthday(ns.me()) then ns.Sound.Next("birthday") K.Toast(L["Happy birthday!"], L["VPS Hub wishes you all the best."], C.pink) end
+end
+
+function Members.SetBirthday(s)
+    if s == nil or s == "" then ns.db.settings.birthday = nil return true end
+    local b = Members.ParseBirthday(s)
+    if not b then return false end
+    ns.db.settings.birthday = b
+    helloSoon()
+    return true
+end
+ns.slash.geburtstag = function(arg)
+    if arg == "" or arg == nil then
+        ns.print(L["Birthday: "] .. (ns.db.settings.birthday or "-") .. "  |cff888888(/vps geburtstag TT.MM)|r")
+    elseif Members.SetBirthday(arg) then
+        ns.print(L["Birthday saved: "] .. ns.db.settings.birthday)
+    else
+        ns.print(L["Please use DD.MM, e.g. /vps birthday 12.10"])
+    end
+end
+ns.slash.birthday = ns.slash.geburtstag
+
+------------------------------------------------------------------------
+-- Officer note (Blizzard guild roster)
+------------------------------------------------------------------------
+function Members.CanSeeOfficerNote()
+    if C_GuildInfo and C_GuildInfo.CanViewOfficerNote then return C_GuildInfo.CanViewOfficerNote() end
+    return CanViewOfficerNote and CanViewOfficerNote()
+end
+function Members.CanEditOfficerNote()
+    if C_GuildInfo and C_GuildInfo.CanEditOfficerNote then return C_GuildInfo.CanEditOfficerNote() end
+    return CanEditOfficerNote and CanEditOfficerNote()
+end
+-- never reassign the global table itself (that "touches" Blizzard's popups and blocks Esc/spells)
+StaticPopupDialogs.VPSHUB_OFFICER_NOTE = {
+    text = "%s", button1 = OKAY or "OK", button2 = CANCEL or "Cancel",
+    hasEditBox = true, maxLetters = 31, timeout = 0, whileDead = true, hideOnEscape = true,
+    OnShow = function(self, data)
+        local eb = self.editBox or self.EditBox
+        if eb then eb:SetText(data and data.note or "") eb:HighlightText() end
+    end,
+    OnAccept = function(self, data)
+        local eb = self.editBox or self.EditBox
+        if not (eb and data and data.index) then return end
+        if C_GuildInfo and C_GuildInfo.SetNote then
+            pcall(C_GuildInfo.SetNote, data.guid, eb:GetText(), false)
+        elseif GuildRosterSetOfficerNote then
+            pcall(GuildRosterSetOfficerNote, data.index, eb:GetText())
+        end
+        ns.After(1, function() if ns.Radar then ns.Radar.RequestRoster() end end)
+    end,
+}
+function Members.EditOfficerNote(m)
+    if not (m and m.index) then return end
+    StaticPopup_Show("VPSHUB_OFFICER_NOTE", (L["Officer note for %s"]):format(ns.displayName(m.name)), nil,
+        { index = m.index, guid = m.guid, note = m.onote or "" })
+end
+
+------------------------------------------------------------------------
+-- Right-click menu of a member row
+------------------------------------------------------------------------
+function Members.ShowMenu(owner, m)
+    if not m then return end
+    local me = ns.isMe(m.name)
+    local I = ns.MEDIA .. "icons\\"
+    local items = {
+        { text = L["Show profile"], icon = I .. "profile", fn = function() if ns.Profile then ns.Profile.Show(m.name) end end },
+        { text = L["View talents"], icon = I .. "stats", fn = function() if ns.Talents then ns.Talents.Show(m.name) end end },
+        { text = L["Whisper"], icon = I .. "social", disabled = me or not m.online, fn = function() ns.Whisper(m.name) end },
+        { text = L["Invite to group"], icon = I .. "groups", disabled = me or not m.online, fn = function()
+            if m.demo then ns.print(L["(Demo) Invite sent to "] .. ns.displayName(m.name)) return end
+            if C_PartyInfo and C_PartyInfo.InviteUnit then C_PartyInfo.InviteUnit(ns.ChatName(m.name)) elseif InviteUnit then InviteUnit(ns.ChatName(m.name)) end
+        end },
+    }
+    -- 0.6.469: say thanks and become a mentor (Community module)
+    local CO = ns.Community
+    if CO and not me and not m.demo then
+        items[#items + 1] = { text = L["Say thanks"], icon = I .. "heart", fn = function() CO.Thank(m.name, "") end }
+        if ns.Welcome and ns.Welcome.IsNew and ns.Welcome.IsNew(m.name) and not CO.MentorOf(m.name) then
+            items[#items + 1] = { text = L["Become mentor"], icon = I .. "groups", fn = function() CO.BecomeMentor(m.name) end }
+        end
+    end
+    if ns.Leadership and ns.isOfficer() and not me and not m.demo then
+        items[#items + 1] = { text = L["Open file"], icon = I .. "admin", fn = function() ns.Leadership.ShowDossier(m.name) end }   -- 0.6.526
+    end
+    if Members.CanEditOfficerNote() and not m.demo and m.index then
+        items[#items + 1] = { text = L["Edit officer note"], icon = I .. "checklist", fn = function() Members.EditOfficerNote(m) end }
+    end
+    K.ShowMenu(owner, items, ns.colorName(m.name, m.class))
+end
+
+------------------------------------------------------------------------
+-- Tooltip lines for the member list
+------------------------------------------------------------------------
+function Members.TooltipLines(m, lines)
+    local today = Members.PlayToday(m.name)
+    if today > 0 or m.online then
+        lines[#lines + 1] = L["Online today: "] .. Members.FmtDuration(today) .. "  |cff888888(" .. L["7 days: "] .. Members.FmtDuration(Members.PlayWeek(m.name)) .. ")|r"
+    end
+    local peak = Members.Peak(m.name)
+    if peak then lines[#lines + 1] = L["Active: "] .. peak end
+    local gain = Members.LevelGain(m.name, 7, m.level)
+    if gain > 0 then lines[#lines + 1] = "|cff66db9e" .. (L["+%d levels in 7 days"]):format(gain) .. "|r" end
+    local _, st = Members.StatusIcon(m.name)
+    if st and m.online then lines[#lines + 1] = L["Right now: "] .. st end
+    if m.zone ~= "" and m.online and not ns.isMe(m.name) and m.zone == (ns.safe(GetRealZoneText()) or "") then
+        lines[#lines + 1] = "|cff66db9e" .. L["In the same zone as you"] .. "|r"
+    end
+    local shared = Members.SharedQuests(m.name)
+    if #shared > 0 then
+        lines[#lines + 1] = "|cffe8b44a" .. L["Same quests: "] .. "|r" .. table.concat(shared, ", ")
+        if m.online then lines[#lines + 1] = "|cff888888" .. L["The yellow exclamation mark on the icon marks this."] .. "|r" end
+    end
+    local b = Members.Birthday(m.name)
+    if b then lines[#lines + 1] = L["Birthday: "] .. b .. (Members.IsBirthday(m.name) and ("  |cffff77aa" .. L["today!"] .. "|r") or "") end
+    local since = Members.MemberSince(m.name)
+    if since then lines[#lines + 1] = L["In the guild since "] .. since end
+    if (m.onote or "") ~= "" and (m.demo or Members.CanSeeOfficerNote()) then
+        lines[#lines + 1] = "|cffff7a5c" .. L["Officer note: "] .. "|r" .. m.onote
+    end
+end
+
+-- Quests that I and the member both currently have
+local partnerCache, partnerTime = {}, 0
+function Members.SharedQuests(name)
+    if not ns.Social then return {} end
+    if GetTime() - partnerTime > 5 then
+        partnerCache, partnerTime = {}, GetTime()
+        local ok, list = pcall(ns.Social.Partners)
+        if ok then
+            for _, e in ipairs(list) do
+                for _, who in ipairs(e.online) do
+                    partnerCache[who] = partnerCache[who] or {}
+                    table.insert(partnerCache[who], e.q.title)
+                end
+                for _, who in ipairs(e.offline) do
+                    partnerCache[who] = partnerCache[who] or {}
+                    table.insert(partnerCache[who], e.q.title)
+                end
+            end
+        end
+    end
+    return partnerCache[name] or {}
+end
+
+ns.Listen("LOGIN", function()
+    pcall(prune)
+    ns.After(25, function() pcall(announce) end)
+end)

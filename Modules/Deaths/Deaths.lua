@@ -216,7 +216,6 @@ ns.Listen("STORE", function(coll, rec, old)
             where .. ((rec.killer or "") ~= "" and ns.db.settings.deathKiller ~= false and ("  ·  " .. SEC.Text(rec.killer, 60)) or ""), C.red, function() ns.ShowPage("deaths") end, "death", (tonumber(rec.ts) or 0) + 30)
         if ns.Sound then ns.Sound.forced = nil end   -- not played (notice off/held back): don't keep it for the next death
     end
-    if ns.Map then ns.Map.dirty = true end
     ns.RefreshPage("deaths")
 end)
 
