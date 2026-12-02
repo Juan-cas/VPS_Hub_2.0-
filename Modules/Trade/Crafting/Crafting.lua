@@ -3032,7 +3032,7 @@ ns.AddPageSettings("crafting", function(det, y)
     local H = ns.SettingsHelpers
     local S, toggle = H.S, H.toggle
     local s = S()
-    if s.craftStatusToasts == nil then s.craftStatusToasts = true end
+    if s.craftStatusToasts == nil then s.craftStatusToasts = false end
     if s.craftBadge == nil then s.craftBadge = true end
     if s.tipCrafters == nil then s.tipCrafters = true end
     det.t[#det.t + 1] = toggle(det, 14, y, "Updates on my orders", "craftStatusToasts", "Accepted, done, declined or returned - a notice when your own orders change", nil, 600)

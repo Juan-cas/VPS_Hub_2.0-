@@ -22,6 +22,8 @@ UI\Tile.lua
 UI\Sound.lua
 UI\Main.lua
 UI\MiniBar.lua
+Core\Guild\VPSTexts.lua
+Core\Guild\Cheers.lua
 Core\Guild\GuildTools.lua
 Core\Guild\Radar.lua
 Core\Guild\Alts.lua
@@ -53,6 +55,9 @@ Core\Start\Onboarding.lua
 Core\Start\Discover.lua
 Core\Start\Recommendations.lua
 Core\Start\Macros.lua
+Core\Start\Console.lua
+Core\Start\Notices.lua
+Core\Start\Utilities.lua
 Modules\Greeting\Greeter.lua
 Core\Map\MapRevealData.lua
 Modules\GuildManagement\OfficerData.lua
@@ -64,6 +69,13 @@ Modules\GuildManagement\Apply.lua
 Modules\GuildManagement\Suspect.lua
 Core\Items\Inventory.lua
 Core\Items\Upgrade.lua
+Libs\PIF\Shim.lua
+Libs\PIF\Weights.lua
+Libs\PIF\Model.lua
+Libs\PIF\Specs.lua
+Libs\PIF\Stats.lua
+Libs\PIF\Score.lua
+Core\Items\CheapUpgrades.lua
 Modules\MyJourney\Life.lua
 Core\Guild\Contacts.lua
 Core\Guild\NoGuild.lua

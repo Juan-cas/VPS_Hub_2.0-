@@ -877,7 +877,7 @@ ns.AddPageSettings("polls", function(det, y)
     local H = ns.SettingsHelpers
     local S, toggle, rowLabel = H.S, H.toggle, H.rowLabel
     local s = S()
-    if s.pollEndToast == nil then s.pollEndToast = true end
+    if s.pollEndToast == nil then s.pollEndToast = false end
     if s.pollBadge == nil then s.pollBadge = true end
     rowLabel(det, "|cffe8b44a" .. L["Personal"] .. "|r", 14, y)
     y = y - 28
