@@ -292,3 +292,6 @@ listed separately above.
 - `Media/themes/standard_side.tga` ← `Oasis/Media/themes/standard_side.tga` — `7249af4ffbd5799dc0f11aba6b0e41b519341a4d46d2b4e6e91514de10fdc082`
 - `Media/vignette.tga` ← `Oasis/Media/vignette.tga` — `b66824d9e00a902d886b421a2ff50738abf7e727fdc58dc880a4c6cded8aa944`
 - `Media/vignette_w.tga` ← `Oasis/Media/vignette_w.tga` — `f3acaf08da6e4e1a3d081286cf417b62ee7fdf751427cea2db4f71ccc9fdef31`
+
+
+Upgrade Broker 0.1.15 (Copyright (c) 2026 muffe, MIT). See Libs/LICENSE-UPGRADEBROKER.txt. CheapUpgrades.lua adapts the variant link fields and the time-sliced replicate and delayed item loading approach from Scanner.lua. The VPS Hub interface, PIF scoring and legacy guild protocol remain in use.

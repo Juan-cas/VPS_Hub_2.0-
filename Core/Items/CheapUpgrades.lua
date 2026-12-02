@@ -1,8 +1,7 @@
 -- VPS Hub: cheap upgrades from the auction house (own code; idea inspired by "Cheap Upgrades").
 -- Stat weights: wowsims/forever (MIT licence, https://github.com/wowsims/forever) where the simulator has
 -- them; healers, mages, warlocks and protection paladins use our own weights (the simulator has none).
--- Prices: own auction house scan (one full scan per 15 min, a Blizzard limit) plus every price seen while
--- browsing. Only equippable items are kept, as a compact itemID -> copper table per realm and faction.
+-- Full scans retain exact variants; passive and legacy guild prices are base-ID estimates.
 local _, ns = ...
 local L = ns.L
 local K, C = ns.K, ns.K.C
@@ -183,7 +182,7 @@ end
 function CU.PIFScore(link)
     local P = pif()
     if not P then return nil end
-    local key = itemKey(link)
+    local key = (CU.VariantKey and CU.VariantKey(link)) or itemKey(link)
     local ctx = pifContext()
     local sig = ctxSig(ctx)
     local function remembered() local g = goodScore[key] return g and g.sig == sig and g.v or nil end
@@ -245,7 +244,6 @@ if ns.Upgrade and ns.Upgrade.Score then
         if not link then return 0 end
         if CU.UsesPIF() then return CU.PIFScore(link) or 0 end   -- one algorithm for list, tooltip and arrows
         if S and ns.db and S().cuWeightsOff ~= true then
-            if CU.UsesPIF() then return CU.PIFScore(link) or 0 end   -- callers check "loaded" first (Upgrade.CompareInfo)
             local v = CU.Score(link)
             if v then return v end
         end
@@ -286,6 +284,15 @@ end
 function CU.Prune()
     local t, today = prices(), day() % 100
     for id, v in pairs(t.p) do if (today - v % 100) % 100 > 14 then t.p[id] = nil end end
+    local keys = {}
+    for key, entry in pairs(t.sharedVariants or {}) do
+        if time() - entry.at > 21600 then t.sharedVariants[key] = nil
+        else keys[#keys + 1] = key end
+    end
+    if #keys > 1000 then
+        table.sort(keys, function(a, b) return t.sharedVariants[a].at > t.sharedVariants[b].at end)
+        for i = 1001, #keys do t.sharedVariants[keys[i]] = nil end
+    end
 end
 function CU.Count() local n = 0 for _ in pairs(prices().p) do n = n + 1 end return n end
 function CU.Price(id) local v = prices().p[id] return v and math.floor(v / 100) end
@@ -315,77 +322,165 @@ function CU.ScanLeft() return math.max(0, SCAN_CD - (time() - (prices().scan or 
 function CU.CanScan()
     return C_AuctionHouse and C_AuctionHouse.ReplicateItems and AuctionHouseFrame and AuctionHouseFrame:IsShown() and CU.ScanLeft() == 0 and not CU.scanning
 end
-local function startWaiting()
-    CU.requested = GetTime()
-    if CU.scanning and CU.scanning.n > 0 then return end
-    CU.scanning = { i = 0, n = 0, kept = 0, at = GetTime() }
-    prices().scan = time()
-    ns.RefreshPage("cheapup")
+-- Variant field positions follow UpgradeBroker 0.1.15 (MIT, muffe).
+-- Keep modifications and bonus payload too, but ignore display level and unique auction instances.
+function CU.VariantKey(link)
+    local payload = link and link:match("item:([%d:%-]+)")
+    if not payload or not payload:match("^%d+") then return end
+    local f = {}
+    for value in (payload .. ":"):gmatch("([^:]*):") do f[#f + 1] = tonumber(value) or 0 end
+    f[8], f[9], f[10] = 0, 0, 0
+    while #f > 1 and f[#f] == 0 do f[#f] = nil end
+    return table.concat(f, ":")
 end
--- a full scan started by any add-on is read too - Blizzard allows only one per 15 min for everyone
+
+local function budget()
+    return debugprofilestop() + math.max(0.5, math.min(4, tonumber(S().cuBatchMS) or 2))
+end
+
+local reader = CreateFrame("Frame")
+reader:Hide()
+
+local function startWaiting(recover)
+    if not ns.db or CU.scanning then return end
+    local sc = { i = 0, n = 0, player = UnitName("player"), items = {}, loads = {}, waiting = {}, kept = 0, unique = 0, variants = 0, ids = {} }
+    CU.scanning = sc
+    if recover ~= true then prices().scan = time() end
+    CU.scanStatus = nil
+    sc.pollAt = GetTime() + 2
+    reader:Show()
+    ns.After(90, function()
+        if CU.scanning == sc and sc.n == 0 then
+            CU.scanning = nil
+            CU.scanStatus = "No auction data received."
+        end
+    end)
+end
 if C_AuctionHouse and C_AuctionHouse.ReplicateItems and hooksecurefunc then
-    hooksecurefunc(C_AuctionHouse, "ReplicateItems", startWaiting)
+    hooksecurefunc(C_AuctionHouse, "ReplicateItems", function() startWaiting() end)
 end
 function CU.Scan()
     if not CU.CanScan() then return false end
     local ok = pcall(C_AuctionHouse.ReplicateItems)
-    if not ok then CU.scanning = nil return false end
-    return true
+    if ok then startWaiting() end
+    return ok
 end
--- VPS Hub does the full scan itself every time you open the auction house (when Blizzard allows it, once per 15 min)
 ns.On("AUCTION_HOUSE_SHOW", function()
-    if S().cuAutoScan ~= true then return end
-    ns.After(1.5, function()
-        if CU.CanScan() and CU.Scan() then ns.print(L["Scanning the auction house..."]) end
-    end)
+    if S().cuAutoScan == true then ns.After(1.5, CU.Scan) end
 end)
--- the data of the last full scan stays readable while the auction house is open
+
 function CU.ReadLast()
-    if CU.scanning or not (C_AuctionHouse and C_AuctionHouse.GetNumReplicateItems) then return false end
-    local n = C_AuctionHouse.GetNumReplicateItems() or 0
+    local ah = C_AuctionHouse
+    if CU.scanning or not (AuctionHouseFrame and AuctionHouseFrame:IsShown() and ah and
+        ah.GetNumReplicateItems and ah.GetReplicateItemInfo) then return false end
+    local n = ah.GetNumReplicateItems() or 0
     if n <= 0 then return false end
-    CU.scanning = { i = 0, n = n, kept = 0, at = GetTime(), manual = true }
-    CU.reader:Show()
+    startWaiting(true)
+    CU.scanning.n = n
+    reader:Show()
     return true
 end
-local reader = CreateFrame("Frame")
-CU.reader = reader
-reader:Hide()
+local function readOffer(sc, row, retry)
+    local ah = C_AuctionHouse
+    local _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = ah.GetReplicateItemInfo(row)
+    if not (buyout and buyout > 0) or owner == sc.player then return end
+    if not id then return true end
+    if not equippable(id) then return end
+    if not sc.ids[id] then
+        sc.ids[id], sc.unique = true, sc.unique + 1
+    end
+    local link = ah.GetReplicateItemLink and ah.GetReplicateItemLink(row)
+    local key = CU.VariantKey(link)
+    if not key then
+        if not retry and C_Item.RequestLoadItemDataByID and not sc.loads[id] then
+            sc.loads[id] = true
+            pcall(C_Item.RequestLoadItemDataByID, id)
+        end
+        return true
+    end
+    local price = math.floor(buyout / math.max(1, count or 1))
+    local old = sc.items[key]
+    if not old or buyout < old.buyout then
+        sc.items[key] = { id = id, link = link, price = price, buyout = buyout, count = count or 1 }
+        if not old then sc.variants = sc.variants + 1 end
+        sc.shareKeys = sc.shareKeys or {}
+        if not old and #sc.shareKeys < 120 then sc.shareKeys[#sc.shareKeys + 1] = key end
+    end
+    sc.kept = sc.kept + 1
+end
 reader:SetScript("OnUpdate", function(self)
     local sc = CU.scanning
     if not sc then self:Hide() return end
-    local t = prices()
-    local last = math.min(sc.n, sc.i + 1500)   -- spread the reading over frames: no freeze
-    for i = sc.i, last - 1 do
-        local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
-        if itemID and buyout and buyout > 0 then
-            note(t, itemID, math.floor(buyout / math.max(1, count or 1)))
-            sc.kept = sc.kept + 1
-        end
+    local now = GetTime()
+    if sc.nextPass and now < sc.nextPass then return end
+    local ah = C_AuctionHouse
+    if sc.n == 0 then
+        if now < sc.pollAt then return end
+        sc.pollAt = now + 1
+        local count = ah.GetNumReplicateItems() or 0
+        if count <= 0 then return end
+        sc.n = count
     end
-    sc.i = last
-    if sc.i >= sc.n then
+    local count = ah.GetNumReplicateItems() or 0
+    if count ~= sc.n then
+        if count > sc.n then sc.n = count return end
         CU.scanning = nil
-        CU.requested = nil
+        CU.scanStatus = "Auction data became unavailable."
         self:Hide()
-        ns.print((L["Auction house scan done: %d offers read."]):format(sc.kept))
-        CU.Invalidate()
-        CU.Share()
+        return
     end
+    local stop = budget()
+    while sc.i < sc.n and debugprofilestop() < stop do
+        if readOffer(sc, sc.i) then sc.waiting[#sc.waiting + 1] = sc.i end
+        sc.i = sc.i + 1
+    end
+    if sc.i < sc.n then return end
+    sc.deadline = sc.deadline or (now + 15)
+    sc.lateIndex = sc.lateIndex or 1
+    while sc.lateIndex <= #sc.waiting and now < sc.deadline and debugprofilestop() < stop do
+        local row = sc.waiting[sc.lateIndex]
+        if readOffer(sc, row, true) then sc.unresolved = sc.unresolved or {} sc.unresolved[#sc.unresolved + 1] = row end
+        sc.lateIndex = sc.lateIndex + 1
+    end
+    if now < sc.deadline and sc.lateIndex <= #sc.waiting then return end
+    if now < sc.deadline and sc.unresolved then
+        sc.waiting, sc.unresolved, sc.lateIndex, sc.nextPass = sc.unresolved, nil, 1, now + 1
+        return
+    end
+    local t = prices()
+    -- Publish atomically. Retain the old snapshot on interruption or an unresolved replicate read.
+    if sc.lateIndex > #sc.waiting and not sc.unresolved then
+        CU.partial = nil
+        t.snapshot = { at = time(), items = sc.items, offers = sc.n, eligible = sc.kept, unique = sc.unique, shareKeys = sc.shareKeys }
+        for _, entry in pairs(sc.items) do note(t, entry.id, entry.price) end
+        CU.Invalidate()
+        ns.After(0, CU.Share)
+    else
+        local valid = t.snapshot and time() - t.snapshot.at <= 86400
+        if not valid and next(sc.items) then
+            CU.partial = { at = time(), items = sc.items, offers = sc.n, eligible = sc.kept, unique = sc.unique, partial = true }
+            CU.Invalidate()
+            CU.scanStatus = "Partial scan: showing recovered offers."
+        else
+            CU.scanStatus = "Auction scan incomplete. Previous results kept."
+        end
+        ns.print(L[CU.scanStatus])
+    end
+    CU.scanning = nil
+    self:Hide()
+    ns.RefreshPage("cheapup")
 end)
 ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
-    -- the server repeats this event (e.g. when item data loads): only a fresh ReplicateItems call starts a read
-    if not CU.scanning then return end
     local sc = CU.scanning
+    if not sc then return end
     if sc.n > 0 then return end
-    ns.After(0.5, function()
-        if CU.scanning ~= sc or sc.n > 0 then return end
-        local n = C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or 0
-        if n > 0 then sc.n = n reader:Show() end   -- 0 = not ready yet, the next update will bring it
-    end)
+    local n = C_AuctionHouse.GetNumReplicateItems() or 0
+    if n > 0 then sc.n = n reader:Show() end
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
-    if CU.scanning and CU.scanning.n == 0 then CU.scanning = nil end
+    if CU.scanning then CU.scanStatus = "Auction scan stopped when the window closed." end
+    CU.scanning = nil
+    reader:Hide()
 end)
 
 ------------------------------------------------------------------------
@@ -414,10 +509,29 @@ function CU.Share(force)
         if v % 100 == today and equippable(id) then
             parts[#parts + 1] = enc(id) .. ":" .. enc(math.floor(v / 100))
             n = n + 1
-            if #parts >= 1500 then flush() end
+            if #parts >= 400 then flush() end
         end
     end
     flush()
+    local snapshot = t.snapshot
+    if snapshot and time() - snapshot.at < 21600 then
+        local batch = {}
+        local function sendVariants()
+            if #batch > 0 then
+                Comm.SendEx({ ch = "GUILD", bulk = true }, "VPSAH2", tostring(snapshot.at), table.concat(batch, ","))
+                batch = {}
+            end
+        end
+        for _, key in ipairs(snapshot.shareKeys or {}) do
+            local item = snapshot.items[key]
+            if item then
+                local payload = itemKey(item.link)
+                if #payload <= 150 then batch[#batch + 1] = payload .. "=" .. enc(item.buyout) end
+                if #batch >= 25 then sendVariants() end
+            end
+        end
+        sendVariants()
+    end
     if n > 0 then ns.print((L["Shared %d auction house prices with the guild."]):format(n)) end
 end
 function CU.Receive(sender, ts, data)
@@ -436,11 +550,36 @@ function CU.Receive(sender, ts, data)
     end
     if n > 0 then
         t.sharedBy, t.sharedAt = (ns.displayName and ns.displayName(sender)) or sender, time()
-        CU.Invalidate()
     end
     return n
 end
 if ns.Comm and ns.Comm.On then
+    ns.Comm.On("VPSAH2", function(sender, channel, ts, data)
+        if channel ~= "GUILD" then return end
+        if (ns.isMe and ns.isMe(sender)) or type(data) ~= "string" or #data > 4100 then return end
+        ts = tonumber(ts)
+        if not ts or ts > time() + 60 or ts < time() - 21600 then return end
+        local t = prices()
+        t.sharedVariants = t.sharedVariants or {}
+        local n = 0
+        for payload, encoded in data:gmatch("([%d:%-]+)=(%w+)") do
+            n = n + 1
+            if n > 25 then break end
+            local link = "item:" .. payload
+            local key, amount = CU.VariantKey(link), tonumber(encoded, 36)
+            local id = tonumber(payload:match("^%d+"))
+            if key and id and #payload <= 150 and amount and amount > 0 and amount < 1e10 then
+                local old = t.sharedVariants[key]
+                if not old or ts > old.at or (ts == old.at and amount < old.buyout) then
+                    t.sharedVariants[key] = { id = id, link = link, buyout = amount, at = ts, shared = true }
+                end
+            end
+        end
+        ns.Debounce("cheapup-shared", 1, function()
+            CU.Prune()
+            if not t.snapshot or time() - t.snapshot.at > 86400 then CU.Invalidate() end
+        end)
+    end)
     ns.Comm.On("VPSAH", function(sender, _, ts, data) CU.Receive(sender, ts, data) end)
     -- someone logged in without fresh prices: whoever scanned today answers (only one: random wait, first one wins)
     ns.Comm.On("VPSAHQ", function(sender)
@@ -477,15 +616,22 @@ CU.GROUPS = {
 }
 local GROUP_OF = {}
 for _, g in ipairs(CU.GROUPS) do for loc in pairs(g.locs) do GROUP_OF[loc] = g.key end end
-CU.results = {}    -- itemID -> { pct, gain, group }
-local queue, qpos, version = {}, 1, 0
+CU.results = {}    -- variant key -> rating and exact offer
+local queue, qpos, waiting, counts = {}, 1, {}, {}
 function CU.Invalidate()
     pifCtx = nil
     wipe(goodScore)
-    version = version + 1
     wipe(CU.results)
     queue, qpos = {}, 1
-    for id in pairs(prices().p) do if equippable(id) then queue[#queue + 1] = id end end
+    waiting, counts = {}, {}
+    local t = prices()
+    if S().cuOrder == nil and S().cuRich then S().cuOrder = 2 end
+    local snapshot = t.snapshot
+    local source = snapshot and time() - snapshot.at <= 86400 and snapshot.items
+        or (CU.partial and CU.partial.items) or t.sharedVariants
+    for key, entry in pairs(source or {}) do
+        if not entry.shared or time() - entry.at <= 21600 then queue[#queue + 1] = { key = key, entry = entry } end
+    end
     CU.pending = #queue
     if CU.worker then CU.worker:Show() end
 end
@@ -515,21 +661,14 @@ local function againstSlots(loc)
     if loc == "INVTYPE_WEAPONOFFHAND" or loc == "INVTYPE_SHIELD" or loc == "INVTYPE_HOLDABLE" then
         local mh = GetInventoryItemID("player", MH_SLOT)
         local mhLoc = mh and select(4, C_Item.GetItemInfoInstant(mh))
-        return { mhLoc == "INVTYPE_2HWEAPON" and MH_SLOT or OH_SLOT }
+        if mhLoc == "INVTYPE_2HWEAPON" then return nil end
+        return { OH_SLOT }
     end
     return slots   -- rings / trinkets: the weaker of the two is chosen below
 end
--- Score of what is worn in a slot: 0 = really empty, nil = worn but not loaded yet
-local function wornScore(slot)
-    if not GetInventoryItemID("player", slot) then return 0 end
-    local l = GetInventoryItemLink("player", slot)
-    if not l then return nil end
-    return CU.ScoreSafe(l)
-end
--- pct, gain  |  "wait" when something is not loaded  |  nil when not an upgrade
 -- Compare one candidate with what is worn, using one scorer (fn) for both sides.
 -- Returns pct, gain | "wait" (something not loaded / a worn item scored 0) | nil (not an upgrade)
-local function compareWith(fn, link, slots, strict)
+local function compareWith(fn, link, slots)
     local new = fn(link)
     if not new then return "wait" end
     local function worn(slot)
@@ -546,111 +685,138 @@ local function compareWith(fn, link, slots, strict)
         end
         return v, true
     end
-    local old, occupiedZero
+    local old
     if #slots == 2 and slots[1] ~= MH_SLOT then
-        local a, oa = worn(slots[1])
-        local b, ob = worn(slots[2])
+        local a = worn(slots[1])
+        local b = worn(slots[2])
         if a == nil or b == nil then return "wait" end
         old = math.min(a, b)
-        occupiedZero = (old == a and oa or ob) and old <= 0
     else
         old = 0
         for _, sl in ipairs(slots) do
-            local v, occ = worn(sl)
+            local v = worn(sl)
             if v == nil then return "wait" end
-            if occ and v <= 0 then occupiedZero = true end
             old = old + v
         end
     end
-    -- a worn item that scores 0 is almost always "not loaded yet": never read that as an empty slot (+100 %)
-    if strict and occupiedZero then return "wait" end
     local gain = new - old
-    if gain <= 0.05 then return nil end
-    local pct = old > 0 and math.floor(gain / old * 100 + 0.5) or 100
-    if pct < 2 then return nil end
-    return math.min(pct, 999), gain
+    if gain <= 0 then return nil end
+    local pct = old > 0 and gain / old * 100 or 100
+    return pct, gain, old, new
 end
--- independent second opinions
-local function wsScore(link) local spec = CU.Spec() return spec and CU.Score(link, spec) or nil end
-local function pawnOpinion(link)
-    local UP = ns.Upgrade
-    local sc = UP and UP.PawnScale and UP.PawnScale()
-    if not (sc and UP.PawnScore) then return nil end
-    return UP.PawnScore(link, sc)
-end
--- pct, gain, opinions | "wait" | nil
--- ONE algorithm everywhere (list, tooltip, bag arrows): the guide-based engine (weights per spec and level from
--- the WoW Forever gear guides). The spec weights below are only used if that engine is missing.
-function CU.Compare(link, loc, settled)
+function CU.Compare(link, loc)
     local slots = againstSlots(loc)
     if not slots then return nil end
     local main = CU.UsesPIF() and CU.PIFScore or CU.Score
-    local pct, gain = compareWith(main, link, slots, not settled)
+    local pct, gain, old, new = compareWith(main, link, slots)
     if pct == "wait" or not pct then return pct end
-    return pct, gain, { main = pct }
+    return pct, gain, old, new
 end
 
-local tries = {}
-CU.worker:SetScript("OnUpdate", function(self)
-    if InCombatLockdown() then return end
-    local UP = ns.Upgrade
-    if not (UP and UP.CompareInfo) then self:Hide() return end
-    -- wait until the equipment is really loaded (right after login the worn items may not be readable yet)
-    for sl = 1, 18 do
-        if GetInventoryItemID("player", sl) and not GetInventoryItemLink("player", sl) then return end
-    end
+local function evaluate(entry)
+    local link = entry.link
+    local name, fullLink, quality, _, minLevel, _, _, _, loc, icon = C_Item.GetItemInfo(link)
+    if entry.shared and fullLink and CU.VariantKey(fullLink) == CU.VariantKey(link) then link = fullLink end
+    if not name or not loc or loc == "" then return "pending" end
     local level = UnitLevel("player") or 60
-    local done = 0
-    while qpos <= #queue and done < 60 do
-        local id = queue[qpos]
-        local name, link, quality, _, minLevel = C_Item.GetItemInfo(id)
-        local retry = false
-        if not link then
-            if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
-            retry = true
-        elseif (minLevel or 0) <= level then
-            local ok, info = pcall(UP.CompareInfo, link)   -- only for "can I wear it?" and the equip slot
-            if ok and info and not info.blocked and not info.worn then
-                local pct, gain, op = CU.Compare(link, info.loc, (tries[id] or 0) >= 3)
-                if pct == "wait" then
-                    retry = true
-                elseif pct then
-                    CU.results[id] = { pct = pct, gain = gain, group = GROUP_OF[info.loc], n = name, q = quality, op = op }
-                end
+    if (minLevel or 0) > level + (S().cuFuture or 0) then return "level" end
+    local UP = ns.Upgrade
+    if UP.ClassLocked(link) then return "class" end
+    if (minLevel or 0) <= level and UP.Unlearned(link) then return "skill" end
+    if not UP.CanWearFor(link, myClass(), math.max(level, minLevel or 0)) then return "equipment" end
+    if not GROUP_OF[loc] then return "equipment" end
+    if C_Item.GetItemUniqueness then
+        local ok, unique = pcall(C_Item.GetItemUniqueness, link)
+        if ok and unique then
+            for slot = 1, 18 do
+                if GetInventoryItemID("player", slot) == entry.id then return "unique" end
             end
         end
-        if retry then
-            tries[id] = (tries[id] or 0) + 1
-            if tries[id] <= 5 then queue[#queue + 1] = id end
-        end
-        qpos, done = qpos + 1, done + 1
     end
-    CU.pending = math.max(0, #queue - qpos + 1)
-    if qpos > #queue then self:Hide() CU.pending = 0 wipe(tries) ns.RefreshPage("cheapup") end
+    local pct, gain, old, new = CU.Compare(link, loc)
+    if pct == "wait" then return "pending" end
+    if not pct then return "score" end
+    if pct < (S().cuMinimum or 0) then return "threshold" end
+    return "upgrade", { link = link, id = entry.id, pct = pct, gain = gain, group = GROUP_OF[loc],
+        n = name, q = quality, level = minLevel or 0, icon = icon, price = entry.buyout,
+        old = old, new = new, shared = entry.shared, at = entry.at or ((prices().snapshot and time() - prices().snapshot.at <= 86400) and prices().snapshot.at or CU.partial.at), value = gain * 10000 / entry.buyout }
+end
+
+local function requested(job)
+    if not job.untilAt then
+        job.untilAt = GetTime() + 20
+        if C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, job.entry.id) end
+    end
+    job.retry = GetTime() + 1
+    waiting[#waiting + 1] = job
+end
+local waitingIndex = 1
+ns.On("GET_ITEM_INFO_RECEIVED", function(id)
+    -- Poll at most once per second as a fallback for clients that omit this event.
+    CU.itemReady = CU.itemReady or {}
+    if CU.pending and CU.pending > 0 and id then CU.itemReady[id] = true end
+end)
+CU.worker:SetScript("OnUpdate", function(self)
+    if InCombatLockdown() then return end
+    local stop = budget()
+    local now = GetTime()
+    local function rate(job)
+        local reason, result = evaluate(job.entry)
+        if reason == "pending" and (not job.untilAt or now < job.untilAt) then requested(job) return end
+        counts[reason] = (counts[reason] or 0) + 1
+        if result then CU.results[job.key] = result end
+    end
+    while qpos <= #queue and debugprofilestop() < stop do
+        rate(queue[qpos])
+        qpos = qpos + 1
+    end
+    if waitingIndex > #waiting or not waiting[waitingIndex] then waitingIndex = 1 end
+    local retries = 0
+    while #waiting > 0 and retries < 40 and debugprofilestop() < stop do
+        local job = waiting[waitingIndex]
+        if not job then waitingIndex = 1 break end
+        if job.retry <= now or (CU.itemReady and CU.itemReady[job.entry.id]) then
+            waiting[waitingIndex] = waiting[#waiting]
+            waiting[#waiting] = nil
+            if CU.itemReady then CU.itemReady[job.entry.id] = nil end
+            rate(job)
+        end
+        waitingIndex = waitingIndex + 1
+        retries = retries + 1
+    end
+    CU.pending = math.max(0, #queue - qpos + 1) + #waiting
+    if CU.pending == 0 then
+        self:Hide()
+        queue, qpos, waitingIndex, CU.itemReady = {}, 1, 1, nil
+        ns.RefreshPage("cheapup")
+    elseif not CU.lastRefresh or now - CU.lastRefresh >= 1 then
+        CU.lastRefresh = now
+        ns.RefreshPage("cheapup")
+    end
 end)
 
--- best per slot: cheapest gain per gold within the budget, or the biggest upgrade in "rich" mode
-function CU.Best()
-    local out = {}
-    local cap = (tonumber(S().cuMaxGold) or 0) * 10000 + (tonumber(S().cuMaxSilver) or 0) * 100
-    local rich = S().cuRich
-    for id, r in pairs(CU.results) do
-        local price = CU.Price(id)
-        if r.group and price and (cap <= 0 or price <= cap or rich) then
-            local cur = out[r.group]
-            local value = rich and r.pct or (r.gain / math.max(price, 1))
-            if not cur or value > cur.value then out[r.group] = { id = id, pct = r.pct, price = price, value = value } end
-        end
-    end
-    return out
+local function cap()
+    return (tonumber(S().cuMaxGold) or 0) * 10000 + (tonumber(S().cuMaxSilver) or 0) * 100
 end
+local orders = { "Value per gold", "Absolute improvement", "Lowest price", "Percent per gold", "Required level" }
 function CU.All(group)
-    local out = {}
-    for id, r in pairs(CU.results) do
-        local price = CU.Price(id)
-        if r.group == group and price then out[#out + 1] = { id = id, pct = r.pct, price = price, value = r.gain / math.max(price, 1) } end
+    local out, maxPrice, order = {}, cap(), S().cuOrder or 1
+    for _, r in pairs(CU.results) do
+        if r.group == group and time() - r.at <= (r.shared and 21600 or 86400) and (maxPrice <= 0 or r.price <= maxPrice) then out[#out + 1] = r end
     end
-    table.sort(out, function(a, b) return a.value > b.value end)
+    local function rank(r)
+        if order == 2 then return r.gain end
+        if order == 3 then return -r.price end
+        if order == 4 then return r.pct / r.price end
+        if order == 5 then return -r.level end
+        return r.value
+    end
+    table.sort(out, function(a, b)
+        local ra, rb = rank(a), rank(b)
+        if ra ~= rb then return ra > rb end
+        if a.price ~= b.price then return a.price < b.price end
+        return a.link < b.link
+    end)
     return out
 end
 
@@ -676,172 +842,327 @@ end)
 -- Page
 ------------------------------------------------------------------------
 local function money(c) return ns.Market and ns.Market.Format and ns.Market.Format(c) or GetCoinTextureString(c) end
-local function search(id)
-    local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(id) or GetItemInfo(id)
-    if not name then return end
+local pendingSearch
+local function selectExact()
+    local query = pendingSearch
+    if not query then return end
+    local ah = C_AuctionHouse
+    if GetTime() > query.deadline then pendingSearch = nil return end
+    if not (AuctionHouseFrame and AuctionHouseFrame:IsShown() and AuctionHouseFrame.SelectBrowseResult and ah.GetBrowseResults) then return end
+    for _, offer in ipairs(ah.GetBrowseResults() or {}) do
+        if offer.itemLink and CU.VariantKey(offer.itemLink) == query.key then
+            pendingSearch = nil
+            pcall(AuctionHouseFrame.SelectBrowseResult, AuctionHouseFrame, offer)
+            return
+        end
+    end
+end
+ns.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", selectExact)
+ns.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", selectExact)
+ns.On("AUCTION_HOUSE_CLOSED", function() pendingSearch = nil end)
+
+local function search(result)
     if IsShiftKeyDown() then
-        local _, link = GetItemInfo(id)
-        if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+        if ChatEdit_InsertLink then ChatEdit_InsertLink(result.link) end
         return
     end
-    if AuctionHouseFrame and AuctionHouseFrame:IsShown() and C_AuctionHouse and C_AuctionHouse.SendBrowseQuery then
-        local ok = pcall(C_AuctionHouse.SendBrowseQuery, { searchString = name, sorts = {}, filters = {}, itemClassFilters = {} })
-        if ok then return end
+    local ah = C_AuctionHouse
+    if AuctionHouseFrame and AuctionHouseFrame:IsShown() and ah and ah.SendBrowseQuery then
+        -- Forever browse accepts a localized name. The tooltip retains the exact link for verification.
+        local ok = pcall(ah.SendBrowseQuery, { searchString = '"' .. result.n .. '"', sorts = {}, filters = {}, itemClassFilters = {} })
+        if ok then
+            pendingSearch = { key = CU.VariantKey(result.link), deadline = GetTime() + 3 }
+            return
+        end
     end
-    ns.print((L["Open the auction house and search for: %s"]):format(name))
+    ns.print((L["Open the auction house and search for: %s"]):format(result.n))
+end
+
+local reasons = {
+    pending = "Item data pending", level = "Required level", class = "Class restriction",
+    skill = "Weapon or armor proficiency", equipment = "Equipment restriction", unique = "Unique-equipped item",
+    score = "No positive gain", threshold = "Minimum gain", upgrade = "Recommended", price = "Over budget",
+}
+local function option(parent, field, values, names, width, x, recalc)
+    local button = K.Button(parent, "", width, 24, "ghost", function()
+        local index = 1
+        for i, value in ipairs(values) do if S()[field] == value then index = i break end end
+        S()[field] = values[index % #values + 1]
+        if recalc then CU.Invalidate() end
+        ns.RefreshPage("cheapup")
+    end)
+    button:SetPoint("TOPLEFT", x, -62)
+    function button:RefreshLabel()
+        local index = 1
+        for i, value in ipairs(values) do if S()[field] == value then index = i break end end
+        self:SetLabel(L[names[index]])
+    end
+    return button
+end
+
+local function renderResults(p)
+    local n, rowWidth = 0, math.max(1, p.scroll:GetWidth() - 3)
+    p.content:SetWidth(rowWidth)
+    local function row(group, result, title, child, expandable)
+        n = n + 1
+        local r = p.rows[n]
+        if not r then
+            r = CreateFrame("Button", nil, p.content)
+            r:SetHeight(26)
+            K.Fill(r, C.panel)
+            r.icon = r:CreateTexture(nil, "ARTWORK")
+            r.icon:SetSize(20, 20)
+            r.label = K.Text(r, 12, C.text)
+            r.label:SetJustifyH("LEFT")
+            r.label:SetWordWrap(false)
+            r.detail = K.Text(r, 11, C.mint)
+            r.detail:SetPoint("RIGHT", -8, 0)
+            r.label:SetPoint("RIGHT", r.detail, "LEFT", -10, 0)
+            r:SetScript("OnClick", function(self)
+                if self.heading and not IsShiftKeyDown() then
+                    p.expanded[self.group] = not p.expanded[self.group]
+                    renderResults(p)
+                elseif self.result then search(self.result) end
+            end)
+            r:SetScript("OnEnter", function(self)
+                local item = self.result
+                if not item then return end
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetHyperlink(item.link)
+                GameTooltip:AddLine((L["Gain per gold: %.2f"]):format(item.value))
+                GameTooltip:AddLine(L[item.shared and "Guild price estimate" or "Seen in last scan; availability may change"])
+                GameTooltip:AddLine(date("%d/%m %H:%M", item.at))
+                GameTooltip:AddLine(L["Shift+click: link in chat"])
+                GameTooltip:Show()
+                if GameTooltip_ShowCompareItem then GameTooltip_ShowCompareItem(GameTooltip) end
+            end)
+            r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            p.rows[n] = r
+        end
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 0, -(n - 1) * 28)
+        r:SetWidth(rowWidth)
+        r.group, r.result, r.heading = group, result, expandable
+        r.icon:SetPoint("LEFT", child and 24 or 8, 0)
+        r.icon:SetTexture(result and result.icon)
+        r.icon:SetShown(result ~= nil)
+        r.label:SetPoint("LEFT", result and (child and 51 or 35) or 8, 0)
+        local col = result and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[result.q]
+        local name = result and ((col and col.hex or "") .. result.n .. (col and "|r" or ""))
+        r.label:SetText(title and (name and title .. "  " .. name or title) or name)
+        local required
+        if result then
+            local gap = result.level - (UnitLevel("player") or 60)
+            required = gap > 0 and (L["Level %d (+%d)"]):format(result.level, gap)
+                or (L["Level %s"]):format(result.level)
+        end
+        r.detail:SetText(result and string.format("+%.2f%%  |  %s%s  |  %s", result.pct,
+            result.shared and "~" or "", money(result.price), required) or "")
+        r:Show()
+    end
+    for _, g in ipairs(CU.GROUPS) do
+        local alternatives = CU.All(g.key)
+        local count = #alternatives
+        local title = L[g.name]
+        if count > 1 then title = (p.expanded[g.key] and "- " or "+ ") .. title .. " (" .. count .. ")" end
+        row(g.key, alternatives[1], title, false, count > 1)
+        if count > 1 and p.expanded[g.key] then
+            local limit = S().cuLimit or 5
+            for index = 1, limit == 0 and count or math.min(count, limit) do
+                row(g.key, alternatives[index], nil, true)
+            end
+        end
+    end
+    for i = n + 1, #p.rows do p.rows[i]:Hide() end
+    p.content:SetHeight(math.max(1, n * 28))
+    p.scroll:SetVerticalScroll(math.min(p.scroll:GetVerticalScroll(), p.scroll:GetVerticalScrollRange()))
+end
+
+function CU.Diagnose(link)
+    if not link or not CU.VariantKey(link) then
+        local snapshot = CU.partial or prices().snapshot
+        if snapshot then ns.print((L["Offers: %d | Equipment offers: %d | Base items: %d"]):format(snapshot.offers, snapshot.eligible, snapshot.unique or 0)) end
+        local parts = {}
+        for reason, n in pairs(counts) do parts[#parts + 1] = L[reasons[reason]] .. "=" .. n end
+        table.sort(parts)
+        ns.print(table.concat(parts, " | ") .. " | " .. L["Pending"] .. "=" .. (CU.pending or 0))
+        return
+    end
+    local snapshot = CU.partial or prices().snapshot
+    local key = CU.VariantKey(link)
+    local entry = snapshot and time() - snapshot.at <= 86400 and snapshot.items[key]
+    if not entry then
+        local shared = prices().sharedVariants
+        entry = shared and shared[key]
+        if not entry or time() - entry.at > 21600 then
+            local id = tonumber(link:match("item:(%d+)"))
+            local estimate, age = CU.PriceAge(id)
+            ns.print(L["No recent price for this exact variant."])
+            if estimate then ns.print((L["Base ID estimate: %s (%d days)"]):format(money(estimate), age)) end
+            return
+        end
+    end
+    local reason, r = evaluate(entry)
+    if r and cap() > 0 and r.price > cap() then reason = "price" end
+    ns.print(link .. " | " .. L[reasons[reason]] .. " | " .. money(entry.buyout))
+    local spec = CU.UsesPIF() and CU.PIFLabel() or (CU.Spec() and L[CU.Spec().name])
+    local _, _, _, _, required = C_Item.GetItemInfo(entry.link)
+    if required then ns.print((L["Level %s"]):format(required) .. (spec and (" | " .. spec) or "")) end
+    if r then ns.print(string.format("%.2f -> %.2f (+%.2f%%)", r.old, r.new, r.pct)) end
+end
+ns.slash.upgradediag = function(arg)
+    local ms = arg and tonumber(arg:match("^ms%s+(%S+)$"))
+    if ms then
+        S().cuBatchMS = math.max(0.5, math.min(4, ms))
+        ns.print((L["Auction batch budget: %.1f ms"]):format(S().cuBatchMS))
+        return
+    end
+    CU.Diagnose(arg)
 end
 
 ns.RegisterPage({
-    ["key"] = "cheapup", title = "Cheap upgrades", order = 4.998,
-    ["sub"] = "Best gear upgrade per gold for every slot, from the auction house",
+    key = "cheapup", title = "Cheap upgrades", order = 4.998,
+    sub = "Best gear upgrade per gold for every slot, from the auction house",
     build = function(p)
         p.spec = K.Button(p, "", 210, 24, "ghost", function()
             if CU.UsesPIF() then CU.PIFCycle() CU.Invalidate() else CU.CycleSpec() end
             ns.RefreshPage("cheapup")
         end)
         p.spec:SetPoint("TOPLEFT", 0, 0)
-        local ml = K.Text(p, 11, C.muted)
-        ml:SetPoint("LEFT", p.spec, "RIGHT", 16, 0)
-        ml:SetText(L["Max. price (0 = no limit)"])
-        p.max = K.Input(p, 50, "0", function(t) S().cuMaxGold = math.max(0, math.floor(tonumber(t) or 0)) ns.RefreshPage("cheapup") end)
-        p.max:SetPoint("LEFT", ml, "RIGHT", 8, 0)
-        local gl = K.Text(p, 11, C.amber)
-        gl:SetPoint("LEFT", p.max, "RIGHT", 4, 0)
-        gl:SetText(L["gold"])
-        p.maxS = K.Input(p, 40, "0", function(t) S().cuMaxSilver = math.max(0, math.min(99, math.floor(tonumber(t) or 0))) ns.RefreshPage("cheapup") end)
-        p.maxS:SetPoint("LEFT", gl, "RIGHT", 8, 0)
-        local sl = K.Text(p, 11, C.muted)
-        sl:SetPoint("LEFT", p.maxS, "RIGHT", 4, 0)
-        sl:SetText(L["silver"])
-        p.rich = K.Button(p, "", 170, 24, "ghost", function() S().cuRich = not S().cuRich ns.RefreshPage("cheapup") end)
-        p.rich:SetPoint("LEFT", sl, "RIGHT", 12, 0)
-        p.scan = K.Button(p, L["Scan auction house"], 200, 24, "primary", function() CU.Scan() end)
-        p.scan:SetPoint("TOPLEFT", 0, -34)
-        p.recalc = K.Button(p, L["Update suggestions"], 170, 24, "ghost", function()
-            CU.Prune() CU.Invalidate() ns.RefreshPage("cheapup")
+        local label = K.Text(p, 11, C.muted)
+        label:SetPoint("LEFT", p.spec, "RIGHT", 12, 0)
+        label:SetText(L["Max. price (0 = no limit)"])
+        p.max = K.Input(p, 52, "0", function(t)
+            S().cuMaxGold = math.max(0, math.floor(tonumber(t) or 0))
+            ns.RefreshPage("cheapup")
+        end)
+        p.max:SetPoint("LEFT", label, "RIGHT", 8, 0)
+        local gold = K.Text(p, 11, C.amber)
+        gold:SetPoint("LEFT", p.max, "RIGHT", 4, 0)
+        gold:SetText(L["gold"])
+        p.maxS = K.Input(p, 42, "0", function(t)
+            S().cuMaxSilver = math.max(0, math.min(99, math.floor(tonumber(t) or 0)))
+            ns.RefreshPage("cheapup")
+        end)
+        p.maxS:SetPoint("LEFT", gold, "RIGHT", 8, 0)
+        local silver = K.Text(p, 11, C.muted)
+        silver:SetPoint("LEFT", p.maxS, "RIGHT", 4, 0)
+        silver:SetText(L["silver"])
+        p.scan = K.Button(p, L["Scan auction house"], 190, 24, "primary", function() CU.Scan() p:UpdateStatus() end)
+        p.scan:SetPoint("TOPLEFT", 0, -31)
+        p.recalc = K.Button(p, L["Update suggestions"], 165, 24, "ghost", function()
+            CU.Prune()
+            if not CU.ReadLast() and not CU.scanning then
+                CU.Invalidate()
+                if CU.pending == 0 then
+                    CU.scanStatus = AuctionHouseFrame and AuctionHouseFrame:IsShown()
+                        and "No auction data received." or "Open the auction house to scan."
+                    ns.print(L[CU.scanStatus])
+                end
+            end
+            ns.RefreshPage("cheapup")
         end)
         p.recalc:SetPoint("LEFT", p.scan, "RIGHT", 8, 0)
-        -- spinning icon while the scan is read or the suggestions are being worked out
-        p.spin = p:CreateTexture(nil, "OVERLAY")
-        p.spin:SetTexture("Interface\\Buttons\\UI-RefreshButton")
-        p.spin:SetSize(18, 18)
-        p.spin:SetPoint("LEFT", p.recalc, "RIGHT", 12, 0)
-        p.spinAnim = p.spin:CreateAnimationGroup()
-        local rot = p.spinAnim:CreateAnimation("Rotation")
-        rot:SetDegrees(-360)
-        rot:SetDuration(1)
-        p.spinAnim:SetLooping("REPEAT")
-        p.spin:Hide()
+        local progress = CreateFrame("StatusBar", nil, p)
+        progress:SetPoint("TOPLEFT", p.recalc, "TOPRIGHT", 12, 0)
+        progress:SetPoint("TOPRIGHT", p, "TOPRIGHT", -6, -31)
+        progress:SetHeight(24)
+        progress:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+        progress:SetStatusBarColor(C.mint[1], C.mint[2], C.mint[3], 0.60)
+        progress:SetMinMaxValues(0, 1)
+        K.Fill(progress, C.panel)
+        K.Border(progress, C.line)
+        progress.label = K.Text(progress, 11, C.text, "CENTER")
+        progress.label:SetPoint("LEFT", 6, 0)
+        progress.label:SetPoint("RIGHT", -6, 0)
+        progress:Hide()
+        p.progress = progress
+        p.options = {
+            option(p, "cuOrder", {1, 2, 3, 4, 5}, orders, 153, 0),
+            option(p, "cuMinimum", {0, 1, 2, 5, 10}, {"Any gain", "Gain: 1%", "Gain: 2%", "Gain: 5%", "Gain: 10%"}, 92, 161, true),
+            option(p, "cuFuture", {0, 1, 2, 3, 5}, {"Current level", "Next 1 level", "Next 2 levels", "Next 3 levels", "Next 5 levels"}, 122, 261, true),
+            option(p, "cuLimit", {5, 10, 0, 3}, {"5 per slot", "10 per slot", "All per slot", "3 per slot"}, 96, 391),
+        }
         p.status = K.Text(p, 11, C.dim)
-        p.status:SetPoint("LEFT", p.spin, "RIGHT", 8, 0)
-        p.status:SetPoint("RIGHT", -10, 0)
+        p.status:SetPoint("TOPLEFT", 0, -93)
+        p.status:SetPoint("RIGHT", -6, 0)
         p.status:SetJustifyH("LEFT")
-        p.rows = {}
-        for i, g in ipairs(CU.GROUPS) do
-            local r = CreateFrame("Button", nil, p)
-            r:SetPoint("TOPLEFT", 0, -72 - (i - 1) * 26)
-            r:SetPoint("RIGHT", -4, 0)
-            r:SetHeight(24)
-            K.Fill(r, C.panel)
-            r.slot = K.Text(r, 12, C.muted)
-            r.slot:SetPoint("LEFT", 8, 0)
-            r.slot:SetWidth(150)
-            r.slot:SetJustifyH("LEFT")
-            r.slot:SetText(L[g.name])
-            r.item = K.Text(r, 12, C.text)
-            r.item:SetPoint("LEFT", 165, 0)
-            r.item:SetWidth(270)
-            r.item:SetJustifyH("LEFT")
-            r.pct = K.Text(r, 12, C.mint)
-            r.pct:SetPoint("LEFT", 445, 0)
-            r.price = K.Text(r, 12, C.text)
-            r.price:SetPoint("LEFT", 520, 0)
-            r.more = K.Text(r, 10, C.dim)
-            r.more:SetPoint("RIGHT", -8, 0)
-            r:SetScript("OnClick", function(self) if self.id then search(self.id) end end)
-            r:SetScript("OnEnter", function(self)
-                if not self.id then return end
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetItemByID(self.id)
-                local op = (CU.results[self.id] or {}).op
-                if op then
-                    local parts = {}
-                    if op.main then parts[#parts + 1] = L["Gear guides"] .. " +" .. op.main .. "%" end
-                    GameTooltip:AddLine(L["Checked by: "] .. table.concat(parts, " · "), 0.4, 0.86, 0.62)
-                end
-                GameTooltip:AddLine(L["Click: search in the auction house · Shift+click: link in chat"], 0.6, 0.6, 0.6)
-                local alts = CU.All(g.key)
-                for k = 2, math.min(6, #alts) do
-                    local a = alts[k]
-                    GameTooltip:AddDoubleLine(((CU.results[a.id] or {}).n or C_Item.GetItemNameByID(a.id) or "?") .. "  +" .. a.pct .. "%", money(a.price), 0.8, 0.8, 0.8, 1, 1, 1)
-                end
-                GameTooltip:Show()
-            end)
-            r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-            r.group = g.key
-            p.rows[i] = r
-        end
-        p.foot = K.Text(p, 10, C.dim)
-        p.foot:SetPoint("TOPLEFT", 0, -72 - #CU.GROUPS * 26 - 6)
-        p.foot:SetPoint("RIGHT", -10, 0)
-        p.foot:SetJustifyH("LEFT")
-        p.foot:SetWordWrap(true)
-        p:SetScript("OnUpdate", function(self, el)
-            self.t = (self.t or 0) + el
-            if self.t < 1 then return end
-            self.t = 0
-            local left = CU.ScanLeft()
-            local sc = CU.scanning
-            if sc and sc.n == 0 and GetTime() - (sc.at or 0) > 90 then
-                CU.scanning = nil
-                ns.print(L["The server sent no scan data. Another add-on may have scanned less than 15 minutes ago - try again later."])
+        p.metrics = K.Text(p, 11, C.dim)
+        p.metrics:SetPoint("TOPLEFT", 0, -112)
+        p.metrics:SetPoint("RIGHT", -6, 0)
+        p.metrics:SetJustifyH("LEFT")
+        p.scroll = CreateFrame("ScrollFrame", nil, p)
+        p.scroll:SetPoint("TOPLEFT", 0, -133)
+        p.scroll:SetPoint("BOTTOMRIGHT", -2, 2)
+        p.content = CreateFrame("Frame", nil, p.scroll)
+        p.content:SetSize(1, 1)
+        p.scroll:SetScrollChild(p.content)
+        p.scroll:EnableMouseWheel(true)
+        p.scroll:SetScript("OnMouseWheel", function(self, delta)
+            self:SetVerticalScroll(math.max(0, math.min(self:GetVerticalScrollRange(), self:GetVerticalScroll() - delta * 56)))
+        end)
+        p.rows, p.expanded = {}, {}
+        p.scroll:SetScript("OnSizeChanged", function() renderResults(p) end)
+        function p:UpdateStatus()
+            local sc, left = CU.scanning, CU.ScanLeft()
+            self.scan:SetEnabled(not not CU.CanScan())
+            local status = L["Ready to scan."]
+            if sc then
+                status = sc.n == 0 and L["Waiting for the server..."] or (L["Reading the scan... %d / %d"]):format(sc.i, sc.n)
+            elseif left > 0 then
+                status = (L["Next full scan possible in %d:%02d"]):format(math.floor(left / 60), left % 60)
+            elseif not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then
+                status = L["Open the auction house to scan."]
             end
-            self.scan:SetEnabled(CU.CanScan() and true or false)
-            local busy = CU.scanning or (CU.pending or 0) > 0
-            if busy and not self.spin:IsShown() then self.spin:Show() self.spinAnim:Play()
-            elseif not busy and self.spin:IsShown() then self.spinAnim:Stop() self.spin:Hide() end
-            local st
-            if CU.scanning and CU.scanning.n == 0 then st = L["Waiting for the server..."]
-            elseif CU.scanning then st = (L["Reading the scan... %d / %d"]):format(CU.scanning.i, CU.scanning.n)
-            elseif not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then st = L["Open the auction house to scan."]
-            elseif left > 0 then st = (L["Next full scan possible in %d:%02d"]):format(math.floor(left / 60), left % 60)
-            else st = L["Ready to scan."] end
-            local pend = (CU.pending or 0) > 0 and ((L[" · checking %d items"]):format(CU.pending)) or ""
-            local t = prices()
-            local from = t.sharedBy and (" · " .. (L["shared by %s"]):format(t.sharedBy)) or ""
-            self.status:SetText(st .. " · " .. (L["%d prices known"]):format(CU.Count()) .. from .. pend)
+            if not sc and CU.scanStatus and status ~= L[CU.scanStatus] then status = L[CU.scanStatus] .. " | " .. status end
+            self.status:SetText(status)
+            local snapshot = CU.partial or prices().snapshot
+            local rated, upgrades, variants = 0, 0, 0
+            for reason, n in pairs(counts) do
+                variants = variants + n
+                if reason == "score" or reason == "threshold" or reason == "upgrade" then rated = rated + n end
+            end
+            local pending = CU.pending or 0
+            local progressText, fraction
+            if sc then
+                if sc.n == 0 then
+                    progressText, fraction = L["Waiting for the server..."], 0
+                elseif sc.i < sc.n then
+                    fraction = sc.i / sc.n
+                    progressText = (L["Reading offers: %d%%"]):format(math.floor(fraction * 100))
+                else
+                    progressText, fraction = L["Waiting for item links..."], 0
+                end
+            elseif pending > 0 then
+                fraction = variants / (variants + pending)
+                progressText = (L["Rating equipment: %d%%"]):format(math.floor(fraction * 100))
+            end
+            self.progress:SetShown(progressText ~= nil)
+            if progressText then
+                self.progress:SetValue(fraction)
+                self.progress.label:SetText(progressText)
+            end
+            local maxPrice = cap()
+            for _, r in pairs(CU.results) do if maxPrice <= 0 or r.price <= maxPrice then upgrades = upgrades + 1 end end
+            self.metrics:SetText((L["Rated: %d | Variants: %d | Pending: %d | Upgrades: %d | Scan: %s"]):format(
+                rated, sc and sc.variants or (variants + (CU.pending or 0)), (CU.pending or 0) + (sc and #sc.waiting or 0), upgrades, snapshot and ((snapshot.partial and "~" or "") .. date("%d/%m %H:%M", snapshot.at)) or "-"))
+        end
+        p:SetScript("OnUpdate", function(self, elapsed)
+            self.tick = (self.tick or 0) + elapsed
+            if self.tick < 1 then return end
+            self.tick = 0
+            self:UpdateStatus()
         end)
     end,
     refresh = function(p)
         local spec = CU.Spec()
-        local pifLab = CU.UsesPIF() and CU.PIFLabel()
-        p.spec:SetLabel(pifLab and pifLab ~= "?" and ((L["Spec: %s"]):format(pifLab))
-            or (spec and ((L["Spec: %s"]):format(L[spec.name])) or L["No weights for this class"]))
+        local label = (CU.UsesPIF() and CU.PIFLabel()) or (spec and L[spec.name]) or L["No weights for this class"]
+        p.spec:SetLabel((L["Spec: %s"]):format(label))
         if not p.max:HasFocus() then p.max:SetText(tostring(S().cuMaxGold or 0)) end
         if not p.maxS:HasFocus() then p.maxS:SetText(tostring(S().cuMaxSilver or 0)) end
-        p.rich:SetLabel(S().cuRich and ("|cff6fdc6f" .. L["Best regardless of price"] .. "|r") or L["Best value per gold"])
-        local best = CU.Best()
-        for _, r in ipairs(p.rows) do
-            local b = best[r.group]
-            r.id = b and b.id
-            if b then
-                local res = CU.results[b.id] or {}
-                local name = res.n or C_Item.GetItemNameByID(b.id) or "..."
-                local q = res.q
-                local col = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
-                r.item:SetText(col and (col.hex .. name .. "|r") or name)
-                r.pct:SetText("+" .. b.pct .. "%")
-                r.price:SetText(money(b.price))
-                local n = #CU.All(r.group)
-                r.more:SetText(n > 1 and ((L["%d options"]):format(n)) or "")
-            else
-                r.item:SetText("|cff777777" .. L["no upgrade found"] .. "|r")
-                r.pct:SetText("") r.price:SetText("") r.more:SetText("")
-            end
-        end
-        p.foot:SetText(CU.UsesPIF() and L["One algorithm everywhere: stat values from the WoW Forever gear guides, per spec and level, with hit cap and weapon speed."]
-            or (spec and spec.src == "wowsims") and L["Stat weights: wowsims/forever simulations (MIT). Pawn is used instead if installed."]
-            or L["Stat weights: VPS Hub's own values for this spec (the simulator has none). Pawn is used instead if installed."])
+        for _, button in ipairs(p.options) do button:RefreshLabel() end
+        p:UpdateStatus()
+        renderResults(p)
     end,
 })
 

@@ -1,3 +1,26 @@
+## 2.2.1
+
+- ES: Actualizar sugerencias puede recuperar el escaneo disponible. Si falta alguna variante y no hay un escaneo válido, se muestran las ofertas recuperadas como parciales.
+- EN: Update suggestions can recover cached scan results. If some variants remain unresolved and there is no valid snapshot, recovered offers are shown as partial results.
+
+## 2.2.0 — Mejoras baratas / Cheap Upgrades
+
+### Español
+
+- El escaneo conserva los sufijos y bonificaciones de cada variante junto a su precio de compra.
+- Se procesan las subastas y la valoración en tandas. Los datos pendientes se reintentan con un tiempo máximo de espera.
+- PIF sigue valorando el equipo. Ahora se pueden consultar alternativas por ranura, configurar la mejora mínima y buscar equipo para próximos niveles.
+- Se distinguen las ofertas del último escaneo y las estimaciones compartidas. Un escaneo incompleto conserva la última captura válida.
+- Usa `/vps upgradediag` para ver el resumen, o añade un enlace de objeto para comprobar su variante.
+
+### English
+
+- Auction scans keep each suffix and bonus variant with its own buyout price.
+- Scan and rating work is spread across frames. Pending item data is retried up to a deadline.
+- PIF still scores gear. Slot alternatives, a configurable minimum gain and future-level gear are available.
+- Last-scan listings and guild estimates are labeled separately. An incomplete scan keeps the previous valid snapshot.
+- Use `/vps upgradediag` for the summary, or append an item link to inspect its variant.
+
 # 2.0.0
 
 - Restored optional Forever Dungeon Journal quest start/turn-in coordinates and localized pickup text. Renamed dungeon group creation buttons.
