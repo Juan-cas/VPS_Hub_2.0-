@@ -1,3 +1,18 @@
+## 2.3.3
+
+- ES: Ayudas de juego tiene acceso lateral. Los ajustes generales muestran menos categorias y recuperan los modulos y secciones por defecto. Los permisos de hermandad se conservan.
+- EN: Gameplay helpers has a sidebar shortcut. Settings has fewer categories and restores default modules and sections. Guild permissions are preserved.
+
+## 2.3.2
+
+- ES: Secciones disponibles al entrar sin selector inicial. Tablon y Administrador en el lateral. El acceso al chat abre el chat de WoW.
+- EN: Open the full navigation without a section picker. Notice Board and Administrator have sidebar shortcuts. Guild chat opens in WoW.
+
+## 2.3.0
+
+- ES: Yo, Hermandad, Jugar juntos, Grupos y bandas y Comercio abren sus paginas en pestanas superiores.
+- EN: Personal, guild, play, group and raid, and trade pages now open through top-level tabs.
+
 ## 2.2.1
 
 - ES: Actualizar sugerencias puede recuperar el escaneo disponible. Si falta alguna variante y no hay un escaneo válido, se muestran las ofertas recuperadas como parciales.

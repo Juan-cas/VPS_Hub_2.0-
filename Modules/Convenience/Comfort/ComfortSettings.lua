@@ -1305,9 +1305,16 @@ end
 ns.ComfortSkinToggles = skinAll
 ns.ComfortSkinToggle = skinToggle
 local function buildControls(p, key, withPreview)
-    local box = CreateFrame("Frame", nil, p)
-    box:SetPoint("TOPLEFT", withPreview and halfW(p) or 0, -44)
-    box:SetPoint("BOTTOMRIGHT", 0, 0)
+    local sc = CreateFrame("ScrollFrame", nil, p)
+    local left = withPreview and halfW(p) or 0
+    sc:SetPoint("TOPLEFT", left, -44)
+    sc:SetPoint("BOTTOMRIGHT", -4, 0)
+    sc:SetClipsChildren(true)
+    sc:EnableMouseWheel(true)
+    local box = CreateFrame("Frame", nil, sc)
+    local width = math.max(1, (p:GetWidth() > 0 and p:GetWidth() or 750) - left - 12)
+    box:SetWidth(width)
+    sc:SetScrollChild(box)
     local o = OPTS[key]
     local y = 0
     box.ctrls = {}
@@ -1322,13 +1329,13 @@ local function buildControls(p, key, withPreview)
     -- 0.6.644: tiles instead of switches; without a preview and with many of them: two columns
     local twoCol = not withPreview and #o > 5
     local half = math.ceil(#o / 2)
-    local fullW = withPreview and (halfW(p) - 24) or 380
+    local fullW = twoCol and math.floor((width - 12) / 2) or width
     local startY = y
     local colY = { startY, startY }
     for i, row in ipairs(o) do
         local t = makeTile(box, row, p, fullW)
         local col = (twoCol and i > half) and 1 or 0
-        t:SetPoint("TOPLEFT", col * 392 + t.indent, colY[col + 1])
+        t:SetPoint("TOPLEFT", col * (fullW + 12) + t.indent, colY[col + 1])
         colY[col + 1] = colY[col + 1] - t:GetHeight() - 4
         box.ctrls[#box.ctrls + 1] = t
     end
@@ -1476,9 +1483,37 @@ local function buildControls(p, key, withPreview)
         watch:SetPoint("TOPLEFT", 0, y)
         local stats = K.Button(box, L["Farm statistics"], 180, 26, nil, function() ns.GatherGuild.ShowPanel() end)
         stats:SetPoint("TOPLEFT", 240, y)
+        y = y - 34
     end
-    function box:Refresh() for _, c in ipairs(self.ctrls) do if c.Refresh then pcall(c.Refresh, c) end end end
-    return box
+    box:SetHeight(math.max(1, -y + 12))
+    local thumb = sc:CreateTexture(nil, "OVERLAY")
+    thumb:SetWidth(3)
+    thumb:SetColorTexture(1, 1, 1, 0.35)
+    local function updateScroll()
+        local h = sc:GetHeight()
+        local max = math.max(0, box:GetHeight() - h)
+        if h <= 0 or max == 0 then thumb:Hide() return end
+        local size = math.max(18, h * h / box:GetHeight())
+        thumb:SetHeight(size)
+        thumb:ClearAllPoints()
+        thumb:SetPoint("TOPRIGHT", sc, "TOPRIGHT", 0, -(h - size) * sc:GetVerticalScroll() / max)
+        thumb:Show()
+    end
+    sc:SetScript("OnMouseWheel", function(self, delta)
+        local max = math.max(0, box:GetHeight() - self:GetHeight())
+        self:SetVerticalScroll(math.max(0, math.min(max, self:GetVerticalScroll() - delta * 45)))
+        updateScroll()
+    end)
+    sc:SetScript("OnSizeChanged", function(self)
+        local max = math.max(0, box:GetHeight() - self:GetHeight())
+        self:SetVerticalScroll(math.min(max, self:GetVerticalScroll()))
+        updateScroll()
+    end)
+    function sc:Refresh()
+        for _, c in ipairs(box.ctrls) do if c.Refresh then pcall(c.Refresh, c) end end
+        updateScroll()
+    end
+    return sc
 end
 local function show(p, key)
     p.cur = key
@@ -1539,8 +1574,6 @@ local function register(key, title, sub, order, tabs, withPreview)
     -- 0.6.690: a tab of the central settings window (topic set in Settings.lua GROUPS)
     if ns.AddSettingsTab then ns.AddSettingsTab(key, title, build, refresh) end
 end
-register(GKEY, "Gathering & minimap", "Minimap, arrow, sparkles and gathering with the guild - with a live preview", 5.441, GTABS, true)
-register(WKEY, "World map", "Reveal, tint, size and position of the world map, map extras", 5.442, WTABS, false)
 register(QKEY, "Quests & vendor", "Quest automation, rewards, restock, junk, gear groups", 5.443, QTABS, false)
 register(UKEY, "Interface", "Tooltips, minimap, camera and sounds", 5.444, UTABS, false)
 register(CHKEY, "Game chat", "Game chat, tidy up and whispers", 5.445, CHTABS, false)

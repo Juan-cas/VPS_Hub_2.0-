@@ -304,9 +304,7 @@ function WL.Refresh()
     f.list:SetData(out)
 end
 function WL.Show()
-    if ns.GuildChat then ns.GuildChat.mode = "priv" end
-    ns.ShowPage("chat")
-    ns.RefreshPage("chat")
+    WL.ShowWindow()
 end
 function WL.ShowWindow()
     if not WL.frame then build() end

@@ -5,7 +5,7 @@
 ## Notes: All-in-one guild add-on: members, crafting, groups, raids & loot, guild bank, chronicle, guild leadership
 ## Author: Oasis Addons (original), Messihas and Momon (fork)
 ## X-License: GPL-2.0
-## Version: 2.2.3
+## Version: 2.3.21
 ## SavedVariables: VPSHubV2DB
 ## OptionalDeps: Midas, ForeverDungeonJournal, EllesmereUIChat
 ## IconTexture: Interface\AddOns\VPSHub\Media\logo64
@@ -59,7 +59,6 @@ Core\Start\Console.lua
 Core\Start\Notices.lua
 Core\Start\Utilities.lua
 Modules\Greeting\Greeter.lua
-Core\Map\MapRevealData.lua
 Modules\GuildManagement\OfficerData.lua
 Core\Settings\Export.lua
 Modules\GuildManagement\Officer.lua
@@ -87,7 +86,6 @@ Core\Guild\OasisMark.lua
 Modules\Discord\DiscordVoice.lua
 Modules\Performance\PerfLive.lua
 Core\Start\Credits.lua
-Core\Guild\GuildChat.lua
 Core\Guild\Insta.lua
 Core\Settings\Admin.lua
 Core\Diagnostics\Taint.lua
@@ -164,14 +162,6 @@ Modules\Trade\Crafting\ReagentTip.lua
 Modules\Convenience\Comfort\Comfort.lua
 Modules\Convenience\Comfort\ComfortPlus.lua
 Modules\Convenience\Comfort\ComfortPlus2.lua
-Modules\Convenience\MapExtras\RareNames.lua
-Modules\Convenience\MapExtras\GatherMap.lua
-Modules\Convenience\MapExtras\GatherSight.lua
-Modules\Convenience\MapExtras\GatherGuild.lua
-Modules\Convenience\MapExtras\WorldMapPlus.lua
-Modules\Convenience\MapExtras\ZoneTip.lua
-Modules\Convenience\MapExtras\Glimmer.lua
-Modules\Convenience\MapExtras\MapExtras.lua
 Modules\Convenience\Upgrades\GearMatch.lua
 Modules\Convenience\Whispers\WhisperLog.lua
 Modules\Convenience\Whispers\WhisperForward.lua

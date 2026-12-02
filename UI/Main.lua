@@ -61,6 +61,7 @@ ICONS.life = M .. "icons\\chronicle"
 ICONS.talents = ICONS.stats or ICONS.badges
 ICONS.recommendedaddons = ICONS.home
 ICONS.notices = ICONS.settings
+ICONS.gamehelp = M .. "icons\\checklist"
 ICONS.cheapup = ICONS.trade
 ICONS.macros = ICONS.settings
 ICONS.utilities = ICONS.settings
@@ -72,7 +73,7 @@ ns.ICONS = ICONS
 -- register page: { key, title, sub, order, build(page), refresh(page), visible() }
 -- title/sub are language keys and are only translated on display
 -- VPS: pages retired from VPS Hub (kept registered so old links don't break, but never shown)
-ns.RETIRED_PAGES = { community = true, deaths = true, rares = true, trade = true, wants = true }
+ns.RETIRED_PAGES = { chat = true, community = true, deaths = true, rares = true, trade = true, wants = true }
 function ns.RegisterPage(def)
     if ns.RETIRED_PAGES[def.key] then def.visible = function() return false end end
     if def.key == "macros" or def.key == "console" or def.key == "talents" then def.visible = function() return false end end   -- shown inside "utilities"
@@ -107,6 +108,7 @@ function ns.PageVisible(key)
     if key == "noguild" then return true end
     if key ~= "home" and ns.GuildOnly(key) then return false end
     if key == "settings" then return true end
+    if key == "admin" and not (ns.Admin and ns.Admin.CanManage()) then return false end
     if key ~= "home" and ns.Admin and not ns.Admin.PageEnabled(key) then return false end
     local hidden = ns.db and ns.db.settings.hiddenPages
     -- 0.6.535: subtabs (error reports under developer, guild goals under bulletin board ...) follow their
@@ -119,6 +121,7 @@ end
 local refreshAt, refreshCost = {}, {}
 local refreshBusy = {}
 function ns.RefreshPage(key, force)
+    if key == "macros" or key == "talents" or key == "recommendedaddons" then key = "gamehelp" end
     if key and ns.UTIL_SUB and ns.UTIL_SUB[key] then key = "utilities" end   -- VPS: macros/console/talents live in one page
     if not main or not main:IsShown() then return end
     if key and current ~= key then return end
@@ -371,7 +374,11 @@ local HUBS = {
     board = { "board", "goals" },
 }
 -- name of the navigation item or the first tab, if it should differ from the page title
-local HUB_NAV = { tactics = "Raid prep", trade = "Market & wishes" }
+local HUB_NAV = { admin = "Administrator", raid = "Raid|navigation", raidlead = "Raid leadership", kader = "Raid roster|navigation", tactics = "Raid preparation", trade = "Market & wishes", crafting = "VPS Crafting" }
+local function navLabel(key)
+    local label = L[key]
+    return (label:gsub("|navigation$", ""))
+end
 local HUB_TAB = { dev = "Tools", board = "Notice board", raid = "Events", tactics = "Tactics", raidprep = "Raid night check", buffs = "Buffs", loot = "Loot", lockouts = "Lockouts", lootrules = "Rules" }
 function ns.HubNavTitle(key) return HUB_NAV[key] end
 ns.PAGE_HUBS = HUBS
@@ -379,6 +386,22 @@ local HUB_OF = {}
 for hub, list in pairs(HUBS) do for _, k in ipairs(list) do HUB_OF[k] = hub end end
 local HUB_TABS_H = 38
 function ns.HubOf(key) return HUB_OF[key] end
+-- Sections only group navigation. Each destination retains its own page and any inner tabs.
+local SECTIONS = {
+    { key = "me", text = "Me", pages = { "insta", "bags", "badges", "utilities" } },
+    { key = "guild", text = "Guild", pages = { "radar", "chronicle", "polls", "bank" } },
+    { key = "play", text = "Play together", pages = { "social", "questitems", "allies", "scout", "camp" } },
+    { key = "raid", text = "Raid|navigation", pages = { "kader", "fight", "raid", "raidlead", "tactics" } },
+    { key = "trade", text = "VPS Crafting", pages = { "crafting" } },
+}
+local SECTION_BY_KEY, SECTION_OF = {}, {}
+for _, section in ipairs(SECTIONS) do
+    SECTION_BY_KEY[section.key] = section
+    for _, key in ipairs(section.pages) do
+        for _, child in ipairs(HUBS[key] or { key }) do SECTION_OF[child] = section end
+    end
+end
+
 -- subpages get their hub as "parent" (no own nav entry, hub stays highlighted)
 local function applyHubs()
     for hub, list in pairs(HUBS) do
@@ -390,7 +413,7 @@ local function applyHubs()
         end
     end
 end
-local function hubStrip(hub, key)
+local function hubStrip(hub, key, offset)
     main.hubStrips = main.hubStrips or {}
     for h, s in pairs(main.hubStrips) do s:SetShown(h == hub) end
     if not hub then return end
@@ -417,43 +440,94 @@ local function hubStrip(hub, key)
         s.sig = sig
         -- 0.6.464: distribute tabs evenly across the full width
         function s:Fit()
-            local W = self:GetWidth() or 0
-            local btns = self.seg.buttons or {}
-            if W < 100 or #btns == 0 then return end
-            local bw = math.floor(W / #btns)
-            self.seg:SetWidth(W)
-            for i, b in ipairs(btns) do
-                b:SetWidth(bw)
-                b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", self.seg, "TOPLEFT", (i - 1) * bw, 0)
-            end
+            self.seg:Fit(self:GetWidth())
         end
         s:SetScript("OnSizeChanged", function(self) self:Fit() end)
         main.hubStrips[hub] = s
     end
+    s:ClearAllPoints()
+    s:SetPoint("TOPLEFT", main.content, "TOPLEFT", 0, -offset)
+    s:SetPoint("TOPRIGHT", main.content, "TOPRIGHT", 0, -offset)
     s:Fit()
     s.seg:Select(key)
     s:Show()
+    return HUB_TABS_H
+end
+
+local function sectionStrip(section, key)
+    main.sectionStrips = main.sectionStrips or {}
+    for _, strip in pairs(main.sectionStrips) do strip:Hide() end
+    if not section then return 0 end
+    local items, keys = {}, {}
+    for _, destination in ipairs(section.pages) do
+        if ns.PageVisible(destination) then
+            local page = pages[destination]
+            items[#items + 1] = {
+                key = destination, text = navLabel(HUB_NAV[destination] or page.title),
+            }
+            keys[#keys + 1] = destination
+        end
+    end
+    if #items == 0 then return 0 end
+    local signature = table.concat(keys, ",")
+    local strip = main.sectionStrips[section.key]
+    if not strip or strip.signature ~= signature then
+        strip = K.Segments(main.content, items, function(k) ns.ShowPage(k) end, nil, { size = 13, pad = 17 })
+        strip:SetPoint("TOPLEFT", main.content, "TOPLEFT", 0, -4)
+        strip.signature = signature
+        main.sectionStrips[section.key] = strip
+        for _, button in ipairs(strip.buttons) do
+            button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            local click = button:GetScript("OnClick")
+            button:SetScript("OnClick", function(self, mouse)
+                if mouse == "RightButton" then ns.NavMenu(self, pages[self.key]) else click(self, mouse) end
+            end)
+        end
+    end
+    local width = main.content:GetWidth()
+    if width <= 0 then width = W - SIDEBAR - 49 end
+    local x, y = 0, 0
+    for _, button in ipairs(strip.buttons) do
+        local bw = math.min(width, math.max(54, button.label:GetStringWidth() + 18))
+        if x > 0 and x + bw > width then x, y = 0, y + 26 end
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", strip, "TOPLEFT", x, -y)
+        button:SetWidth(bw)
+        button.label:SetWidth(bw - 8)
+        x = x + bw + 2
+    end
+    strip:SetSize(width, y + 24)
+    strip:Select(HUB_OF[key] or key)
+    strip:Show()
+    return y + HUB_TABS_H
 end
 
 -- VPS: "<new>" tag on new pages until the member opens them once
-ns.NEW_PAGES = { notices = true, utilities = true, cheapup = true, recruit = true, purge = true }
+ns.NEW_PAGES = { notices = true, utilities = true, cheapup = true, gamehelp = true, recruit = true, purge = true }
 ns.NEW_TAG = "|cffffd24a<new>|r"
-function ns.IsNew(key) return ns.NEW_PAGES[key] and not (ns.db and ns.db.seenNew and ns.db.seenNew[key]) end
+local sidebarNewKeys = { cheapup = "vpsUpgradeSidebar", gamehelp = "gameHelpSidebar" }
+local function newTagKey(key)
+    return sidebarNewKeys[key] or key
+end
+function ns.IsNew(key) return ns.NEW_PAGES[key] and not (ns.db and ns.db.seenNew and ns.db.seenNew[newTagKey(key)]) end
 function ns.MarkSeen(key)
     if not (ns.NEW_PAGES[key] and ns.db) then return end
     ns.db.seenNew = ns.db.seenNew or {}
-    ns.db.seenNew[key] = true
+    ns.db.seenNew[newTagKey(key)] = true
     local def = pages[key]
     if def and def.nav and def.nav.newTag then def.nav.newTag:Hide() end
 end
 function ns.PageDef(key) return pages[key] end
 local function showPage(key)
+    if key == "macros" or key == "talents" or (key == "recommendedaddons" and ns.PageVisible(key)) then
+        ns.gameHelpTab = key
+        key = "gamehelp"
+    end
     if ns.UTIL_SUB and ns.UTIL_SUB[key] then
         if ns.db then ns.db.settings.utilTab = key end
         key = "utilities"
     end
-    if ns.MarkSeen then ns.MarkSeen(key) end
+    if not sidebarNewKeys[key] and ns.MarkSeen then ns.MarkSeen(key) end
     -- without guild: start/dashboard -> own start screen, guild pages -> notice with "Find a guild"
     if pages.noguild and ns.GuildOnly(key) then
         pages.noguild.blocked = (key ~= "home") and key or nil
@@ -479,27 +553,30 @@ local function showPage(key)
         if d.nav then d.nav:SetActive(d.key == key or def.parent == d.key) end
         if main.gearColor then main.gearColor() end
     end
-    if not def.frame then
-        local p = CreateFrame("Frame", nil, main.content)
-        if HUB_OF[key] then
-            p:SetPoint("TOPLEFT", 0, -HUB_TABS_H)
-            p:SetPoint("BOTTOMRIGHT")
-        else
-            p:SetAllPoints()
-        end
-        def.frame = p
-        local ok, e = pcall(def.build, p)
+    local section = SECTION_OF[key]
+    local offset = sectionStrip(section, key)
+    local hub = HUB_OF[key]
+    offset = offset + (hubStrip(hub and pages[hub] and hub or nil, key, offset) or 0)
+    local first = not def.frame
+    if first then def.frame = CreateFrame("Frame", nil, main.content) end
+    def.frame:ClearAllPoints()
+    def.frame:SetPoint("TOPLEFT", main.content, "TOPLEFT", 0, -offset)
+    def.frame:SetPoint("BOTTOMRIGHT", main.content, "BOTTOMRIGHT")
+    if first then
+        local ok, e = pcall(def.build, def.frame)
         if not ok then ns.err(L["Setup"] .. " " .. key, e) end
     end
-    local tt = def.headTitle or def.title   -- 0.6.327: own header title possible (profile -> "Character profile")
-    main.title:SetText((K.Skin and K.Skin("upperTitle")) and K.Upper(L[tt]) or L[tt])
+    local tt = section and section.text or def.headTitle or def.title   -- 0.6.327: own header title possible (profile -> "Character profile")
+    local title = navLabel(tt)
+    main.title:SetText((K.Skin and K.Skin("upperTitle")) and K.Upper(title) or title)
     local sub = def.subFn and def.subFn() or def.sub   -- 0.6.626: subtitle can depend on the situation (e.g. no guild)
     main.sub:SetText(sub and L[sub] or "")
     main.icon:SetTexture(ICONS[key])
     if ICON_COLOR[key] then main.icon:SetVertexColor(1, 1, 1) else main.icon:SetVertexColor(C.accent[1], C.accent[2], C.accent[3]) end
     def.frame:Show()
-    local hub = HUB_OF[key]
-    hubStrip(hub and pages[hub] and hub or nil, key)
+    for sectionKey, button in pairs(main.sectionButtons or {}) do
+        button:SetActive(section and section.key == sectionKey)
+    end
     ns.RefreshPage(key, true)   -- page switch: always immediately
     -- click sounds for all buttons of the page (also rows built later, on the next switch)
     if C_Timer and K.SoundifyTree then C_Timer.After(0.4, function() K.SoundifyTree(main) end) end   -- after the open animation
@@ -510,6 +587,10 @@ local function showPage(key)
     ns.RefreshGlows()
 end
 ns.ShowPage = function(key)
+    if key == "chat" then
+        if ChatFrame_OpenChat and ns.InGuild() then ChatFrame_OpenChat("/g ") end
+        return
+    end
     ns.OpenMain()
     if key == "rank" and pages.insta then
         ns.profileTab = "rank"
@@ -817,7 +898,7 @@ local function buildMain()
         b.icon:SetPoint("LEFT", 10, 0)
         b.label = K.Text(b, 13, C.muted)
         b.label:SetPoint("LEFT", b.icon, "RIGHT", 9, 0)
-        b.label:SetText(L[(ns.HubNavTitle and ns.HubNavTitle(def.key)) or def.title])
+        b.label:SetText(navLabel((ns.HubNavTitle and ns.HubNavTitle(def.key)) or def.title))
         -- number on the right: round pill in accent color, width follows the number (1 digit = circle)
         local DOTM = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
         b.badgeBg = CreateFrame("Frame", nil, b)
@@ -842,7 +923,7 @@ local function buildMain()
         end
         b.newTag = K.Text(b, 10, C.text)
         b.newTag:SetPoint("RIGHT", -10, 0)
-        b.newTag:SetText(ns.NEW_TAG)
+        b.newTag:SetText(sidebarNewKeys[def.key] and "|cffffd24aNEW|r" or ns.NEW_TAG)
         b.newTag:SetShown(ns.IsNew(def.key) and true or false)
         local bt = ns._badges and ns._badges[def.key] or ""
         b.badge:SetText(bt)
@@ -872,7 +953,7 @@ local function buildMain()
                 self.lp.l:SetVertexColor(o[1], o[2], o[3], 1) self.lp.r:SetVertexColor(o[1], o[2], o[3], 1)
                 self.lp.m:SetColorTexture(o[1], o[2], o[3], 1)
                 for _, t in pairs(self.lp) do t:SetShown(on) end
-                self.bg:Hide()
+                self.bg:SetShown(not self.skinned)
                 self.bar:Hide()
                 local c = on and { 0, 0, 0 } or (self.tint or C.muted)
                 self.label:SetTextColor(c[1], c[2], c[3])
@@ -901,13 +982,16 @@ local function buildMain()
             a.glow:SetVertexColor(ac[1], ac[2], ac[3])
             a.glow:SetAlpha(0.45)
             for _, t in pairs(a) do t:SetShown(on) end
-            self.bg:SetShown(false)
+            self.bg:SetShown(not self.skinned)
             self.bar:SetShown(on)
             -- 0.6.609: entries of an add-on group carry a light tint of the add-on's color (self.tint, set by LayoutNav)
             local c = on and C.text or (self.tint or C.muted)
             self.label:SetTextColor(c[1], c[2], c[3])
             if on then self.icon:SetVertexColor(C.accent[1], C.accent[2], C.accent[3]) else restTint(self.icon, self.tint or C.muted) end
         end
+        b.style = "ghost"
+        K.Border(b, C.line)
+        if K.SkinButton then K.SkinButton(b, C.raised) end
         b:SetActive(false)
         b.key = def.key
         b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -915,6 +999,7 @@ local function buildMain()
             if self.dragEnd and GetTime() - self.dragEnd < 0.25 then return end   -- release after dragging
             if mb == "RightButton" then ns.NavMenu(self, def) return end
             if ns.NoGuild and ns.NoGuild.AutoWho then pcall(ns.NoGuild.AutoWho) end
+            if sidebarNewKeys[def.key] then ns.MarkSeen(def.key) end
             showPage(def.key)
         end)
         b:RegisterForDrag("LeftButton")
@@ -1194,41 +1279,12 @@ local function buildMain()
     gear:SetScript("OnClick", function() showPage("settings") end)
     main.gear = gear
 
-    local crown = iconBtn(gear, 2)
-    crown.icon = K.Glyph(crown, 17, ICONS.admin)
-    crown.icon:SetPoint("CENTER")
-    crown:SetScript("OnEnter", function(self)
-        self.icon:SetVertexColor(C.text[1], C.text[2], C.text[3])
-        if ns.PageVisible("admin") then
-            K.ShowTip(self, { L["Guild leadership"], L["Modules, rights and announcements for the whole guild"] })
-        else
-            K.ShowTip(self, { L["Guild leadership"], L["Only for the Guild Master and officers."], "|cffe8b44a" .. L["Click: unlock just for you to try it (test mode)"] .. "|r" })
-        end
-    end)
-    crown:SetScript("OnClick", function()
-        -- without rights: enable test mode (local only), otherwise straight to the guild leadership
-        if not ns.PageVisible("admin") then
-            if ns.IsDev() and ns.slash.testleitung then ns.slash.testleitung() end
-            return
-        end
-        showPage("admin")
-    end)
-    main.crown = crown
     local function gearColor()
-        local c = (current == "settings") and C.accent or C.muted
-        gear.icon:SetVertexColor(c[1], c[2], c[3])
-        local a = (current == "admin") and C.accent or (ns.PageVisible("admin") and C.muted or C.dim)
-        crown.icon:SetVertexColor(a[1], a[2], a[3])
+        local color = (current == "settings") and C.accent or C.muted
+        gear.icon:SetVertexColor(color[1], color[2], color[3])
     end
     gear:SetScript("OnLeave", function() gearColor() GameTooltip:Hide() end)
-    crown:SetScript("OnLeave", function() gearColor() GameTooltip:Hide() end)
     main.gearColor = gearColor
-    -- 0.6.327: gear and crown at the bottom of the sidebar (side by side), removed from the top
-    -- 0.6.422: gear back at the top right in the header, only the crown stays at the bottom of the sidebar
-    crown:SetParent(main.side) crown:SetFrameLevel(main.side:GetFrameLevel() + 5)
-    crown:ClearAllPoints()
-    crown:SetPoint("BOTTOMRIGHT", main.side, "BOTTOMRIGHT", -12, 9)
-    if main.footGear then main.footGear:Hide() end
 
     -- language: flag + code, click = selection
     local lang = iconBtn(gear, 2, 28)
@@ -1558,17 +1614,20 @@ end
 
 -- navigation groups (collapsible, state is remembered)
 local NAV_GROUPS = {
-    { key = "top", text = "", pages = { "home", "recommendedaddons" }, nohead = true },   -- dashboard: at the very top, without group heading
-    { key = "frequent", text = "Most used", pages = { "dungeons", "groups" } },
-    { key = "me", text = "Me", pages = { "life", "insta", "bags", "badges", "rank", "utilities", "notices" } },
-    { key = "guild", text = "Guild", pages = { "chat", "radar", "chronicle", "polls", "board", "goals", "bank" } },
+    { key = "board", text = "", pages = { "board" }, nohead = true },
+    { key = "top", text = "", pages = { "home" }, nohead = true },   -- dashboard: at the very top, without group heading
+    { key = "frequent", text = "Most used", pages = { "dungeons", "groups", "party" }, nohead = true },
+    { key = "cheapup", text = "", pages = { "cheapup" }, nohead = true },
+    { key = "guild", text = "Guild", pages = { "radar", "chronicle", "polls", "bank" } },
     { key = "play", text = "Play together", pages = { "social", "questitems", "allies", "scout", "camp" } },
-    -- 0.6.573: one group per add-on (Oasis Groups & Raids / Trade / Convenience) - missing add-on = group is empty and hidden
-    -- 0.6.595: add-on groups get their own color and an "ADD-ON" tag in the sidebar
-    { key = "raid", text = "Groups & Raids", addon = "VPSHub_GroupsRaids", color = { 0.95, 0.5, 0.4 }, pages = { "fight", "raid", "raidlead", "loot", "buffs", "tactics" } },
-    { key = "trade", text = "Trade", addon = "VPSHub_Trade", color = { 0.95, 0.78, 0.35 }, pages = { "crafting", "cheapup" } },   -- VPS: cheap upgrades in place of market + wishlist
-    { key = "convenience", text = "Convenience", addon = "VPSHub_Convenience", color = { 0.45, 0.75, 1 }, pages = {} },
+    { key = "raid", text = "Raid|navigation", addon = "VPSHub_GroupsRaids", color = { 0.95, 0.5, 0.4 }, pages = { "kader", "fight", "raid", "raidlead", "tactics" } },
+    { key = "trade", text = "VPS Crafting", addon = "VPSHub_Trade", color = { 0.95, 0.78, 0.35 }, pages = { "crafting" } },   -- VPS: cheap upgrades in place of market + wishlist
+    { key = "me", text = "Me", pages = { "insta", "bags", "badges", "utilities", "recommendedaddons" } },
+    { key = "gamehelp", text = "", pages = { "gamehelp" }, nohead = true },
+    { key = "notices", text = "", pages = { "notices" }, nohead = true },
+    { key = "admin", text = "", pages = { "admin" }, nohead = true },
     { key = "dev", text = "Developer", pages = { "dev", "bugs" } },   -- only visible in developer mode
+    { key = "convenience", text = "Convenience", addon = "VPSHub_Convenience", color = { 0.45, 0.75, 1 }, pages = {} },
 }
 ns.NAV_GROUPS = NAV_GROUPS
 local function navHead(g)
@@ -1641,6 +1700,19 @@ function ns.NavMenu(owner, def)
         { text = ic(fav and "star_on" or "star_off", 1, 0.82, 0.3) .. (fav and L["Remove from favourites"] or L["Add to favourites"]), fn = function() ns.NavSetFav(def.key, not fav) end },
         { text = ic(ICONS[def.key] or "home") .. L["Open"], fn = function() showPage(def.key) end },
     }
+    if ns.AreaHasSettings and ns.OpenAreaSettings and ns.AreaHasSettings(def.key) then
+        items[#items + 1] = {
+            text = ic("settings") .. L["Settings of this area"],
+            fn = function() ns.OpenAreaSettings(def.key) end,
+        }
+    end
+    if SECTION_OF[def.key] then
+        local muted = ns.NavMuted(def.key)
+        items[#items + 1] = {
+            text = muted and L["Unmute"] or L["Mute"],
+            fn = function() ns.NavSetMuted(def.key, not muted) end,
+        }
+    end
     -- hide (not for core pages, which always stay visible)
     if not (ns.Discover and (ns.Discover.LOCKED or ns.Discover.CORE)[def.key]) then
         items[#items + 1] = { text = ic("eye_off") .. L["Hide"], fn = function()
@@ -1704,7 +1776,7 @@ function ns.NavDragStop(b)
     if not d or d.b ~= b then return end
     b:SetFrameLevel(math.max(1, b:GetFrameLevel() - 10))
     b:SetAlpha(1)
-    b.bg:SetShown(b.isActive)
+    b:SetActive(b.isActive)
     local S = ns.db.settings
     if d.group == "fav" then
         S.navFav = d.order
@@ -1738,7 +1810,7 @@ function ns.LayoutNav()
     -- favorites (right-click) are in their own group at the very top and only there
     local isFav = {}
     for _, k in ipairs(S.navFav or {}) do
-        if k ~= "dungeons" and k ~= "groups" and k ~= "talents" then isFav[k] = true end
+        if k ~= "dungeons" and k ~= "groups" and k ~= "party" and k ~= "board" and k ~= "talents" then isFav[k] = true end
     end
     -- own order per group (dragging); while dragging the provisional order applies
     local function ordered(gkey, items)
@@ -1800,10 +1872,20 @@ function ns.LayoutNav()
             gr.items = keep
         end
     end
+    if q == "" then
+        for _, gr in ipairs(groups) do
+            local section = SECTION_BY_KEY[gr.g.key]
+            if section then gr.section = section end
+        end
+    end
     -- height: headers + visible entries must fit between logo and footer
     local n, heads = 0, 0
     for _, gr in ipairs(groups) do
-        if #gr.items > 0 then
+        if gr.section then
+            for _, k in ipairs(gr.section.pages) do
+                if ns.PageVisible(k) then gr.first = k n = n + 1 break end
+            end
+        elseif #gr.items > 0 then
             if not gr.g.nohead then heads = heads + 1 end
             for _, d in ipairs(gr.items) do if not closed[gr.g.key] or d.key == current then n = n + 1 end end
         end
@@ -1834,7 +1916,36 @@ function ns.LayoutNav()
     end
     local y = TOP
     for _, gr in ipairs(groups) do
-        if #gr.items > 0 then
+        if gr.first then
+            main.sectionButtons = main.sectionButtons or {}
+            local section = gr.section
+            local b = main.sectionButtons[section.key]
+            if not b then
+                b = K.Button(main.side, navLabel(section.text), SIDEBAR - 16, step - 2, "ghost", function()
+                    for _, key in ipairs(section.pages) do
+                        if ns.PageVisible(key) then ns.ShowPage(key) return end
+                    end
+                end)
+                b:SetScript("OnMouseDown", nil)
+                b:SetScript("OnMouseUp", nil)
+                b.label:SetWidth(SIDEBAR - 55)
+                b.label:SetJustifyH("LEFT")
+                b.label:ClearAllPoints()
+                b.label:SetPoint("LEFT", 31, 0)
+                b.label:SetPoint("RIGHT", -8, 0)
+                local icon = b:CreateTexture(nil, "ARTWORK")
+                icon:SetSize(18, 18)
+                icon:SetPoint("LEFT", 7, 0)
+                icon:SetTexture(ICONS[section.pages[1]] or ICONS.home)
+                local active = K.Fill(b, { C.accent[1], C.accent[2], C.accent[3], 0.30 }, "BACKGROUND")
+                function b:SetActive(on) active:SetShown(not not on) end
+                main.sectionButtons[section.key] = b
+            end
+            b:SetHeight(step - 2)
+            b:SetActive(SECTION_OF[current] == section)
+            place(b, y, step - 2)
+            y = y - step
+        elseif #gr.items > 0 and not gr.section then
             local isClosed = (not gr.g.nohead) and closed[gr.g.key]
             local headTop = y + off
             if not gr.g.nohead then
@@ -1944,10 +2055,6 @@ function ns.LayoutNav()
         main.navThumb:SetPoint("TOPRIGHT", main.side, "TOPRIGHT", -3, TOP - pos)
         main.navThumb:SetHeight(th)
     end
-    local lead = ns.PageVisible("admin")
-    -- always show the crown (gray without rights: click starts test mode)
-    main.crown:SetShown(not ns.Admin or ns.Admin.ShowCrown())   -- later: only for the leadership (guild setting)
-    lead = true
     main.lang:ClearAllPoints()
     main.lang:SetPoint("RIGHT", main.gear, "LEFT", -2, 0)   -- 0.6.432: gear is back at the top (otherwise lay below the flag)
     if main.FitSub then main.FitSub() end
