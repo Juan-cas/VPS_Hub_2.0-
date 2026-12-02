@@ -1,0 +1,2039 @@
+-- Modified by Messihas and Momon for VPS Hub on 2026-11-30; see CHANGES.md. Upstream: OASIS 0.6.715.
+-- Modified for VPS Hub, an independent fork of OASIS 0.6.715 (2026-11-30).
+-- Oasis: badges
+-- Tiered badges (bronze/silver/gold) from own counters, unique guild titles from shared data.
+local ADDON, ns = ...
+local L = ns.L
+local K, C, Store = ns.K, ns.K.C, ns.Store
+
+local Badges = {}
+ns.Badges = Badges
+
+-- own icons (game-icons.net, CC BY 3.0 - Media\\icons\\CREDITS.txt), tinted in tier color
+local I = ns.MEDIA .. "icons\\badges\\"
+
+Badges.TIERS = {
+    { name = "Bronze", color = { 0.85, 0.55, 0.32 } },
+    { name = "Silver", color = { 0.80, 0.83, 0.90 } },
+    { name = "Gold", color = { 1.00, 0.80, 0.25 } },
+}
+Badges.UNIQUE_COLOR = C.accent
+
+-- Categories (page order)
+Badges.CATS = {
+    { key = "zusammen", name = "Together" },
+    { key = "helfen", name = "Looking Out for Each Other" },
+    { key = "stimmung", name = "Good Vibes" },
+    { key = "unfug", name = "Emotes & Mischief" },
+    { key = "welt", name = "Adventure & World" },
+    { key = "handel", name = "Crafting & trade" },
+    { key = "zeit", name = "Time & Loyalty" },
+    { key = "glueck", name = "Luck, Misfortune & Dice" },
+    { key = "raid", name = "Raid moments" },
+    { key = "insta", name = "Oasigram" },
+    { key = "titel", name = "Guild Titles" },
+}
+
+-- Tiered badges: counters + thresholds (bronze/silver/gold)
+Badges.LIST = {
+    -- Out together
+    { cat = "zusammen", id = "pack", name = "Pack Animal", desc = "Minutes grouped with guildmates", stat = "groupMin", tiers = { 60, 600, 3000 } },
+    { cat = "zusammen", id = "bosscrew", name = "Boss Crew", desc = "Bosses killed with at least two guildmates", stat = "bossCrew", tiers = { 5, 25, 100 } },
+    { cat = "zusammen", id = "carry", name = "Babysitter", desc = "Minutes played with guildmates 8+ levels below you", stat = "carryMin", tiers = { 30, 300, 1500 } },
+    { cat = "zusammen", id = "questbuddy", name = "Quest Buddy", desc = "Quests turned in together with guildmates", stat = "questsGroup", tiers = { 10, 50, 200 } },
+    { cat = "zusammen", id = "dungeonfan", name = "Dungeon Regular", desc = "Dungeons entered with at least two guildmates", stat = "dungeonRuns", tiers = { 5, 25, 100 } },
+    { cat = "zusammen", id = "leader", name = "Pack Leader", desc = "Group searches started – someone has to lead", stat = "lfgStarted", tiers = { 3, 15, 50 } },
+    { cat = "zusammen", id = "matchmaker", name = "Matchmaker", desc = "Your group search filled up", stat = "groupsFilled", tiers = { 1, 10, 30 } },
+    { cat = "zusammen", id = "adventurer", name = "Always There", desc = "Joined guild groups", stat = "joined", tiers = { 3, 15, 50 } },
+    { cat = "zusammen", id = "punctual", name = "Swiss Watch", desc = "Signed up for guild events", stat = "signups", tiers = { 3, 15, 50 } },
+    { cat = "zusammen", id = "organizer", name = "Organizer", desc = "Events created for the guild", stat = "eventsCreated", tiers = { 1, 5, 20 } },
+    { cat = "zusammen", id = "duelist", name = "Duelist", desc = "Duels against guildmates", stat = "duels", tiers = { 5, 25, 100 } },
+    { cat = "zusammen", id = "duelwinner", name = "Duel Master", desc = "Duels won against guildmates", stat = "duelWins", tiers = { 3, 15, 50 } },
+    -- There for each other
+    { cat = "helfen", id = "angel", name = "Guardian Angel", desc = "Guildmates resurrected", stat = "rez", tiers = { 3, 20, 100 } },
+    { cat = "helfen", id = "medic", name = "Medic", desc = "Bandaged guildmates", stat = "bandageGuild", tiers = { 5, 25, 100 } },
+    { cat = "helfen", id = "buffer", name = "Buff Buddy", desc = "Spells cast on guildmates", stat = "castsOnGuild", tiers = { 20, 200, 1000 } },
+    { cat = "helfen", id = "standup", name = "Bounce Back", desc = "Resurrected by guildmates", stat = "rezzedByGuild", tiers = { 3, 20, 100 } },
+    { cat = "helfen", id = "crafter", name = "Little Helper", desc = "Crafted orders for others – quietly", stat = "crafted", tiers = { 5, 25, 100 } },
+    { cat = "helfen", id = "helper", name = "Big Spender", desc = "Gave wanted items to others", stat = "helped", tiers = { 3, 15, 50 } },
+    { cat = "helfen", id = "trader", name = "Trade Partner", desc = "Trades completed with guildmates", stat = "trades", tiers = { 5, 25, 100 } },
+    { cat = "helfen", id = "postman", name = "Postman", desc = "Mail sent to guildmates", stat = "mails", tiers = { 3, 20, 100 } },
+    { cat = "helfen", id = "generous", name = "Generous", desc = "Orders placed with a tip", stat = "tips", tiers = { 1, 10, 30 } },
+    { cat = "helfen", id = "patron", name = "Patron", desc = "Gold deposited into the guild bank", stat = "bankGold", tiers = { 1, 10, 100 } },
+    { cat = "helfen", id = "fire", name = "Scout", desc = "Campfires lit for the guild", stat = "campfires", tiers = { 3, 15, 50 } },
+    -- Good vibes
+    { cat = "stimmung", id = "welcome", name = "Welcome Committee", desc = "Welcomed new members in guild chat", stat = "welcomed", tiers = { 3, 15, 50 } },
+    { cat = "stimmung", id = "cheer", name = "GZ Machine", desc = "GZ! GZ! GZ! – congratulated others", stat = "gz", tiers = { 5, 25, 100 } },
+    { cat = "stimmung", id = "moin", name = "Morning Master", desc = "Greeted the guild (hi, hello, morning ...)", stat = "greetings", tiers = { 10, 50, 250 } },
+    { cat = "stimmung", id = "sandman", name = "Sandman", desc = "Said good night (gn, n8 ...)", stat = "goodnights", tiers = { 5, 25, 100 } },
+    { cat = "stimmung", id = "polite", name = "Polite", desc = "Said thanks in guild chat", stat = "thanks", tiers = { 10, 50, 250 } },
+    { cat = "stimmung", id = "lol", name = "Laugh Track", desc = "haha, lol, xD in guild chat", stat = "lols", tiers = { 10, 100, 500 } },
+    { cat = "stimmung", id = "chat", name = "Chatterbox", desc = "Guild chat messages – silence is silver", stat = "chat", tiers = { 50, 500, 2500 } },
+    { cat = "stimmung", id = "showoff", name = "Show-Off", desc = "Items linked in guild chat", stat = "links", tiers = { 10, 50, 250 } },
+    { cat = "stimmung", id = "whisper", name = "Whisper Network", desc = "Whispered guildmates", stat = "whispers", tiers = { 20, 200, 1000 } },
+    { cat = "stimmung", id = "voter", name = "Democrat", desc = "Voted in guild polls", stat = "votes", tiers = { 3, 15, 50 } },
+    { cat = "stimmung", id = "asker", name = "Pollster", desc = "Polls created for the guild", stat = "pollsCreated", tiers = { 1, 5, 20 } },
+    -- Emotes & mischief
+    { cat = "unfug", id = "hugs", name = "Cuddle Bear", desc = "Hugged, cheered or thanked guildmates (/hug, /cheer, /thank ...)", stat = "hugs", tiers = { 10, 50, 250 } },
+    { cat = "unfug", id = "cuddly", name = "Teddy Bear", desc = "Hugged, cheered or poked by guildmates", stat = "emotesReceived", tiers = { 10, 50, 250 } },
+    { cat = "unfug", id = "party", name = "Party Animal", desc = "/dance with guildmates in your group", stat = "dances", tiers = { 5, 25, 100 } },
+    { cat = "unfug", id = "jester", name = "Joker", desc = "Laughed with guildmates (/laugh, /giggle ...)", stat = "laughs", tiers = { 10, 50, 250 } },
+    { cat = "unfug", id = "drama", name = "Drama Queen", desc = "/cry, /sigh, /sulk – the full show", stat = "drama", tiers = { 10, 50, 200 } },
+    { cat = "unfug", id = "slapper", name = "Slap Pro", desc = "Slapped guildmates (/slap)", stat = "slaps", tiers = { 5, 25, 100 } },
+    { cat = "unfug", id = "poker", name = "Poker", desc = "Poked guildmates (/poke)", stat = "pokes", tiers = { 10, 50, 200 } },
+    { cat = "unfug", id = "chicken", name = "Scaredy Cat", desc = "/chicken – bawk bawk!", stat = "chickens", tiers = { 10, 50, 200 } },
+    { cat = "unfug", id = "roller", name = "Dice Finger", desc = "Used /roll", stat = "rolls", tiers = { 20, 100, 500 } },
+    { cat = "unfug", id = "sleepy", name = "Sleepyhead", desc = "Minutes AFK", stat = "afkMin", tiers = { 60, 600, 3000 } },
+    -- Adventure & world
+    { cat = "welt", id = "veteran", name = "Experienced", desc = "Highest character level", stat = "level", tiers = { 20, 40, 60 } },
+    { cat = "welt", id = "quester", name = "Quest Machine", desc = "Quests turned in", stat = "quests", tiers = { 50, 250, 1000 } },
+    { cat = "welt", id = "explorer", name = "Explorer", desc = "Different zones visited", stat = "zones", tiers = { 10, 25, 45 } },
+    { cat = "welt", id = "dungeonseen", name = "Dungeon Collector", desc = "Different dungeons entered", stat = "dungeonsSeen", tiers = { 5, 15, 30 } },
+    { cat = "welt", id = "flyer", name = "Frequent Flier", desc = "Flight paths taken", stat = "taxis", tiers = { 10, 50, 200 } },
+    { cat = "welt", id = "homesick", name = "Homesick", desc = "Hearthstone used", stat = "hearth", tiers = { 10, 50, 200 } },
+    { cat = "welt", id = "innkeeper", name = "Pub Crawler", desc = "Rested in inns and cities", stat = "inns", tiers = { 20, 100, 500 } },
+    { cat = "welt", id = "hunter", name = "Monster Hunter", desc = "Enemies defeated (for experience)", stat = "kills", tiers = { 500, 5000, 20000 } },
+    { cat = "welt", id = "looter", name = "Looter", desc = "Loot picked up", stat = "loots", tiers = { 100, 1000, 5000 } },
+    { cat = "welt", id = "fisher", name = "Tight Lines", desc = "Fish caught", stat = "fish", tiers = { 25, 250, 1000 } },
+    { cat = "welt", id = "gatherer", name = "Gathering Frenzy", desc = "Herbs, ore and leather gathered", stat = "gathers", tiers = { 50, 500, 2000 } },
+    { cat = "welt", id = "rider", name = "Rider", desc = "Mounted up", stat = "mounts", tiers = { 50, 500, 2000 } },
+    { cat = "welt", id = "swimmer", name = "Water Rat", desc = "Minutes swum", stat = "swimMin", tiers = { 30, 300, 1500 } },
+    { cat = "welt", id = "jumper", name = "Bunny Hopper", desc = "Jumped. Just because.", stat = "jumps", tiers = { 1000, 10000, 50000 } },
+    { cat = "welt", id = "walker", ico = "explorer", name = "Marathon", desc = "Kilometers on foot (42 = a marathon)", stat = "walkKm", tiers = { 10, 42, 200 } },
+    { cat = "welt", id = "stepper", ico = "streak", name = "Step counter", desc = "Days with 10,000 steps", stat = "stepGoal", tiers = { 1, 7, 30 } },
+    { cat = "welt", id = "glutton", name = "Glutton", desc = "Eaten", stat = "eats", tiers = { 50, 500, 2000 } },
+    { cat = "welt", id = "thirsty", name = "Thirsty", desc = "Drunk", stat = "drinks", tiers = { 50, 500, 2000 } },
+    -- Crafting & trade
+    { cat = "handel", id = "master", name = "Master", desc = "Highest profession skill", stat = "profMax", tiers = { 150, 225, 300 } },
+    { cat = "handel", id = "crafty", name = "Busy Hands", desc = "Items crafted", stat = "crafts", tiers = { 50, 500, 2500 } },
+    { cat = "handel", id = "customer", name = "Customer", desc = "Crafting orders placed", stat = "ordersPlaced", tiers = { 3, 15, 50 } },
+    { cat = "handel", id = "wishlist", name = "Wish List", desc = "Wanted items posted", stat = "wantsPosted", tiers = { 1, 10, 30 } },
+    { cat = "handel", id = "auctioneer", name = "Auctioneer", desc = "Auctions posted", stat = "auctionsPosted", tiers = { 10, 100, 500 } },
+    { cat = "handel", id = "merchant", name = "Businessman", desc = "Auctions sold", stat = "auctionsSold", tiers = { 10, 100, 500 } },
+    { cat = "handel", id = "golddigger", name = "Gold Digger", desc = "Gold from loot (in gold)", stat = "goldLooted", tiers = { 10, 100, 1000 } },
+    { cat = "handel", id = "repair", name = "Always Repairing", desc = "Gold spent on repairs", stat = "repairGold", tiers = { 1, 10, 50 } },
+    -- Time & loyalty
+    { cat = "zeit", id = "loyal", name = "Loyal Soul", desc = "Days online in VPS Hub", stat = "daysOnline", tiers = { 7, 30, 100 } },
+    { cat = "zeit", id = "streak", name = "Tireless", desc = "Days online in a row (best streak)", stat = "bestStreak", tiers = { 3, 7, 30 } },
+    { cat = "zeit", id = "marathon", name = "Marathon Gamer", desc = "Minutes online", stat = "playMin", tiers = { 600, 6000, 30000 } },
+    { cat = "zeit", id = "weekend", name = "Weekend Warrior", desc = "Weekend days online", stat = "weekendDays", tiers = { 4, 15, 50 } },
+    { cat = "zeit", id = "owl", name = "Night Owl", desc = "Days online between 1 and 5 am – go to sleep!", stat = "nightDays", tiers = { 3, 15, 50 } },
+    { cat = "zeit", id = "rooster", name = "Early Bird", desc = "Days online between 5 and 8 am", stat = "earlyDays", tiers = { 3, 15, 50 } },
+    { cat = "zeit", id = "family", name = "Big Family", desc = "Characters with VPS Hub", stat = "chars", tiers = { 2, 4, 8 } },
+    -- Luck, bad luck & dice
+    { cat = "glueck", id = "lucky", name = "Lucky Duck", desc = "Epic items looted", stat = "epics", tiers = { 1, 5, 20 } },
+    { cat = "glueck", id = "survivor", name = "Die Hard", desc = "Level-ups without dying in between", stat = "cleanLevels", tiers = { 5, 15, 30 } },
+    { cat = "glueck", id = "fodder", name = "Cannon Fodder", desc = "Died while grouped with guildmates", stat = "groupDeaths", tiers = { 5, 25, 100 } },
+    { cat = "glueck", id = "graveyard", name = "Graveyard Regular", desc = "Died. The spirit healer knows you by name.", stat = "deaths", tiers = { 5, 25, 100 } },
+}
+-- Unique guild titles: belong to exactly one player
+-- Raid moments (icons borrowed from existing ones: ico)
+for _, b in ipairs({
+    { cat = "raid", id = "firstdown", ico = "fodder", name = "First on the floor", desc = "Died first in the group during a boss fight. Someone has to test the floor.", stat = "firstDown", tiers = { 1, 5, 20 } },
+    { cat = "raid", id = "wipecause", ico = "drama", name = "Wipe starter", desc = "Fell first - and then the whole fight went wrong. Coincidence? Surely.", stat = "wipeCause", tiers = { 1, 5, 15 } },
+    { cat = "raid", id = "wipevet", ico = "survivor", name = "Wipe veteran", desc = "Lost boss fights with the guild - and still came back", stat = "wipes", tiers = { 3, 15, 50 } },
+    { cat = "raid", id = "laststand", ico = "showoff", name = "Last one standing", desc = "Fell last in the group during a boss fight. Heroic. Still dead, sadly.", stat = "lastStanding", tiers = { 1, 5, 20 } },
+    { cat = "raid", id = "bossfan", ico = "bosscrew", name = "Boss slayer", desc = "Boss fights won with the guild", stat = "bossWins", tiers = { 5, 25, 100 } },
+    { cat = "insta", id = "influencer", ico = "showoff", name = "Influencer", desc = "Snapshots posted on Oasigram", stat = "instaPosts", tiers = { 1, 10, 40 } },
+    { cat = "insta", id = "heartgiver", ico = "cuddly", name = "Heart Giver", desc = "Posts by others liked", stat = "instaLikes", tiers = { 5, 50, 200 } },
+    { cat = "insta", id = "beloved", ico = "heart", name = "Crowd Favorite", desc = "Likes received on your posts", stat = "instaLiked", tiers = { 5, 50, 250 } },
+    { cat = "insta", id = "networker", ico = "family", name = "Networker", desc = "Guild members followed", stat = "instaFollows", tiers = { 3, 10, 25 } },
+}) do Badges.LIST[#Badges.LIST + 1] = b end
+
+Badges.UNIQUE = {
+    { id = "first10", name = "First level 10", desc = "First in the guild to reach level 10" },
+    { id = "first20", name = "First level 20", desc = "First in the guild to reach level 20" },
+    { id = "first30", name = "First to 30", desc = "First in the guild to reach level 30" },
+    { id = "first40", name = "First level 40", desc = "First in the guild to reach level 40" },
+    { id = "first50", name = "First level 50", desc = "First in the guild to reach level 50" },
+    { id = "first60", name = "First to 60", desc = "First in the guild to reach level 60" },
+    { id = "platzhirsch", name = "Top Dog", desc = "Highest level in the guild – alone at the top" },
+    { id = "topcrafter", name = "Master Smith", desc = "Most completed orders in the guild" },
+    { id = "luckychild", name = "Fortune's Child", desc = "Most epic items in the guild" },
+    { id = "chick", name = "VPS Hub Chick", desc = "Newest guild member (last 30 days)" },
+    { id = "reaper", name = "Death Magnet", desc = "Most deaths in the guild in the last 30 days" },
+    { id = "voice", name = "Voice of the Guild", desc = "Most guild chat messages", shared = "chat", min = 100 },
+    { id = "heart", name = "Heart of VPS Hub", desc = "Most time grouped with guildmates", shared = "groupMin", min = 120 },
+    { id = "cuddleking", name = "Cuddle King", desc = "Most hugs and cheers for others", shared = "hugs", min = 20 },
+    { id = "nightking", name = "Night Crawler", desc = "Most nights online", shared = "nightDays", min = 3 },
+    { id = "saint", name = "Guild Saint", desc = "Most resurrections", shared = "rez", min = 5 },
+    { id = "globetrotter", name = "Globetrotter", desc = "Most zones visited", shared = "zones", min = 15 },
+    { id = "fishking", name = "Angler King", desc = "Most fish caught", shared = "fish", min = 50 },
+    { id = "jumpking", name = "Kangaroo", desc = "Most jumps in the guild", shared = "jumps", min = 2000 },
+    { id = "goldweek", ico = "golddigger", name = "Goldmaker of the week", desc = "Best trade balance of the last 7 days (shared voluntarily, Market page)" },
+    { id = "lootgoblin", ico = "looter", name = "Loot goblin", desc = "The most loot in the guild in the last 30 days. Shiny? Mine!" },
+}
+-- 0.5.607: many more badges (funny, curious, legendary) + much higher thresholds for plain counters
+table.insert(Badges.CATS, #Badges.CATS, { key = "kurios", name = "Oddities & mishaps" })
+table.insert(Badges.CATS, #Badges.CATS, { key = "legende", name = "For legends" })
+for _, b in ipairs({
+    -- Curiosities & mishaps
+    { cat = "kurios", id = "ghostrun", ico = "graveyard", name = "Ghost runner", desc = "Ran back to your own corpse as a ghost. It's about the journey.", stat = "ghostRuns", tiers = { 15, 75, 300 } },
+    { cat = "kurios", id = "drowned", ico = "swimmer", name = "Davy Jones", desc = "Died in the water. Air is overrated.", stat = "drowned", tiers = { 1, 5, 25 } },
+    { cat = "kurios", id = "messie", ico = "looter", name = "Hoarder", desc = "Bags full - again. Throwing stuff away is not an option.", stat = "bagsFull", tiers = { 25, 150, 600 } },
+    { cat = "kurios", id = "toofar", ico = "explorer", name = "Too far away", desc = "Out of range. One more step. And another.", stat = "outOfRange", tiers = { 100, 750, 3000 } },
+    { cat = "kurios", id = "wrongway", ico = "drama", name = "Wrong way round", desc = "The enemy was not in front of you. It was behind you. The whole time.", stat = "wrongFacing", tiers = { 50, 400, 2000 } },
+    { cat = "kurios", id = "emptytank", ico = "thirsty", name = "Running on empty", desc = "Not enough mana, rage or energy. Drink first, smash later.", stat = "noMana", tiers = { 100, 750, 3000 } },
+    { cat = "kurios", id = "jackpot", ico = "dice", name = "Jackpot", desc = "Rolled a clean 100 (/roll 1-100)", stat = "roll100", tiers = { 1, 5, 20 } },
+    { cat = "kurios", id = "snakeeyes", ico = "unlucky", name = "Snake eyes", desc = "Rolled a 1 (/roll 1-100). The universe hates you.", stat = "roll1", tiers = { 1, 5, 20 } },
+    { cat = "kurios", id = "selftalk", ico = "whisper", name = "Talking to myself", desc = "Whispered to yourself. Who else listens this well?", stat = "selfWhisper", tiers = { 1, 10, 50 } },
+    { cat = "kurios", id = "rapidfire", ico = "chat", name = "Rapid fire", desc = "Five guild chat messages in 15 seconds. Typing is your cardio.", stat = "chatBursts", tiers = { 5, 40, 200 } },
+    { cat = "kurios", id = "closecall", ico = "survivor", name = "Close call", desc = "Survived a fight with less than 10 % health. Phew.", stat = "closeCalls", tiers = { 5, 50, 250 } },
+    { cat = "kurios", id = "lostagain", ico = "explorer", name = "Lost again", desc = "Opened the world map. Where was north again?", stat = "mapOpens", tiers = { 150, 1500, 7500 } },
+    { cat = "kurios", id = "paparazzi", ico = "influencer", name = "Paparazzi", desc = "Took screenshots. Say cheese!", stat = "screenshots", tiers = { 15, 150, 1000 } },
+    -- Everyday life in the world
+    { cat = "welt", id = "banker", ico = "patron", name = "Banker", desc = "Visited the bank. Just counting real quick.", stat = "bankVisits", tiers = { 30, 250, 1200 } },
+    { cat = "welt", id = "regular", ico = "merchant", name = "Regular", desc = "Visited merchants. They know you by now.", stat = "merchantVisits", tiers = { 60, 500, 2500 } },
+    { cat = "welt", id = "innsleep", ico = "innkeeper", name = "Inn sleeper", desc = "Logged out in an inn - rested is half levelled", stat = "innLogouts", tiers = { 15, 100, 400 } },
+    { cat = "welt", id = "lounge", ico = "flyer", name = "Flight lounge", desc = "Minutes spent on flight paths. Snacks not included.", stat = "taxiMin", tiers = { 90, 900, 4500 } },
+    { cat = "handel", id = "dagobert", ico = "golddigger", name = "Scrooge", desc = "Highest gold per character, added up (in gold). Swimming in the money bin.", stat = "goldMax", tiers = { 250, 2500, 15000 } },
+    -- For legends: long journeys, real work
+    { cat = "legende", id = "turbo", ico = "streak", name = "Turbo leveler", desc = "Gained a level in under 30 minutes of playtime", stat = "fastLevels", tiers = { 3, 12, 30 } },
+    { cat = "legende", id = "dungeonding", ico = "dungeonfan", name = "Dungeon ding", desc = "Levelled up in the middle of a dungeon", stat = "instanceDings", tiers = { 2, 8, 20 } },
+    { cat = "legende", id = "immortal", ico = "angel", name = "Immortal", desc = "Minutes played in a row without a single death (best streak)", stat = "bestAlive", tiers = { 900, 4500, 18000 } },
+    { cat = "legende", id = "hundred", ico = "pack", name = "The hundred", desc = "Different guild members you have been in a group with", stat = "mates", tiers = { 10, 30, 75 } },
+    { cat = "legende", id = "nolifer", ico = "marathon", name = "No life", desc = "Hours online (all characters). The sun is shining outside, by the way.", stat = "playHours", tiers = { 250, 1000, 3000 } },
+    { cat = "legende", id = "fearless", ico = "bossfan", name = "Fearless", desc = "Bosses killed with the guild without dying", stat = "cleanBoss", tiers = { 10, 75, 300 } },
+}) do b.fixed = true Badges.LIST[#Badges.LIST + 1] = b end
+for _, b in ipairs({
+    { id = "ghostking", ico = "graveyard", name = "Ghost king", desc = "Most ghost runs in the guild. The graveyard has a bench with your name on it.", shared = "ghostRuns", min = 30 },
+    { id = "courtphoto", ico = "influencer", name = "Court photographer", desc = "Most screenshots in the guild", shared = "screenshots", min = 50 },
+    { id = "messieking", ico = "looter", name = "Hoarder king", desc = "Most full bags in the guild", shared = "bagsFull", min = 50 },
+}) do Badges.UNIQUE[#Badges.UNIQUE + 1] = b end
+-- plain counters much harder: bronze x2, silver x3, gold x4 (rounded). Capped values stay.
+do
+    local KEEP = { veteran = true, master = true, explorer = true, dungeonseen = true, family = true }
+    local function nice(n)
+        if n < 10 then return math.floor(n + 0.5) end
+        local step = n < 100 and 5 or (n < 1000 and 25 or (n < 10000 and 250 or 1000))
+        return math.floor(n / step + 0.5) * step
+    end
+    for _, b in ipairs(Badges.LIST) do
+        if not b.fixed and not KEEP[b.id] and b.tiers then
+            b.tiers = { nice(b.tiers[1] * 2), nice(b.tiers[2] * 3), nice(b.tiers[3] * 4) }
+        end
+    end
+end
+for _, b in ipairs(Badges.UNIQUE) do b.cat = "titel" end
+for _, b in ipairs(Badges.LIST) do b.icon = I .. (b.ico or b.id) end
+for _, b in ipairs(Badges.UNIQUE) do b.icon = I .. (b.ico or b.id) end
+-- WoW icons per badge (round mask, tier = frame color); if one is missing, the own icon stays
+local WOW_ICON = {
+    pack = "Interface\\Icons\\Ability_Hunter_Pet_Wolf",
+    bosscrew = "Interface\\Icons\\Achievement_Boss_EdwinVancleef",
+    carry = "Interface\\Icons\\Spell_Holy_SealOfProtection",
+    questbuddy = "Interface\\Icons\\INV_Misc_Note_02",
+    dungeonfan = "Interface\\Icons\\INV_Misc_Key_10",
+    leader = "Interface\\Icons\\Ability_Warrior_BattleShout",
+    matchmaker = "Interface\\Icons\\Spell_Holy_PrayerOfSpirit",
+    adventurer = "Interface\\Icons\\INV_Misc_Map_01",
+    punctual = "Interface\\Icons\\INV_Misc_PocketWatch_01",
+    organizer = "Interface\\Icons\\INV_Scroll_03",
+    duelist = "Interface\\Icons\\Ability_DualWield",
+    duelwinner = "Interface\\Icons\\INV_Sword_27",
+    angel = "Interface\\Icons\\Spell_Holy_Resurrection",
+    medic = "Interface\\Icons\\Spell_Holy_Heal",
+    buffer = "Interface\\Icons\\Spell_Holy_WordFortitude",
+    standup = "Interface\\Icons\\Spell_Holy_DivineIntervention",
+    crafter = "Interface\\Icons\\Trade_BlackSmithing",
+    helper = "Interface\\Icons\\Spell_Holy_HolyBolt",
+    trader = "Interface\\Icons\\INV_Misc_Coin_02",
+    postman = "Interface\\Icons\\INV_Letter_15",
+    generous = "Interface\\Icons\\INV_Misc_Gift_01",
+    patron = "Interface\\Icons\\INV_Misc_Bag_10",
+    fire = "Interface\\Icons\\Spell_Fire_Fire",
+    welcome = "Interface\\Icons\\INV_Misc_Toy_07",
+    cheer = "Interface\\Icons\\INV_Misc_Toy_08",
+    moin = "Interface\\Icons\\Spell_Holy_MindVision",
+    sandman = "Interface\\Icons\\Spell_Nature_Sleep",
+    polite = "Interface\\Icons\\INV_Misc_Rune_01",
+    lol = "Interface\\Icons\\INV_Misc_Toy_03",
+    chat = "Interface\\Icons\\INV_Letter_01",
+    showoff = "Interface\\Icons\\INV_Misc_Gem_Diamond_01",
+    whisper = "Interface\\Icons\\Spell_Shadow_Charm",
+    voter = "Interface\\Icons\\INV_Misc_Note_01",
+    asker = "Interface\\Icons\\INV_Misc_QuestionMark",
+    hugs = "Interface\\Icons\\Spell_Holy_Renew",
+    cuddly = "Interface\\Icons\\INV_ValentinesCard02",
+    party = "Interface\\Icons\\INV_Misc_Toy_10",
+    jester = "Interface\\Icons\\INV_Misc_Bandage_15",
+    drama = "Interface\\Icons\\Spell_Shadow_Possession",
+    slapper = "Interface\\Icons\\Ability_Warrior_PunishingBlow",
+    poker = "Interface\\Icons\\INV_Misc_Bone_01",
+    chicken = "Interface\\Icons\\Spell_Magic_PolymorphChicken",
+    roller = "Interface\\Icons\\INV_Misc_Dice_02",
+    sleepy = "Interface\\Icons\\Spell_Nature_Sleep",
+    veteran = "Interface\\Icons\\INV_Misc_Ribbon_01",
+    quester = "Interface\\Icons\\INV_Misc_Book_09",
+    explorer = "Interface\\Icons\\INV_Misc_Spyglass_02",
+    dungeonseen = "Interface\\Icons\\INV_Misc_Key_14",
+    flyer = "Interface\\Icons\\Ability_Mount_Wyvern_01",
+    homesick = "Interface\\Icons\\INV_Misc_Rune_01",
+    innkeeper = "Interface\\Icons\\INV_Drink_05",
+    hunter = "Interface\\Icons\\Ability_Hunter_SniperShot",
+    looter = "Interface\\Icons\\INV_Misc_Bag_08",
+    fisher = "Interface\\Icons\\Trade_Fishing",
+    gatherer = "Interface\\Icons\\Trade_Herbalism",
+    rider = "Interface\\Icons\\Ability_Mount_RidingHorse",
+    swimmer = "Interface\\Icons\\Spell_Frost_SummonWaterElemental",
+    jumper = "Interface\\Icons\\Ability_Rogue_Sprint",
+    glutton = "Interface\\Icons\\INV_Misc_Food_15",
+    thirsty = "Interface\\Icons\\INV_Drink_07",
+    master = "Interface\\Icons\\INV_Misc_Book_07",
+    crafty = "Interface\\Icons\\Trade_Engineering",
+    customer = "Interface\\Icons\\INV_Misc_Coin_01",
+    wishlist = "Interface\\Icons\\INV_Misc_Note_03",
+    auctioneer = "Interface\\Icons\\INV_Hammer_15",
+    merchant = "Interface\\Icons\\INV_Misc_Coin_04",
+    golddigger = "Interface\\Icons\\INV_Misc_Coin_17",
+    repair = "Interface\\Icons\\Trade_BlackSmithing",
+    loyal = "Interface\\Icons\\INV_Misc_Head_Dragon_Bronze",
+    streak = "Interface\\Icons\\Spell_Fire_Incinerate",
+    marathon = "Interface\\Icons\\Spell_Nature_TimeStop",
+    weekend = "Interface\\Icons\\INV_Misc_Food_31",
+    owl = "Interface\\Icons\\Ability_EyeOfTheOwl",
+    rooster = "Interface\\Icons\\INV_Misc_Food_14",
+    family = "Interface\\Icons\\Spell_Holy_PrayerOfHealing",
+    lucky = "Interface\\Icons\\INV_Misc_Herb_10",
+    dice = "Interface\\Icons\\INV_Misc_Dice_01",
+    unlucky = "Interface\\Icons\\Spell_Shadow_UnholyStrength",
+    gambler = "Interface\\Icons\\INV_Misc_Coin_03",
+    highroller = "Interface\\Icons\\INV_Misc_Coin_15",
+    survivor = "Interface\\Icons\\Spell_Holy_AshesToAshes",
+    fodder = "Interface\\Icons\\Ability_Creature_Cursed_02",
+    graveyard = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
+    firstdown = "Interface\\Icons\\Spell_Shadow_DeathScream",
+    wipecause = "Interface\\Icons\\Spell_Shadow_RaiseDead",
+    wipevet = "Interface\\Icons\\INV_Misc_Bone_ElfSkull_01",
+    laststand = "Interface\\Icons\\Ability_Warrior_DefensiveStance",
+    bossfan = "Interface\\Icons\\INV_Misc_Head_Dragon_Black",
+    influencer = "Interface\\Icons\\INV_Misc_Horn_01",
+    heartgiver = "Interface\\Icons\\INV_ValentinesCandy",
+    beloved = "Interface\\Icons\\INV_Jewelry_Necklace_15",
+    networker = "Interface\\Icons\\INV_Misc_Orb_02",
+    first30 = "Interface\\Icons\\INV_Misc_Trophy_03",
+    first60 = "Interface\\Icons\\INV_Misc_Trophy_01",
+    platzhirsch = "Interface\\Icons\\Ability_Hunter_Pet_Boar",
+    topcrafter = "Interface\\Icons\\Trade_BlackSmithing",
+    luckychild = "Interface\\Icons\\INV_Misc_Herb_10",
+    chick = "Interface\\Icons\\INV_Egg_01",
+    reaper = "Interface\\Icons\\Spell_Shadow_DeathCoil",
+    voice = "Interface\\Icons\\INV_Misc_Horn_02",
+    heart = "Interface\\Icons\\INV_Jewelry_Talisman_08",
+    cuddleking = "Interface\\Icons\\Spell_Holy_Renew",
+    nightking = "Interface\\Icons\\Spell_Shadow_Twilight",
+    saint = "Interface\\Icons\\Spell_Holy_HolySmite",
+    globetrotter = "Interface\\Icons\\INV_Misc_Map_02",
+    fishking = "Interface\\Icons\\INV_Misc_Fish_14",
+    jumpking = "Interface\\Icons\\Ability_Druid_Dash",
+    goldweek = "Interface\\Icons\\INV_Misc_Coin_17",
+    lootgoblin = "Interface\\Icons\\INV_Misc_Bag_11",
+}
+-- disabled: missing image files crash this client (ASSERT fileDataID, 04.10.)
+for _, b in ipairs(Badges.LIST) do b.wow = nil end
+for _, b in ipairs(Badges.UNIQUE) do b.wow = nil end
+Badges.byId = {}
+for _, b in ipairs(Badges.LIST) do Badges.byId[b.id] = b end
+for _, b in ipairs(Badges.UNIQUE) do b.unique = true Badges.byId[b.id] = b end
+
+------------------------------------------------------------------------
+-- Counters (per character, badges count account-wide)
+------------------------------------------------------------------------
+function Badges.Add(stat, n)
+    if not ns.char then return end
+    ns.char.stats = ns.char.stats or {}
+    ns.char.stats[stat] = (ns.char.stats[stat] or 0) + (n or 1)
+    Badges.Check()
+end
+
+local function accountStats(view)
+    local s = {}
+    local chars = 0
+    for _, c in pairs(ns.db.chars) do
+        chars = chars + 1
+        for k, v in pairs(c.stats or {}) do s[k] = (s[k] or 0) + v end
+        s.level = math.max(s.level or 0, c.level or 0)
+        s.profMax = math.max(s.profMax or 0, c.profMax or 0)
+    end
+    s.chars = chars
+    local days = ns.db.badgeDays or {}
+    for key, stat in pairs({ online = "daysOnline", night = "nightDays", early = "earlyDays", weekend = "weekendDays" }) do
+        local n = 0
+        for _ in pairs(days[key] or {}) do n = n + 1 end
+        s[stat] = n
+    end
+    -- longest streak of consecutive online days
+    local list = {}
+    for d in pairs(days.online or {}) do list[#list + 1] = d end
+    table.sort(list)
+    local best, run, prevT = 0, 0, nil
+    for _, d in ipairs(list) do
+        local y, m, dd = d:match("(%d+)-(%d+)-(%d+)")
+        local t = time({ year = tonumber(y), month = tonumber(m), day = tonumber(dd), hour = 12 })
+        if prevT and math.abs(t - prevT - 86400) < 7200 then run = run + 1 else run = 1 end
+        prevT = t
+        if run > best then best = run end
+    end
+    s.bestStreak = best
+    local S = ns.db.badgeSets or {}
+    local nz, nd = 0, 0
+    for _ in pairs(S.zones or {}) do nz = nz + 1 end
+    for _ in pairs(S.dungeons or {}) do nd = nd + 1 end
+    s.zones, s.dungeonsSeen = nz, nd
+    s.playHours = math.floor((s.playMin or 0) / 60)
+    local nm = 0
+    for _ in pairs(S.mates or {}) do nm = nm + 1 end
+    s.mates = nm
+    local ba = 0
+    for _, c in pairs(ns.db.chars) do ba = math.max(ba, c.bestAlive or 0) end
+    s.bestAlive = ba
+    s.goldLooted = math.floor((s.goldCopper or 0) / 10000)
+    s.repairGold = math.floor((s.repairCopper or 0) / 10000)
+    s.bankGold = math.floor((s.bankCopper or 0) / 10000)
+    -- 0.5.704: demo mode - sample values ONLY for display (view = true). Rank XP, sharing and badge checks
+    -- call without view and still see only the real counters.
+    if view and ns.Demo and ns.Demo.IsActive and ns.Demo.IsActive() and ns.Demo.MineBadgeStats then
+        for k, v in pairs(ns.Demo.MineBadgeStats(s)) do if (s[k] or 0) < v then s[k] = v end end
+    end
+    return s
+end
+Badges.accountStats = accountStats
+
+local function tierFor(b, v)
+    local t = 0
+    for i, need in ipairs(b.tiers) do if (v or 0) >= need then t = i end end
+    return t
+end
+
+-- own tiered badges: { [id] = tier }
+function Badges.Mine(view)
+    local s = accountStats(view)
+    local out = {}
+    for _, b in ipairs(Badges.LIST) do
+        local t = tierFor(b, s[b.stat])
+        if t > 0 then out[b.id] = t end
+    end
+    return out, s
+end
+
+function Badges.Encode()
+    local mine = Badges.Mine()
+    local t = {}
+    for id, tier in pairs(mine) do t[#t + 1] = id .. ":" .. tier end
+    table.sort(t)
+    return table.concat(t, "+")
+end
+function Badges.Decode(s)
+    local out = {}
+    for id, tier in (s or ""):gmatch("(%w+):(%d)") do out[id] = tonumber(tier) end
+    return out
+end
+
+------------------------------------------------------------------------
+-- Unique titles from the guild's shared data
+------------------------------------------------------------------------
+local holdersCache, holdersAt
+function Badges.UniqueHolders()
+    -- 0.5.572: called per list row -> cache for 3 s
+    if holdersCache and GetTime() - holdersAt < 3 then return holdersCache end
+    local h = {}
+    holdersCache, holdersAt = h, GetTime()
+    if ns.Radar and ns.Radar.Race then
+        for _, r in ipairs(ns.Radar.Race()) do
+            -- only award if it is known who was first (not for levels reached "before Oasis")
+            local e = r.list[1]
+            if e and (e.ts or 0) > 0 then h["first" .. r.lvl] = e.name end
+        end
+    end
+    local done = {}
+    for _, o in ipairs(Store.List("orders", function(o) return o.status == "done" and o.worker end)) do
+        local m = ns.Alts and ns.Alts.Main(o.worker) or o.worker
+        done[m] = (done[m] or 0) + 1
+    end
+    local best, bestN = nil, 4
+    for m, n in pairs(done) do if n > bestN then best, bestN = m, n end end
+    h.topcrafter = best
+    -- Chick: newest join in the last 30 days
+    local newest, newestT = nil, ns.now() - 30 * 86400
+    for _, e in ipairs(Store.List("chronicle", function(e) return e.kind == "guild" and ns.IsJoinTk(e.tk) end)) do
+        if (e.ts or 0) > newestT then newest, newestT = e.who, e.ts end
+    end
+    h.chick = newest and (ns.Alts and ns.Alts.Main(newest) or newest) or nil
+    -- Todesmagnet: meiste Tode in 30 Tagen (mind. 3)
+    local cut, deaths = ns.now() - 30 * 86400, {}
+    for _, d in ipairs(Store.List("deaths", function(d) return (d.ts or 0) > cut end)) do
+        local m = ns.Alts and ns.Alts.Main(d.who) or d.who
+        deaths[m] = (deaths[m] or 0) + 1
+    end
+    local rb, rn = nil, 2
+    for m, n in pairs(deaths) do if n > rn then rb, rn = m, n end end
+    h.reaper = rb
+    -- Lucky child: most epic loot (at least 2)
+    local epics = {}
+    for _, x in ipairs(Store.List("loot", function(x) return (x.quality or 0) >= 4 end)) do
+        local m = ns.Alts and ns.Alts.Main(x.who) or x.who
+        epics[m] = (epics[m] or 0) + 1
+    end
+    local lb, ln = nil, 1
+    for m, n in pairs(epics) do if n > ln then lb, ln = m, n end end
+    h.luckychild = lb
+    -- Top dog: highest level, only if alone at the top
+    local top, topLvl, tie = nil, 19, false
+    for _, m in ipairs(ns.Radar and ns.Radar.roster or {}) do
+        local lv = m.level or 0
+        if lv > topLvl then top, topLvl, tie = m.name, lv, false elseif lv == topLvl and top then tie = true end
+    end
+    h.platzhirsch = (top and not tie) and (ns.Alts and ns.Alts.Main(top) or top) or nil
+    h.goldweek = ns.Trade and ns.Trade.GoldmakerOfWeek() or nil
+    -- Loot goblin: most loot (green and up) in 30 days, at least 5 items
+    local cut30, loots = ns.now() - 30 * 86400, {}
+    for _, x in ipairs(Store.List("loot", function(x) return (x.ts or x.u or 0) > cut30 and (x.quality or 2) >= 2 end)) do
+        if x.who then
+            local m = ns.Alts and ns.Alts.Main(x.who) or x.who
+            loots[m] = (loots[m] or 0) + 1
+        end
+    end
+    local gb, gn = nil, 4
+    for m, n in pairs(loots) do if n > gn then gb, gn = m, n end end
+    h.lootgoblin = gb
+    -- Deathroll season: winner of the previous month
+    -- Titles from shared counters (profile field "st")
+    local mineS = accountStats()
+    for _, b in ipairs(Badges.UNIQUE) do
+        if b.shared then
+            local bestName, bestV = nil, (b.min or 1) - 1
+            local meMain = ns.Alts and ns.Alts.MyMain() or ns.me()
+            if (mineS[b.shared] or 0) > bestV then bestName, bestV = meMain, mineS[b.shared] end
+            for name, pr in pairs(ns.db.members) do
+                if not ns.isMe(name) then
+                    local v = Badges.DecodeShared(pr.st)[b.shared] or 0
+                    if v > bestV then bestName, bestV = (ns.Alts and ns.Alts.Main(name) or name), v end
+                end
+            end
+            h[b.id] = bestName
+        end
+    end
+    return h
+end
+
+-- Badges of any member: { [id] = tier } (unique ones with tier = 4)
+function Badges.Of(name)
+    local out
+    if ns.isMe(name) or (ns.db.chars and ns.db.chars[name]) then
+        out = Badges.Mine(true)
+    else
+        local p = ns.db.members[name]
+        out = Badges.Decode(p and p.bd)
+    end
+    local main = ns.Alts and ns.Alts.Main(name) or name
+    for id, holder in pairs(Badges.UniqueHolders()) do
+        if holder == main or holder == name then out[id] = 4 end
+    end
+    return out
+end
+
+function Badges.Color(tier)
+    if tier == 4 then return Badges.UNIQUE_COLOR end
+    return (Badges.TIERS[tier] or Badges.TIERS[1]).color
+end
+function Badges.Label(id, tier)
+    local b = Badges.byId[id]
+    if not b then return id end
+    if b.unique then return L[b.name] end
+    return L[b.name] .. " (" .. L[Badges.TIERS[tonumber(tier) or 1].name] .. ")"
+end
+
+-- Inline icons for tooltips/lists: highest first
+function Badges.Inline(name, max, size)
+    local list = {}
+    for id, tier in pairs(Badges.Of(name)) do
+        if Badges.byId[id] then list[#list + 1] = { id = id, tier = tier } end
+    end
+    table.sort(list, function(a, b) if a.tier ~= b.tier then return a.tier > b.tier end return a.id < b.id end)
+    local t = {}
+    size = size or 14
+    for i = 1, math.min(max or 6, #list) do
+        local b = Badges.byId[list[i].id]
+        local c = Badges.Color(list[i].tier)
+        t[#t + 1] = ("|T%s:%d:%d:0:0:64:64:0:64:0:64:%d:%d:%d|t"):format(b.icon, size, size,
+            math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255))
+    end
+    return table.concat(t, " "), #list
+end
+
+-- compact for lists: medal in the color of the best badge + count
+function Badges.CountText(name, size)
+    local n, best = 0, 0
+    for id, tier in pairs(Badges.Of(name)) do
+        if Badges.byId[id] and tier > 0 then
+            n = n + 1
+            if tier > best then best = tier end
+        end
+    end
+    if n == 0 then return "|cff444444-|r" end
+    local c = Badges.Color(best)
+    return ("|T%sicons\\badges:%d:%d:0:0:64:64:0:64:0:64:%d:%d:%d|t |cffc8c8c8%d|r"):format(ns.MEDIA, size or 12, size or 12,
+        math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255), n)
+end
+
+------------------------------------------------------------------------
+-- New tier detected -> notice, chronicle, update profile
+------------------------------------------------------------------------
+local checking
+-- on request: celebrate gold badges and guild titles in guild chat (at most every 2 minutes)
+local lastAnnounce = 0
+-- Guild options (guild leadership): default = previous behavior
+ns.GuildOption({ page = "badges", key = "bdAnnc", default = true, label = "Allow badge shout-outs in guild chat",
+    desc = "Off: nobody posts a line in guild chat for gold badges and guild titles, even if enabled personally" })
+ns.GuildOption({ page = "badges", key = "bdGap", default = 2, min = 1, max = 30, step = 1, label = "Gap between badge lines",
+    desc = "At most one badge line per person in this time span (against guild chat spam)",
+    fmt = function(v) return (ns.L["%d min"]):format(v) end })
+ns.GuildOption({ page = "badges", key = "bdChron", default = true, label = "Badges in the guild chronicle",
+    desc = "Off: new badges and guild titles are no longer added to the guild chronicle" })
+local function chronOk() return ns.Chronicle and ns.db.settings.badgeChronicle ~= false and ns.GuildOpt("bdChron") ~= false end
+function Badges.Announce(id, tier)
+    local st = ns.db and ns.db.settings
+    if not (st and st.badgeAnnounce) or not IsInGuild() then return end
+    if ns.GuildOpt("bdAnnc") == false then return end
+    if GetTime() - lastAnnounce < (tonumber(ns.GuildOpt("bdGap")) or 2) * 60 then return end
+    local b = Badges.byId[id]
+    if not b then return end
+    lastAnnounce = GetTime()
+    local name = (Badges.Label(id, tier) or L[b.name]):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    ns.OfferChat(L["Show in guild chat?"], (L["earned a badge: %s"]):format(name), "GUILD")
+end
+function Badges.Check()
+    if checking or not ns.db then return end
+    checking = true
+    ns.db.badgeSeen = ns.db.badgeSeen or {}
+    local seen = ns.db.badgeSeen
+    local changed = false
+    local mine = Badges.Mine()
+    for id, tier in pairs(mine) do
+        if (seen[id] or 0) < tier then
+            if seen[id] ~= nil or tier > 0 then
+                local b = Badges.byId[id]
+                if Badges.initialized then
+                    ns.Sound.Next("badge")
+                    K.Toast(L["New badge"], Badges.Label(id, tier), Badges.Color(tier), function() ns.ShowPage("badges") end)
+                    if tier >= 3 then Badges.Announce(id, tier) end
+                    if chronOk() then
+                        ns.Chronicle.Add("badge", ("badge-%s-%s-%d"):format(ns.short(ns.me()), id, tier), "earned a badge:", { id, tier })
+                    end
+                end
+            end
+            seen[id] = tier
+            changed = true
+        end
+    end
+    local me = ns.Alts and ns.Alts.MyMain() or ns.me()
+    for id, holder in pairs(Badges.UniqueHolders()) do
+        local key = "u:" .. id
+        if (holder == me or holder == ns.me()) and not seen[key] then
+            seen[key] = true
+            if Badges.initialized then
+                ns.Sound.Next("badge")
+                K.Toast(L["Guild title!"], L[Badges.byId[id].name], Badges.UNIQUE_COLOR, function() ns.ShowPage("badges") end)
+                Badges.Announce(id, 4)
+                if chronOk() then
+                    ns.Chronicle.Add("badge", ("badge-%s-%s"):format(ns.short(ns.me()), id), "earned a badge:", { id, 4 })
+                end
+            end
+        end
+    end
+    checking = false
+    if changed and Badges.initialized and ns.Radar then ns.Radar.SendHello() end
+    ns.RefreshPage("badges")
+end
+
+------------------------------------------------------------------------
+-- Display: round icon with ring in tier color
+------------------------------------------------------------------------
+function Badges.Emblem(parent, size)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(size, size)
+    f.disc = f:CreateTexture(nil, "BACKGROUND")
+    f.disc:SetTexture(ns.MEDIA .. "dot")
+    f.disc:SetAllPoints()
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    f.icon:SetPoint("CENTER")
+    f.icon:SetSize(math.floor(size * 0.56), math.floor(size * 0.56))
+    f.ring = f:CreateTexture(nil, "OVERLAY")
+    f.ring:SetTexture(ns.MEDIA .. "ring")
+    f.ring:SetAllPoints()
+    function f:Set(b, tier)
+        local on = tier and tier > 0
+        local c = on and Badges.Color(tier) or C.dim
+        -- WoW icon only if the client has the file (SetTexture returns false otherwise)
+        local useWow = b.wow and self.icon:SetTexture(b.wow) ~= false
+        if useWow then
+            -- WoW icon, round, colored if earned (grey otherwise)
+            if self.icon.SetMask and not self.masked then
+                pcall(self.icon.SetMask, self.icon, "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+                self.masked = true
+            end
+            self.icon:SetSize(math.floor(size * 0.78), math.floor(size * 0.78))
+            self.icon:SetVertexColor(1, 1, 1)
+            self.icon:SetDesaturated(not on)
+            self.icon:SetAlpha(on and 1 or 0.5)
+        else
+            self.icon:SetTexture(b.icon)
+            self.icon:SetSize(math.floor(size * 0.56), math.floor(size * 0.56))
+            self.icon:SetDesaturated(false)
+            self.icon:SetVertexColor(c[1], c[2], c[3])
+            self.icon:SetAlpha(on and 1 or 0.45)
+        end
+        self.disc:SetVertexColor(on and c[1] * 0.16 or 0.07, on and c[2] * 0.16 or 0.07, on and c[3] * 0.16 or 0.075)
+        local rc = on and c or C.line
+        self.ring:SetVertexColor(rc[1], rc[2], rc[3])
+        self.ring:SetAlpha(on and 1 or 0.6)
+    end
+    return f
+end
+
+------------------------------------------------------------------------
+-- Page
+------------------------------------------------------------------------
+local view, showFilter = "mine", "all"
+local COLS, TW, TH = 3, 220, 58   -- 0.5.608: horizontal tiles (badge left, text right)
+
+local function holdersOf(id)
+    local out = {}
+    local seen = {}
+    local function add(name, tier)
+        local main = ns.Alts and ns.Alts.Main(name) or name
+        if seen[main] and seen[main] >= tier then return end
+        seen[main] = tier
+    end
+    add(ns.me(), Badges.Of(ns.me())[id] or 0)
+    for name in pairs(ns.db.members) do
+        local t = Badges.Of(name)[id]
+        if t then add(name, t) end
+    end
+    for main, tier in pairs(seen) do if tier > 0 then out[#out + 1] = { name = main, tier = tier } end end
+    table.sort(out, function(a, b) if a.tier ~= b.tier then return a.tier > b.tier end return a.name < b.name end)
+    return out
+end
+
+local function tileTip(tile)
+    local b, tier = tile.badge, tile.tier or 0
+    if not b then return end
+    local lines = { L[b.name], L[b.desc] }
+    if not b.unique then
+        local s = accountStats(true)
+        local v = s[b.stat] or 0
+        local t = {}
+        for i, need in ipairs(b.tiers) do
+            local c = Badges.TIERS[i].color
+            t[#t + 1] = ("|cff%02x%02x%02x%s %d|r"):format(c[1] * 255, c[2] * 255, c[3] * 255, L[Badges.TIERS[i].name], need)
+        end
+        lines[#lines + 1] = " "
+        lines[#lines + 1] = table.concat(t, "   ")
+        lines[#lines + 1] = L["Your progress: "] .. v
+    end
+    local hold = holdersOf(b.id)
+    if #hold > 0 then
+        lines[#lines + 1] = " "
+        local t = {}
+        for i = 1, math.min(10, #hold) do
+            local h = hold[i]
+            local c = Badges.Color(h.tier)
+            t[#t + 1] = ("|cff%02x%02x%02x•|r "):format(c[1] * 255, c[2] * 255, c[3] * 255) .. ns.Radar.Colored(h.name)
+        end
+        lines[#lines + 1] = L["In the guild: "] .. table.concat(t, ", ")
+    end
+    K.ShowTip(tile, lines)
+end
+
+-- 2026: glass look like profile/collections (helpers from ns.Insta, fallback: old surfaces stay)
+local function glass(f, fill, line, r)
+    local IGL = ns.Insta
+    if IGL and IGL.Glass then IGL.Glass(f, fill, line, r) end
+end
+local function round(t, box, r) if K.RoundMask and t then K.RoundMask(t, box or t, r) end end
+local NEAR = 0.6   -- from here a badge counts as "almost done"
+local HERO_Y, HERO_H = -46, 122
+
+-- small glass pill as filter button
+local function filterPills(parent, items, onChange)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetHeight(28)
+    f.buttons = {}
+    for i, it in ipairs(items) do
+        local b = CreateFrame("Button", nil, f)
+        b:SetHeight(28)
+        b.key = it.key
+        glass(b, nil, nil, 9)
+        b.label = K.Text(b, 12, C.muted, "CENTER")
+        b.label:SetPoint("CENTER", 0, 0)
+        b.label:SetText(it.text)
+        b.label:SetWordWrap(false)
+        local w = (b.label:GetStringWidth() or 0) + 26
+        b:SetWidth(math.max(56, math.min(150, w)))
+        if i == 1 then b:SetPoint("LEFT", f, "LEFT", 0, 0) else b:SetPoint("LEFT", f.buttons[i - 1], "RIGHT", 6, 0) end
+        b:SetScript("OnClick", function() f:Select(it.key, true) end)
+        b:SetScript("OnEnter", function(self) if f.value ~= self.key then self.label:SetTextColor(C.text[1], C.text[2], C.text[3]) end end)
+        b:SetScript("OnLeave", function(self) if f.value ~= self.key then self.label:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end end)
+        f.buttons[i] = b
+    end
+    function f:Select(key, user)
+        self.value = key
+        local ac = C.accent
+        local total = 0
+        for _, b in ipairs(self.buttons) do
+            local on = b.key == key
+            local c = on and C.text or C.muted
+            b.label:SetTextColor(c[1], c[2], c[3])
+            glass(b, on and { ac[1], ac[2], ac[3], 0.15 } or nil, on and { ac[1], ac[2], ac[3], 0.45 } or nil)
+            total = total + (b:GetWidth() or 0) + 6
+        end
+        self:SetWidth(math.max(10, total - 6))
+        if user and onChange then onChange(key) end
+    end
+    f:Select(items[1].key)
+    return f
+end
+
+ns.RegisterPage({
+    key = "badges", title = "Badge", order = 7.8,
+    sub = "Badges for everything you experience together – bronze, silver, gold and unique guild titles",
+    build = function(p)
+        local IGL = ns.Insta
+        local TABS = { { key = "mine", text = L["My badges"], icon = "badges" }, { key = "guild", text = L["Guild"], icon = "groups" } }
+        local function onView(k) view = k ns.RefreshPage("badges") end
+        if IGL and IGL.ProfileTabs then
+            p.seg = IGL.ProfileTabs(p, TABS, onView)
+            p.seg:SetWidth(300)
+        else
+            p.seg = K.Segments(p, TABS, onView)
+        end
+        p.seg:SetPoint("TOPLEFT", 0, 0)
+        p.show = filterPills(p, {
+            { key = "all", text = L["All"] }, { key = "have", text = L["Earned"] },
+            { key = "near", text = L["Almost there"] }, { key = "open", text = L["Open"] },
+        }, function(k)
+            showFilter = k
+            p.scroll:SetVerticalScroll(0)
+            ns.RefreshPage("badges")
+        end)
+        p.show:SetPoint("LEFT", p.seg, "RIGHT", 16, 0)
+        p.summary = K.Text(p, 12, C.muted, "RIGHT")
+        p.summary:SetPoint("RIGHT", p, "TOPRIGHT", -4, -17)
+        p.summary:Hide()   -- 0.6.287: number shown large in the header card
+
+        ----------------------------------------------------------------
+        -- 0.6.287: calmer header card - number left, wide bar, tiers as a text row (no boxes);
+        -- right "Up next" with full names, value and bar (no separate glass cards)
+        ----------------------------------------------------------------
+        local hero = CreateFrame("Frame", nil, p)
+        hero:SetPoint("TOPLEFT", 0, HERO_Y)
+        hero:SetPoint("TOPRIGHT", 0, HERO_Y)
+        hero:SetHeight(HERO_H)
+        glass(hero, nil, nil, 14)
+        local LW = 330   -- Width of the left half
+        hero.lbl = K.Text(hero, 12, C.muted)
+        hero.lbl:SetPoint("TOPLEFT", 20, -16)
+        hero.lbl:SetText(L["Your badges"])
+        hero.big = K.Title(hero, 30, C.text)
+        hero.big:SetPoint("TOPLEFT", hero.lbl, "BOTTOMLEFT", 0, -4)
+        hero.of = K.Text(hero, 12, C.muted)
+        hero.of:SetPoint("BOTTOMLEFT", hero.big, "BOTTOMRIGHT", 6, 5)
+        hero.pct = K.Text(hero, 11, C.dim, "RIGHT")
+        hero.bar = K.Bar(hero, LW - 20, 6)
+        hero.bar:SetPoint("TOPLEFT", hero.big, "BOTTOMLEFT", 0, -8)
+        hero.bar.fill:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.9)
+        hero.pct:SetPoint("BOTTOMRIGHT", hero.bar, "TOPRIGHT", 0, 6)
+        round(hero.bar.fill, hero.bar, 3)
+        if hero.bar.bg then round(hero.bar.bg, hero.bar, 3) end
+        -- Tiers as one row: dot in tier color, number, name
+        hero.tiers = {}
+        local x = 0
+        for i = 1, 4 do
+            local tc = i == 4 and Badges.UNIQUE_COLOR or Badges.TIERS[i].color
+            local d = hero:CreateTexture(nil, "ARTWORK")
+            d:SetTexture(ns.MEDIA .. "dot")
+            d:SetSize(8, 8)
+            d:SetVertexColor(tc[1], tc[2], tc[3], 0.95)
+            d:SetPoint("TOPLEFT", hero.bar, "BOTTOMLEFT", x, -12)
+            local t = K.Text(hero, 11, C.muted)
+            t:SetPoint("LEFT", d, "RIGHT", 5, 0)
+            hero.tiers[i] = { t = t, name = i == 4 and L["Guild Titles"] or L[Badges.TIERS[i].name] }
+            x = x + (i == 4 and 0 or 74)
+        end
+        -- Divider between left and right
+        hero.split = hero:CreateTexture(nil, "ARTWORK")
+        hero.split:SetColorTexture(1, 1, 1, 0.06)
+        hero.split:SetWidth(1)
+        hero.split:SetPoint("TOPLEFT", 20 + LW, -16)
+        hero.split:SetPoint("BOTTOMLEFT", 20 + LW, 16)
+        -- "Up next": three rows (name + tier left, value right, bar below)
+        local NX = 20 + LW + 20
+        hero.nextHead = K.Text(hero, 12, C.muted)
+        hero.nextHead:SetPoint("TOPLEFT", NX, -16)
+        hero.nextHead:SetText(L["Up next"])
+        hero.next = {}
+        for i = 1, 3 do
+            local n = CreateFrame("Frame", nil, hero)
+            n:SetHeight(26)
+            n:SetPoint("TOPLEFT", NX, -34 - (i - 1) * 26)
+            n:SetPoint("RIGHT", hero, "RIGHT", -20, 0)
+            n.v = K.Text(n, 10, C.dim, "RIGHT")
+            n.v:SetPoint("TOPRIGHT", 0, -2)
+            n.t = K.Text(n, 11, C.text)
+            n.t:SetPoint("TOPLEFT", 0, -2)
+            n.t:SetPoint("RIGHT", n.v, "LEFT", -8, 0)
+            n.t:SetWordWrap(false)
+            n.bar = K.Bar(n, 100, 3)
+            n.bar:SetPoint("BOTTOMLEFT", 0, 4)
+            n.bar:SetPoint("BOTTOMRIGHT", 0, 4)
+            round(n.bar.fill, n.bar, 2)
+            n:EnableMouse(true)
+            n:SetScript("OnEnter", function(self) if self.badge then tileTip(self) end end)
+            n:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            hero.next[i] = n
+        end
+        hero.none = K.Text(hero, 11, C.dim)
+        hero.none:SetPoint("TOPLEFT", NX, -36)
+        hero.none:SetPoint("RIGHT", hero, "RIGHT", -20, 0)
+        hero.none:SetWordWrap(true)
+        hero.none:SetText(L["Make some progress and your next badges will show up here."])
+        p.hero = hero
+
+        -- scrollable grid
+        p.scroll = CreateFrame("ScrollFrame", nil, p)
+        p.scroll:SetPoint("TOPLEFT", 0, HERO_Y - HERO_H - 14)
+        p.scroll:SetPoint("BOTTOMRIGHT", 0, 0)
+        p.grid = CreateFrame("Frame", nil, p.scroll)
+        p.grid:SetSize(COLS * TW, 10)
+        p.scroll:SetScrollChild(p.grid)
+        p.scroll:EnableMouseWheel(true)
+        p.scroll:SetScript("OnMouseWheel", function(self, d)
+            local max = math.max(0, (p.grid:GetHeight() or 0) - (self:GetHeight() or 0))
+            self:SetVerticalScroll(math.min(max, math.max(0, (self:GetVerticalScroll() or 0) - d * TH * 2)))
+            if p.UpdateBar then p.UpdateBar() end
+        end)
+        -- Scrollbar on the right: track + thumb (drag or click the track)
+        p.sTrack = CreateFrame("Frame", nil, p)
+        p.sTrack:SetWidth(6)
+        p.sTrack:SetPoint("TOPRIGHT", p.scroll, "TOPRIGHT", 0, 0)
+        p.sTrack:SetPoint("BOTTOMRIGHT", p.scroll, "BOTTOMRIGHT", 0, 0)
+        p.sTrack.bg = p.sTrack:CreateTexture(nil, "BACKGROUND")
+        p.sTrack.bg:SetPoint("TOP", 0, 0) p.sTrack.bg:SetPoint("BOTTOM", 0, 0) p.sTrack.bg:SetWidth(3)
+        p.sTrack.bg:SetColorTexture(1, 1, 1, 0.05)
+        p.sThumb = p.sTrack:CreateTexture(nil, "ARTWORK")
+        p.sThumb:SetWidth(4)
+        p.sThumb:SetColorTexture(1, 1, 1, 0.28)
+        p.sTrack:EnableMouse(true)
+        local function scrollTo(frac)
+            local max = math.max(0, (p.grid:GetHeight() or 0) - (p.scroll:GetHeight() or 0))
+            p.scroll:SetVerticalScroll(math.max(0, math.min(max, max * frac)))
+            p.UpdateBar()
+        end
+        local function cursorFrac()
+            local _, cy = GetCursorPosition()
+            local sc = p.sTrack:GetEffectiveScale()
+            local top, h = p.sTrack:GetTop(), p.sTrack:GetHeight()
+            if not (top and h and h > 0) then return 0 end
+            return math.max(0, math.min(1, (top - cy / sc) / h))
+        end
+        p.sTrack:SetScript("OnMouseDown", function(self) self.drag = true scrollTo(cursorFrac()) end)
+        p.sTrack:SetScript("OnMouseUp", function(self) self.drag = nil end)
+        p.sTrack:SetScript("OnUpdate", function(self) if self.drag then scrollTo(cursorFrac()) end end)
+        p.sTrack:SetScript("OnEnter", function() p.sThumb:SetColorTexture(1, 1, 1, 0.45) end)
+        p.sTrack:SetScript("OnLeave", function() p.sThumb:SetColorTexture(1, 1, 1, 0.28) end)
+        function p.UpdateBar()
+            local vh, gh = p.scroll:GetHeight() or 0, p.grid:GetHeight() or 0
+            local show = p.scroll:IsShown() and gh > vh + 2 and vh > 20
+            p.sTrack:SetShown(show)
+            if not show then return end
+            local th = math.max(24, vh * vh / gh)
+            local max = gh - vh
+            local off = (p.scroll:GetVerticalScroll() or 0) / max
+            p.sThumb:ClearAllPoints()
+            p.sThumb:SetPoint("TOP", p.sTrack, "TOP", 0, -(vh - th) * off)
+            p.sThumb:SetHeight(th)
+        end
+
+        -- Category headers: name, "1 of 12", short round bar, thin line
+        p.heads, p.tiles = {}, {}
+        for _, cat in ipairs(Badges.CATS) do
+            local h = CreateFrame("Frame", nil, p.grid)
+            h:SetSize(COLS * TW - 8, 30)
+            h.text = K.Title(h, 15, C.text)
+            h.text:SetPoint("LEFT", 2, 0)
+            h.count = K.Text(h, 11, C.muted)
+            h.count:SetPoint("LEFT", h.text, "RIGHT", 10, 0)
+            h.line = h:CreateTexture(nil, "ARTWORK")
+            h.line:SetColorTexture(1, 1, 1, 0.06)
+            h.line:SetHeight(1)
+            h.line:SetPoint("LEFT", h.count, "RIGHT", 12, 0)
+            h.line:SetPoint("RIGHT", h, "RIGHT", 0, 0)
+            h.cat = cat
+            p.heads[cat.key] = h
+        end
+        local all = {}
+        for _, b in ipairs(Badges.LIST) do all[#all + 1] = b end
+        for _, b in ipairs(Badges.UNIQUE) do all[#all + 1] = b end
+        for i, b in ipairs(all) do
+            local t = CreateFrame("Frame", nil, p.grid)
+            t:SetSize(TW - 8, TH - 8)
+            t.noBoxFrame = true   -- 0.6.287: tiles without border, only earned ones get a light surface
+            glass(t, nil, nil, 12)
+            t.hov = t:CreateTexture(nil, "BORDER", nil, 3)
+            t.hov:SetAllPoints()
+            t.hov:SetColorTexture(1, 1, 1, 0.035)
+            t.hov:Hide()
+            round(t.hov, t, 12)
+            t.emblem = Badges.Emblem(t, 36)
+            t.emblem:SetPoint("LEFT", 9, 0)
+            t.name = K.Text(t, 12, C.text, "LEFT")
+            t.name:SetPoint("TOPLEFT", 54, -9)
+            t.name:SetWidth(TW - 100)
+            t.name:SetWordWrap(false)
+            t.tierTxt = K.Text(t, 10, C.muted, "LEFT")
+            t.tierTxt:SetPoint("TOPLEFT", t.name, "BOTTOMLEFT", 0, -3)
+            t.tierTxt:SetWidth(TW - 70)
+            t.tierTxt:SetWordWrap(false)
+            t.bar = K.Bar(t, TW - 74, 3)
+            t.bar:SetPoint("BOTTOMLEFT", 54, 9)
+            round(t.bar.fill, t.bar, 2)
+            t.badge = b
+            t:EnableMouse(true)
+            t:SetScript("OnEnter", function(self) self.hov:Show() tileTip(self) end)
+            t:SetScript("OnLeave", function(self) self.hov:Hide() GameTooltip:Hide() end)
+            t:SetScript("OnMouseWheel", function(_, d) p.scroll:GetScript("OnMouseWheel")(p.scroll, d) end)
+            p.tiles[i] = t
+        end
+
+        -- Guild view
+        -- 0.5.608: guild view as spread - bar = share of players (mains with Oasis), split by
+        -- gold/silver/bronze, "x of y" on the right, sorted by spread; names in the tooltip
+        p.list = K.List(p, 40, function(l)
+            local r = K.Row(l)
+            r.emblem = Badges.Emblem(r, 30)
+            r.emblem:SetPoint("LEFT", 6, 0)
+            r.cols.name = K.Text(r, 13, C.text)
+            r.cols.name:SetPoint("LEFT", 46, 0)
+            r.cols.name:SetWidth(170)
+            r.cols.name:SetWordWrap(false)
+            r.track = r:CreateTexture(nil, "ARTWORK")
+            r.track:SetPoint("LEFT", 224, 0)
+            r.track:SetPoint("RIGHT", r, "RIGHT", -128, 0)
+            r.track:SetHeight(8)
+            r.track:SetColorTexture(1, 1, 1, 0.06)
+            -- 0.5.609: one neutral, glowing blue bar (no tier distinction)
+            r.fill = r:CreateTexture(nil, "ARTWORK", nil, 1)
+            r.fill:SetHeight(8)
+            r.fill:SetPoint("LEFT", r.track, "LEFT", 0, 0)
+            local cb = C.blue
+            if not K.Gradient(r.fill, "HORIZONTAL", { cb[1], cb[2], cb[3], 0.55 }, { cb[1], cb[2], cb[3], 1 }) then r.fill:SetColorTexture(cb[1], cb[2], cb[3], 0.9) end
+            r.glow = r:CreateTexture(nil, "ARTWORK", nil, 2)
+            r.glow:SetTexture(ns.MEDIA .. "softglow")
+            r.glow:SetBlendMode("ADD")
+            r.glow:SetSize(26, 20)
+            r.glow:SetPoint("CENTER", r.fill, "RIGHT", 0, 0)
+            r.glow:SetVertexColor(cb[1] * 0.7, cb[2] * 0.7, cb[3] * 0.7, 1)
+            r.halo = r:CreateTexture(nil, "BORDER")
+            r.halo:SetPoint("TOPLEFT", r.fill, "TOPLEFT", -2, 3)
+            r.halo:SetPoint("BOTTOMRIGHT", r.fill, "BOTTOMRIGHT", 2, -3)
+            r.halo:SetColorTexture(cb[1], cb[2], cb[3], 0.12)
+            r.cols.who = K.Text(r, 12, C.muted, "RIGHT")
+            r.cols.who:SetPoint("RIGHT", -10, 0)
+            r.cols.who:SetWidth(112)
+            r:SetScript("OnEnter", function(self)
+                local it = self.item
+                if not it then return end
+                local lines = { L[it.b.name], "|cff888888" .. L[it.b.desc or ""] .. "|r" }
+                -- neutral: names only, alphabetical, without tier/class color
+                local names = {}
+                for _, h in ipairs(it.hold) do names[#names + 1] = Ambiguate and Ambiguate(h.name, "short") or h.name end
+                table.sort(names)
+                for i = 1, math.min(20, #names) do lines[#lines + 1] = "|cffd8d8dc" .. names[i] .. "|r" end
+                if #it.hold > 20 then lines[#lines + 1] = "|cff888888+" .. (#it.hold - 20) .. "|r" end
+                if #it.hold == 0 then lines[#lines + 1] = "|cff666666" .. L["nobody yet"] .. "|r" end
+                K.ShowTip(self, lines)
+            end)
+            r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            return r
+        end, function(r, it)
+            r.emblem:Set(it.b, it.top)
+            r.cols.name:SetText(L[it.b.name])
+            local N = math.max(1, it.total or 1)
+            local n = #it.hold
+            local W = math.max(10, (r.track:GetWidth() > 10 and r.track:GetWidth()) or 300)
+            local w = W * math.min(1, n / N)
+            local show = w >= 1
+            r.fill:SetWidth(math.max(1, w))
+            r.fill:SetShown(show) r.glow:SetShown(show) r.halo:SetShown(show)
+            local pct = math.floor(n / N * 100 + 0.5)
+            r.cols.who:SetText(n > 0 and ((L["%d of %d"]):format(n, N) .. "  |cffd8d8dc" .. pct .. " %|r") or ("|cff666666" .. L["nobody yet"] .. "|r"))
+        end)
+        p.list:SetPoint("TOPLEFT", 0, -46)
+        p.list:SetPoint("BOTTOMRIGHT")
+    end,
+    refresh = function(p)
+        p.scroll:SetShown(view == "mine")
+        p.show:SetShown(view == "mine")
+        p.list:SetShown(view == "guild")
+        if p.seg.Select and p.seg.value ~= view then p.seg:Select(view) end
+        local mine, s = Badges.Mine(true)
+        local uniq = Badges.UniqueHolders()
+        local me = ns.Alts and ns.Alts.MyMain() or ns.me()
+        local have = 0
+        local byCat, catHave = {}, {}
+        for _, t in ipairs(p.tiles) do
+            local b = t.badge
+            local tier, progress
+            local near = false
+            if b.unique then
+                tier = (uniq[b.id] == me or uniq[b.id] == ns.me()) and 4 or 0
+                t.tierTxt:SetText(tier == 4 and L["Guild Titles"] or (uniq[b.id] and (L["held by "] .. ns.displayName(uniq[b.id])) or L["still up for grabs"]))
+                t.bar:Hide()
+                progress = 0
+            else
+                tier = mine[b.id] or 0
+                local v = s[b.stat] or 0
+                local nextNeed = b.tiers[tier + 1]
+                t.tierTxt:SetText(tier > 0 and (L[Badges.TIERS[tier].name] .. (nextNeed and ("  ·  " .. v .. " / " .. nextNeed) or "")) or (v .. " / " .. b.tiers[1]))
+                local prev = tier > 0 and b.tiers[tier] or 0
+                progress = nextNeed and ((v - prev) / (nextNeed - prev)) or 1
+                near = nextNeed ~= nil and progress >= NEAR
+                t.bar:Set(progress)
+                t.bar:SetShown(nextNeed ~= nil and progress > 0)   -- 0.6.287: no empty bar
+            end
+            if tier > 0 then have = have + 1 end
+            local tc = tier > 0 and Badges.Color(tier) or nil
+            -- Glass card: earned = tier color, almost done = subtle color of the next tier, open = neutral
+            local nc = (Badges.TIERS[math.min(3, tier + 1)] or Badges.TIERS[3]).color
+            if tc then
+                glass(t, { tc[1], tc[2], tc[3], 0.07 }, { tc[1], tc[2], tc[3], 0.32 })
+            elseif near then
+                glass(t, { 1, 1, 1, 0.035 }, { nc[1], nc[2], nc[3], 0.20 })
+            else
+                glass(t, { 1, 1, 1, 0.02 }, { 1, 1, 1, 0 })   -- open: flat, no edge
+            end
+            -- Bar in the color of the NEXT tier; open and far away = muted
+            if not b.unique then
+                t.bar.fill:SetColorTexture(nc[1], nc[2], nc[3], (tier > 0 or near) and 0.9 or 0.5)
+            end
+            -- Tier text: earned in tier color, almost done in color of the next tier
+            local txc = tc or (near and nc) or C.dim
+            t.tierTxt:SetTextColor(txc[1], txc[2], txc[3])
+            t:SetAlpha((tier > 0 or near) and 1 or 0.82)
+            t.prog = progress
+            t.tier = tier
+            t.emblem:Set(b, tier)
+            t.name:SetText(L[b.name])
+            t.name:SetTextColor(unpack((tier > 0 or near) and C.text or C.muted))
+            local show = showFilter == "all" or (showFilter == "have" and tier > 0) or (showFilter == "open" and tier == 0)
+                or (showFilter == "near" and near)
+            t.visible = show
+            byCat[b.cat] = byCat[b.cat] or {}
+            if show then table.insert(byCat[b.cat], t) end
+            catHave[b.cat] = catHave[b.cat] or { 0, 0 }
+            catHave[b.cat][2] = catHave[b.cat][2] + 1
+            if tier > 0 then catHave[b.cat][1] = catHave[b.cat][1] + 1 end
+        end
+        -- Overview
+        p.hero:SetShown(view == "mine")
+        p.scroll:ClearAllPoints()
+        p.scroll:SetPoint("TOPLEFT", 0, view == "mine" and (HERO_Y - HERO_H - 14) or -46)
+        p.scroll:SetPoint("BOTTOMRIGHT", 0, 0)
+        do
+            local cnt = { 0, 0, 0, 0 }
+            local cand = {}
+            for _, t in ipairs(p.tiles) do
+                if t.tier and t.tier > 0 then cnt[math.min(4, t.tier)] = cnt[math.min(4, t.tier)] + 1 end
+                if not t.badge.unique and t.badge.tiers[(t.tier or 0) + 1] and (t.prog or 0) > 0 then cand[#cand + 1] = t end
+            end
+            table.sort(cand, function(a, b) return (a.prog or 0) > (b.prog or 0) end)
+            local h = p.hero
+            local frac = #p.tiles > 0 and have / #p.tiles or 0
+            h.big:SetText(have)
+            h.of:SetText((L["of %d badges"]):format(#p.tiles))
+            h.bar:Set(frac)
+            h.pct:SetText(math.floor(frac * 100 + 0.5) .. " %")
+            for i = 1, 4 do h.tiers[i].t:SetText("|cffe6e6ea" .. cnt[i] .. "|r " .. h.tiers[i].name) end
+            local stats = s or {}
+            for i, n in ipairs(h.next) do
+                local t = cand[i]
+                if t then
+                    local nt = math.min(3, (t.tier or 0) + 1)
+                    local nc = Badges.TIERS[nt].color
+                    n.t:SetText(L[t.badge.name] .. "  " .. K.hex(nc) .. L[Badges.TIERS[nt].name] .. "|r")
+                    n.v:SetText((stats[t.badge.stat] or 0) .. " / " .. t.badge.tiers[nt])
+                    n.bar:Set(t.prog or 0)
+                    n.bar.fill:SetColorTexture(nc[1], nc[2], nc[3], 0.9)
+                    n.badge, n.tier = t.badge, t.tier
+                    n:Show()
+                else
+                    n.badge = nil
+                    n:Hide()
+                end
+            end
+            h.none:SetShown(#cand == 0)
+        end
+        -- Columns by available width
+        local W = p.scroll:GetWidth()
+        if not W or W < 200 then W = COLS * 107 end
+        W = W - 10   -- Space for the scrollbar
+        COLS = math.max(2, math.floor(W / 210))
+        TW = math.floor(W / COLS)
+        p.grid:SetWidth(COLS * TW)
+        for _, hh in pairs(p.heads) do hh:SetWidth(COLS * TW - 8) end
+        for _, t in ipairs(p.tiles) do
+            t:SetWidth(TW - 8)
+            t.name:SetWidth(TW - 100)
+            t.tierTxt:SetWidth(TW - 70)
+            t.bar:SetWidth(TW - 74)
+        end
+        -- Layout: per category heading + tiles
+        local y = 0
+        for _, cat in ipairs(Badges.CATS) do
+            local h, list = p.heads[cat.key], byCat[cat.key] or {}
+            if #list > 0 then
+                h:ClearAllPoints()
+                h:SetPoint("TOPLEFT", 0, -y)
+                h.text:SetText(L[cat.name])
+                local c = catHave[cat.key] or { 0, 0 }
+                h.count:SetText(c[1] .. " / " .. c[2])
+                h:Show()
+                y = y + 36
+                for i, t in ipairs(list) do
+                    t:ClearAllPoints()
+                    t:SetPoint("TOPLEFT", ((i - 1) % COLS) * TW, -(y + math.floor((i - 1) / COLS) * TH))
+                    t:Show()
+                end
+                y = y + math.ceil(#list / COLS) * TH + 10
+            else
+                h:Hide()
+            end
+        end
+        for _, t in ipairs(p.tiles) do if not t.visible then t:Hide() end end
+        p.grid:SetHeight(math.max(10, y))
+        if p.UpdateBar then C_Timer.After(0, function() pcall(p.UpdateBar) end) end
+        p.summary:SetText((L["%d of %d badges"]):format(have, #p.tiles))
+        if view == "guild" then
+            local rows = {}
+            -- Base set: players (mains) with Oasis - only they have badge data
+            local mains = {}
+            mains[ns.Alts and ns.Alts.Main(ns.me()) or ns.me()] = true
+            for name in pairs(ns.db.members) do mains[ns.Alts and ns.Alts.Main(name) or name] = true end
+            local total = 0
+            for _ in pairs(mains) do total = total + 1 end
+            for _, b in ipairs(Badges.LIST) do
+                local hold = holdersOf(b.id)
+                rows[#rows + 1] = { b = b, hold = hold, top = hold[1] and hold[1].tier or 0, total = total }
+            end
+            for _, b in ipairs(Badges.UNIQUE) do
+                local hold = uniq[b.id] and { { name = uniq[b.id], tier = 4 } } or {}
+                rows[#rows + 1] = { b = b, hold = hold, top = #hold > 0 and 4 or 0, total = total }
+            end
+            -- most widespread on top, on a tie higher tiers, then name
+            table.sort(rows, function(x, y)
+                if #x.hold ~= #y.hold then return #x.hold > #y.hold end
+                return L[x.b.name] < L[y.b.name]
+            end)
+            p.list:SetData(rows)
+        end
+    end,
+})
+------------------------------------------------------------------------
+-- Counters for the community badges
+------------------------------------------------------------------------
+local function isGuildName(name)
+    name = ns.safe(name)
+    if not name or name == "" then return false end
+    local full = ns.fullName(name)
+    if not full or ns.isMe(full) then return false end
+    return ns.Radar and ns.Radar.byName and ns.Radar.byName[full] ~= nil
+end
+local function isGuildUnit(unit)
+    if not unit or not UnitExists(unit) or UnitIsUnit(unit, "player") then return false end
+    if UnitIsInMyGuild then
+        local ok, v = pcall(UnitIsInMyGuild, unit)
+        if ok and ns.safe(v) then return true end
+    end
+    return isGuildName(GetUnitName and GetUnitName(unit, true) or ns.UnitName(unit))
+end
+-- Guild members in my group (+ the lowest level)
+local function guildInGroup()
+    local n, lowest = 0, nil
+    local count = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+    if count <= 1 then return 0 end
+    local raid = IsInRaid and IsInRaid()
+    for i = 1, count do
+        local unit = raid and ("raid" .. i) or ("party" .. i)
+        if not UnitIsUnit(unit, "player") and isGuildUnit(unit) then
+            n = n + 1
+            local lv = ns.safe(UnitLevel(unit))
+            if lv and lv > 0 and (not lowest or lv < lowest) then lowest = lv end
+        end
+    end
+    return n, lowest
+end
+Badges.GuildInGroup = guildInGroup
+
+-- against double counting (e.g. emote spam): at most every x seconds
+local lastAdd = {}
+local function addThrottled(stat, sec)
+    local t = GetTime()
+    if lastAdd[stat] and t - lastAdd[stat] < sec then return end
+    lastAdd[stat] = t
+    Badges.Add(stat, 1)
+end
+
+-- every minute: group with guild? Lower levels along? Time of day?
+local function minuteTick()
+    if not ns.char then return end
+    local n, lowest = guildInGroup()
+    if n > 0 then
+        Badges.Add("groupMin", 1)
+        -- Weekly: only who really plays (not AFK, fought/XP/quest in the last 5 min.)
+        if not ns.safe(UnitIsAFK("player")) and Badges.lastActive and GetTime() - Badges.lastActive < 300 then
+            if ns.Rewards and ns.Rewards.Credit then ns.Rewards.Credit("groupMin") end
+        end
+        local me = ns.safe(UnitLevel("player")) or 0
+        if lowest and me - lowest >= 8 then Badges.Add("carryMin", 1) end
+    end
+    ns.db.badgeDays = ns.db.badgeDays or {}
+    local D = ns.db.badgeDays
+    local day, hour = date("%Y-%m-%d"), tonumber(date("%H"))
+    D.online = D.online or {}
+    if not D.online[day] then D.online[day] = true Badges.Check() end
+    if hour >= 1 and hour < 5 then
+        D.night = D.night or {}
+        if not D.night[day] then D.night[day] = true Badges.Check() end
+    elseif hour >= 5 and hour < 8 then
+        D.early = D.early or {}
+        if not D.early[day] then D.early[day] = true Badges.Check() end
+    end
+end
+
+-- Boss with at least two guild members
+ns.On("ENCOUNTER_END", function(_, _, _, _, success)
+    if ns.safe(success) == 1 and guildInGroup() >= 2 then
+        Badges.Add("bossCrew", 1)
+        -- Weekly: dungeon boss with at least 2 other guild members (once per instance)
+        local inInst, kind = IsInInstance()
+        if inInst and (kind == "party" or kind == "raid") then
+            if ns.Rewards and ns.Rewards.Credit then ns.Rewards.Credit("dungeonRuns", ns.safe(GetInstanceInfo()) or "?") end
+        end
+    end
+end)
+
+-- Raid moments: who dies first / last in the boss fight, and did the fight go wrong afterwards?
+local fight
+ns.On("ENCOUNTER_START", function() fight = { t = GetTime() } end)
+local function othersDeadAlive()
+    local dead, alive = 0, 0
+    local count = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+    local raid = IsInRaid and IsInRaid()
+    for i = 1, count do
+        local unit = raid and ("raid" .. i) or ("party" .. i)
+        if UnitExists(unit) and not UnitIsUnit(unit, "player") then
+            if ns.safe(UnitIsDeadOrGhost(unit)) then dead = dead + 1 else alive = alive + 1 end
+        end
+    end
+    return dead, alive
+end
+ns.On("PLAYER_DEAD", function()
+    if not fight or fight.died or guildInGroup() < 1 then return end
+    fight.died = true
+    local dead, alive = othersDeadAlive()
+    if dead == 0 and alive > 0 then
+        fight.first = true
+        Badges.Add("firstDown", 1)
+    elseif alive == 0 and dead > 0 then
+        Badges.Add("lastStanding", 1)
+    end
+end)
+ns.On("ENCOUNTER_END", function(_, _, _, _, success)
+    local f = fight
+    fight = nil
+    if not f or guildInGroup() < 1 then return end
+    if ns.safe(success) == 1 then
+        Badges.Add("bossWins", 1)
+    else
+        Badges.Add("wipes", 1)
+        if f.first then Badges.Add("wipeCause", 1) end
+    end
+end)
+
+-- Guild chat: chatting and greeting
+local greeted = {}
+ns.On("CHAT_MSG_GUILD", function(msg, sender)
+    sender, msg = ns.safe(sender), ns.safe(msg)
+    if not sender or not msg or not ns.isMe(ns.fullName(sender)) then return end
+    addThrottled("chat", 3)
+    -- Weekly: at most one message per minute, at least 4 characters
+    if #msg >= 4 and (not Badges.lastChatCredit or GetTime() - Badges.lastChatCredit >= 60) then
+        Badges.lastChatCredit = GetTime()
+        if ns.Rewards and ns.Rewards.Credit then ns.Rewards.Credit("chat") end
+    end
+    local low = msg:lower()
+    if low:find("willkommen") or low:find("welcome") or low:find("^wb") or low:find("%swb") then
+        -- who joined in the last 15 minutes?
+        for _, e in ipairs(Store.List("chronicle", function(e)
+            return e.kind == "guild" and ns.IsJoinTk(e.tk) and ns.now() - (e.ts or 0) < 900
+        end)) do
+            if not greeted[e.who] and not ns.isMe(e.who) then
+                greeted[e.who] = true
+                Badges.Add("welcomed", 1)
+            end
+        end
+    end
+end)
+
+-- Resurrect
+local REZ = {
+    [2006] = true, [2010] = true, [10880] = true, [10881] = true, [20770] = true,
+    [7328] = true, [10322] = true, [10324] = true, [20772] = true, [20773] = true,
+    [2008] = true, [20609] = true, [20610] = true, [20776] = true, [20777] = true,
+    [20484] = true, [20739] = true, [20742] = true, [20747] = true, [20748] = true,
+}
+local REZ_WORDS = { "wiederbeleb", "auferstehung", "geist der ahnen", "erl\195\182sung", "wiedergeburt",
+    "resurrect", "ancestral spirit", "redemption", "rebirth", "revive" }
+local function isRez(spellID)
+    spellID = ns.safe(spellID)
+    if not spellID then return false end
+    if REZ[spellID] then return true end
+    local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID) or (GetSpellInfo and GetSpellInfo(spellID))
+    name = ns.safe(name)
+    if not name then return false end
+    name = name:lower()
+    for _, w in ipairs(REZ_WORDS) do if name:find(w, 1, true) then return true end end
+    return false
+end
+local rezTarget = {}
+ns.On("UNIT_SPELLCAST_SENT", function(unit, target, castGUID, spellID)
+    if unit ~= "player" then return end
+    castGUID = ns.safe(castGUID)
+    if castGUID and isRez(spellID) then rezTarget[castGUID] = ns.safe(target) end
+end)
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, castGUID)
+    if unit ~= "player" then return end
+    castGUID = ns.safe(castGUID)
+    local t = castGUID and rezTarget[castGUID]
+    if t then
+        rezTarget[castGUID] = nil
+        if isGuildName(t) then Badges.Add("rez", 1) if ns.Rewards and ns.Rewards.Credit then ns.Rewards.Credit("rez", t) end end
+    end
+end)
+
+-- Trade
+local tradeWith
+ns.On("TRADE_SHOW", function() tradeWith = ns.safe(ns.UnitName("NPC")) end)
+ns.On("UI_INFO_MESSAGE", function(_, msg)
+    if tradeWith and ns.safe(msg) and msg == ERR_TRADE_COMPLETE then
+        if isGuildName(tradeWith) then Badges.Add("trades", 1) if ns.Rewards and ns.Rewards.Credit then ns.Rewards.Credit("trades", tradeWith) end end
+        tradeWith = nil
+    end
+end)
+
+-- Mail
+local mailTo
+if hooksecurefunc and SendMail then
+    hooksecurefunc("SendMail", function(recipient) mailTo = recipient end)
+elseif hooksecurefunc and C_Mail and C_Mail.SendMail then
+    hooksecurefunc(C_Mail, "SendMail", function(recipient) mailTo = recipient end)
+end
+ns.On("MAIL_SEND_SUCCESS", function()
+    if mailTo and isGuildName(mailTo) then Badges.Add("mails", 1) end
+    mailTo = nil
+end)
+
+-- Emotes: being nice to guild members, dancing with the guild
+local NICE = {
+    HUG = true, KISS = true, CHEER = true, THANK = true, WAVE = true, BOW = true, APPLAUD = true, HIGHFIVE = true,
+    LOVE = true, PAT = true, CUDDLE = true, GREET = true, HAIL = true, SALUTE = true, WELCOME = true,
+    CONGRATULATE = true, TICKLE = true, COMFORT = true, PRAISE = true, SMILE = true, WINK = true, BRAVO = true,
+}
+if hooksecurefunc and DoEmote then
+    hooksecurefunc("DoEmote", function(token, unit)
+        token = type(token) == "string" and token:upper() or ""
+        if NICE[token] then
+            local target = unit or "target"
+            if isGuildUnit(target) then
+                addThrottled("hugs", 5)
+                if ns.Rewards and ns.Rewards.Credit then ns.Rewards.Credit("hugs", ns.safe(ns.UnitName(target))) end
+            end
+        elseif token == "DANCE" then
+            if guildInGroup() >= 1 or isGuildUnit("target") then addThrottled("dances", 20) end
+        end
+    end)
+end
+
+ns.Listen("LOGIN", function()
+    ns.After(30, minuteTick)
+    ns.Every(60, minuteTick)
+end)
+
+------------------------------------------------------------------------
+-- Further counters (world, trade, chat, emotes, time)
+------------------------------------------------------------------------
+-- count up silently (frequent events like jumps), checked every 90 s
+local function addQuiet(stat, n)
+    if not ns.char then return end
+    ns.char.stats = ns.char.stats or {}
+    ns.char.stats[stat] = (ns.char.stats[stat] or 0) + (n or 1)
+end
+Badges.AddQuiet = addQuiet
+local function sets()
+    ns.db.badgeSets = ns.db.badgeSets or {}
+    local S = ns.db.badgeSets
+    S.zones, S.dungeons = S.zones or {}, S.dungeons or {}
+    return S
+end
+-- Blizzard-Textmuster ("%s rolls %d (%d-%d)") in Lua-Suchmuster umwandeln
+local function pattern(fmt)
+    if type(fmt) ~= "string" or fmt == "" then return nil end
+    -- 1) replace placeholders (%s, %d, %1$s ...) with control characters
+    local p = fmt:gsub("%%%d%$s", "\1"):gsub("%%%d%$d", "\2"):gsub("%%s", "\1"):gsub("%%d", "\2")
+    -- 2) escape remaining special characters, 3) placeholders to capture patterns
+    p = p:gsub("[%(%)%.%%%+%-%*%?%[%]%^%$]", "%%%0")
+    p = p:gsub("\1", "(.+)"):gsub("\2", "(%%d+)")
+    return "^" .. p .. "$"
+end
+
+-- Quests
+ns.On("QUEST_TURNED_IN", function()
+    Badges.Add("quests", 1)
+    if guildInGroup() > 0 then
+        Badges.Add("questsGroup", 1)
+        -- Weekly: a guild member must be nearby
+        local raid = IsInRaid and IsInRaid()
+        for i = 1, (GetNumGroupMembers() or 0) do
+            local u = raid and ("raid" .. i) or ("party" .. i)
+            if UnitExists(u) and not UnitIsUnit(u, "player") and isGuildUnit(u) and ns.safe(UnitInRange(u)) then
+                if ns.Rewards and ns.Rewards.Credit then ns.Rewards.Credit("questsGroup") end
+                break
+            end
+        end
+    end
+    Badges.lastActive = GetTime()
+end)
+
+-- Zones + dungeons
+local lastRun = {}
+local function zoneCheck()
+    local S = sets()
+    local zone = ns.safe(GetRealZoneText())
+    if zone and zone ~= "" and not S.zones[zone] then S.zones[zone] = true Badges.Check() end
+    local inInst, kind = IsInInstance()
+    if inInst and (kind == "party" or kind == "raid") then
+        local name = ns.safe(GetInstanceInfo())
+        if name and name ~= "" then
+            if not S.dungeons[name] then S.dungeons[name] = true Badges.Check() end
+            if guildInGroup() >= 2 and (not lastRun[name] or GetTime() - lastRun[name] > 7200) then
+                lastRun[name] = GetTime()
+                Badges.Add("dungeonRuns", 1)
+            end
+        end
+    end
+end
+ns.On("ZONE_CHANGED_NEW_AREA", function() ns.After(2, zoneCheck) end)
+ns.On("PLAYER_ENTERING_WORLD", function() ns.After(4, zoneCheck) end)
+
+-- Flight paths
+ns.On("PLAYER_CONTROL_LOST", function()
+    ns.After(1.5, function() if UnitOnTaxi and UnitOnTaxi("player") then Badges.Add("taxis", 1) end end)
+end)
+
+-- Spells: hearthstone, gathering, eating/drinking
+local HEARTH = { [8690] = true }
+local GATHER = { [2366] = true, [2368] = true, [3570] = true, [11993] = true, [2575] = true, [2576] = true,
+    [3564] = true, [10248] = true, [8613] = true, [8617] = true, [8618] = true, [10768] = true }
+local GATHER_WORDS = { "kr\195\164utersammeln", "bergbau", "k\195\188rschnerei", "herb gathering", "mining", "skinning" }
+local function spellName(id)
+    local n = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id) or (GetSpellInfo and GetSpellInfo(id))
+    return ns.safe(n)
+end
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
+    if unit ~= "player" then return end
+    spellID = ns.safe(spellID)
+    if not spellID then return end
+    if HEARTH[spellID] then Badges.Add("hearth", 1) return end
+    local name = (spellName(spellID) or ""):lower()
+    if GATHER[spellID] then addQuiet("gathers", 1) return end
+    for _, w in ipairs(GATHER_WORDS) do if name == w then addQuiet("gathers", 1) return end end
+    if name == "essen" or name == "food" then addQuiet("eats", 1)
+    elseif name == "trinken" or name == "drink" then addQuiet("drinks", 1)
+    elseif name == "erfrischung" or name == "refreshment" then addQuiet("eats", 1) addQuiet("drinks", 1) end
+end)
+
+-- Spells on guild members: bandages and buffs
+local BANDAGE = { [746] = true, [1159] = true, [3267] = true, [3268] = true, [7926] = true, [7927] = true,
+    [10838] = true, [10839] = true, [18608] = true, [18610] = true }
+local sentTo = {}
+ns.On("UNIT_SPELLCAST_SENT", function(unit, target, castGUID, spellID)
+    if unit ~= "player" then return end
+    castGUID, target, spellID = ns.safe(castGUID), ns.safe(target), ns.safe(spellID)
+    if castGUID and target and target ~= "" then sentTo[castGUID] = { target = target, spell = spellID } end
+end)
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, castGUID)
+    if unit ~= "player" then return end
+    castGUID = ns.safe(castGUID)
+    local s = castGUID and sentTo[castGUID]
+    if not s then return end
+    sentTo[castGUID] = nil
+    if not isGuildName(s.target) or isRez(s.spell) then return end
+    local name = (spellName(s.spell or 0) or ""):lower()
+    if BANDAGE[s.spell] or name:find("verband", 1, true) or name:find("bandage", 1, true) or name:find("erste hilfe", 1, true) or name:find("first aid", 1, true) then
+        Badges.Add("bandageGuild", 1)
+    else
+        addThrottled("castsOnGuild", 3)
+    end
+end)
+
+-- Got resurrected (by guild members)
+local rezzedBy, rezzedAt
+ns.On("RESURRECT_REQUEST", function(inviter)
+    inviter = ns.safe(inviter)
+    if inviter and isGuildName(inviter) then rezzedBy, rezzedAt = inviter, GetTime() end
+end)
+ns.On("PLAYER_ALIVE", function()
+    if rezzedBy and GetTime() - (rezzedAt or 0) < 120 then Badges.Add("rezzedByGuild", 1) end
+    rezzedBy = nil
+end)
+ns.On("PLAYER_UNGHOST", function()
+    if rezzedBy and GetTime() - (rezzedAt or 0) < 120 then Badges.Add("rezzedByGuild", 1) end
+    rezzedBy = nil
+end)
+
+-- Death: in a group with the guild / level-ups without death
+ns.On("PLAYER_DEAD", function()
+    if guildInGroup() > 0 then Badges.Add("groupDeaths", 1) end
+    if ns.char then ns.char.diedThisLevel = true end
+end)
+ns.On("PLAYER_LEVEL_UP", function()
+    if not ns.char then return end
+    if not ns.char.diedThisLevel then Badges.Add("cleanLevels", 1) end
+    ns.char.diedThisLevel = false
+end)
+
+-- Loot, gold, fishing, crafting
+local moneyAtLoot
+ns.On("LOOT_OPENED", function()
+    addQuiet("loots", 1)
+    moneyAtLoot = GetMoney and GetMoney()
+    if IsFishingLoot and IsFishingLoot() then Badges.Add("fish", 1) end
+end)
+ns.On("LOOT_CLOSED", function()
+    if moneyAtLoot and GetMoney then
+        local d = GetMoney() - moneyAtLoot
+        if d > 0 then addQuiet("goldCopper", d) end
+    end
+    moneyAtLoot = nil
+end)
+-- build patterns only when needed (Blizzard strings are surely loaded by then)
+local patCache = {}
+local function pat(globalName)
+    if patCache[globalName] == nil then patCache[globalName] = pattern(_G[globalName]) or false end
+    return patCache[globalName] or nil
+end
+ns.On("CHAT_MSG_LOOT", function(msg)
+    msg = ns.safe(msg)
+    if not msg then return end
+    local c1, c2 = pat("LOOT_ITEM_CREATED_SELF"), pat("LOOT_ITEM_CREATED_SELF_MULTIPLE")
+    if (c1 and msg:find(c1)) or (c2 and msg:find(c2)) then addQuiet("crafts", 1) end
+end)
+-- Kills: detected centrally in Life.lua (experience or death of own target), 0.5.616
+ns.Listen("KILL", function() addQuiet("kills", 1) end)
+
+-- Repairing, guild bank deposit
+if hooksecurefunc then
+    if RepairAllItems then
+        hooksecurefunc("RepairAllItems", function(guildBank)
+            if guildBank then return end
+            local cost = GetRepairAllCost and GetRepairAllCost()
+            if cost and cost > 0 then addQuiet("repairCopper", cost) end
+        end)
+    end
+    if DepositGuildBankMoney then
+        hooksecurefunc("DepositGuildBankMoney", function(copper)
+            if copper and copper > 0 then addQuiet("bankCopper", copper) Badges.Check() end
+        end)
+    end
+    if JumpOrAscendStart then
+        hooksecurefunc("JumpOrAscendStart", function() addQuiet("jumps", 1) end)
+    end
+end
+
+-- System messages: duels, /roll, auctions
+ns.On("CHAT_MSG_SYSTEM", function(msg)
+    msg = ns.safe(msg)
+    if not msg then return end
+    for _, gname in ipairs({ "DUEL_WINNER_KNOCKOUT", "DUEL_WINNER_RETREAT" }) do
+        local dp = pat(gname)
+        local w, l
+        if dp then w, l = msg:match(dp) end
+        if w then
+            local meW, meL = ns.isMe(ns.fullName(w)), ns.isMe(ns.fullName(l))
+            if (meW and isGuildName(l)) or (meL and isGuildName(w)) then
+                Badges.Add("duels", 1)
+                if meW then Badges.Add("duelWins", 1) end
+            end
+            return
+        end
+    end
+    local rp, sp = pat("RANDOM_ROLL_RESULT"), pat("ERR_AUCTION_SOLD_S")
+    local who = rp and msg:match(rp)
+    if who and ns.isMe(ns.fullName(who)) then addQuiet("rolls", 1) return end
+    if ERR_AUCTION_STARTED and msg == ERR_AUCTION_STARTED then Badges.Add("auctionsPosted", 1) return end
+    if sp and msg:find(sp) then Badges.Add("auctionsSold", 1) end
+end)
+
+-- Fluestern an Gildenmitglieder
+ns.On("CHAT_MSG_WHISPER_INFORM", function(_, target)
+    if isGuildName(target) then addThrottled("whispers", 5) end
+end)
+
+-- Emotes guild members direct at me
+ns.On("CHAT_MSG_TEXT_EMOTE", function(text, sender)
+    text, sender = ns.safe(text), ns.safe(sender)
+    if not text or not sender or not isGuildName(sender) then return end
+    local low = text:lower()
+    if low:find(" euch") or low:find(" dich") or low:find(" you") then addThrottled("emotesReceived", 3) end
+end)
+
+-- Guild chat: what I write
+local function has(low, list)
+    for _, w in ipairs(list) do if low:find(w) then return true end end
+    return false
+end
+ns.On("CHAT_MSG_GUILD", function(msg, sender)
+    sender, msg = ns.safe(sender), ns.safe(msg)
+    if not sender or not msg or not ns.isMe(ns.fullName(sender)) then return end
+    local low = " " .. msg:lower() .. " "
+    if msg:find("|Hitem:", 1, true) then addThrottled("links", 3) end
+    if has(low, { "haha", " lol", "xd", ":d", "rofl", "hihi" }) then addThrottled("lols", 5) end
+    if has(low, { " gn ", " gn8", " n8 ", "gute nacht", "good night", "nacht zusammen" }) then addThrottled("goodnights", 600) end
+    if has(low, { " moin", " hallo", " servus", " hi ", " hey ", "guten morgen", "guten abend", "n'abend", " huhu" }) then addThrottled("greetings", 600) end
+    if has(low, { "danke", " thx", " ty ", "dankesch", "thank" }) then addThrottled("thanks", 30) end
+end)
+
+-- Mount, inn
+ns.On("PLAYER_MOUNT_DISPLAY_CHANGED", function()
+    if IsMounted and IsMounted() then addThrottled("mounts", 10) end
+end)
+ns.On("PLAYER_UPDATE_RESTING", function()
+    if IsResting and IsResting() then addThrottled("inns", 120) end
+end)
+
+-- Own Oasis actions: polls, events, wanted, orders, tips, full group
+ns.Listen("STORE", function(coll, rec, old)
+    if not rec or rec.del or rec.demo or tostring(rec.id):find("demo-", 1, true) then return end
+    local mine = ns.isMe(rec.by or rec.who or rec.from or "")
+    if not old and mine then
+        if coll == "polls" then Badges.Add("pollsCreated", 1)
+        elseif coll == "events" then Badges.Add("eventsCreated", 1)
+        elseif coll == "wants" then Badges.Add("wantsPosted", 1)
+        elseif coll == "orders" and ns.isMe(rec.from) then
+            Badges.Add("ordersPlaced", 1)
+            if rec.tip then Badges.Add("tips", 1) end
+        end
+    end
+    if coll == "lfg" and old and old.open and not rec.open and ns.isMe(rec.who) and (rec.count or 0) >= (rec.size or 5) then
+        Badges.Add("groupsFilled", 1)
+    end
+end)
+
+-- Extend the minute tick: playtime, AFK, swimming, weekend
+local function minuteExtra()
+    if not ns.char then return end
+    addQuiet("playMin", 1)
+    if UnitIsAFK and ns.safe(UnitIsAFK("player")) then addQuiet("afkMin", 1) end
+    if IsSwimming and ns.safe(IsSwimming()) then addQuiet("swimMin", 1) end
+    local wd = tonumber(date("%w"))
+    if wd == 0 or wd == 6 then
+        ns.db.badgeDays = ns.db.badgeDays or {}
+        local D = ns.db.badgeDays
+        D.weekend = D.weekend or {}
+        local day = date("%Y-%m-%d")
+        if not D.weekend[day] then D.weekend[day] = true Badges.Check() end
+    end
+end
+ns.Listen("LOGIN", function()
+    ns.After(35, minuteExtra)
+    ns.Every(60, minuteExtra)
+end)
+
+------------------------------------------------------------------------
+-- 0.5.607: counters for the new badges (own events only, throttled, nothing is sent)
+------------------------------------------------------------------------
+-- Ghost run, drowned, streak without death
+ns.On("PLAYER_UNGHOST", function() addQuiet("ghostRuns", 1) end)
+ns.On("PLAYER_DEAD", function()
+    if IsSwimming and ns.safe(IsSwimming()) then Badges.Add("drowned", 1) end
+    if ns.char then ns.char.aliveMin = 0 end
+end)
+-- Error messages: bags full, out of range, facing wrong way, no resource
+do
+    local MAP
+    local function build()
+        MAP = {}
+        local function put(globalName, stat) local t = _G[globalName] if type(t) == "string" and t ~= "" then MAP[t] = stat end end
+        for _, g in ipairs({ "ERR_INV_FULL", "ERR_BAG_FULL", "INVENTORY_FULL" }) do put(g, "bagsFull") end
+        for _, g in ipairs({ "ERR_OUT_OF_RANGE", "SPELL_FAILED_OUT_OF_RANGE", "ERR_TOO_FAR_TO_INTERACT" }) do put(g, "outOfRange") end
+        for _, g in ipairs({ "ERR_BADATTACKFACING", "SPELL_FAILED_UNIT_NOT_INFRONT", "SPELL_FAILED_NOT_INFRONT" }) do put(g, "wrongFacing") end
+        for _, g in ipairs({ "ERR_OUT_OF_MANA", "ERR_OUT_OF_RAGE", "ERR_OUT_OF_ENERGY", "SPELL_FAILED_NO_POWER" }) do put(g, "noMana") end
+    end
+    local GAP = { bagsFull = 10, outOfRange = 4, wrongFacing = 4, noMana = 4 }
+    ns.On("UI_ERROR_MESSAGE", function(_, msg)
+        msg = ns.safe(msg)
+        if type(msg) ~= "string" then return end
+        if not MAP then build() end
+        local stat = MAP[msg]
+        if stat then addThrottled(stat, GAP[stat] or 5) end
+    end)
+end
+-- whisper oneself
+ns.On("CHAT_MSG_WHISPER", function(_, sender)
+    sender = ns.safe(sender)
+    if sender and ns.isMe(ns.fullName(sender)) then addThrottled("selfWhisper", 10) end
+end)
+-- Rapid fire: 5 own guild messages in 15 seconds
+do
+    local times = {}
+    ns.On("CHAT_MSG_GUILD", function(_, sender)
+        sender = ns.safe(sender)
+        if not (sender and ns.isMe(ns.fullName(sender))) then return end
+        local now = GetTime()
+        times[#times + 1] = now
+        while times[1] and now - times[1] > 15 do table.remove(times, 1) end
+        if #times >= 5 then times = {} Badges.Add("chatBursts", 1) end
+    end)
+end
+-- Close call: survived a fight with under 10 % health
+ns.On("PLAYER_REGEN_ENABLED", function()
+    local h, m = UnitHealth and UnitHealth("player"), UnitHealthMax and UnitHealthMax("player")
+    if issecretvalue and (issecretvalue(h) or issecretvalue(m)) then return end
+    h, m = tonumber(h), tonumber(m)
+    if h and m and m > 0 and h > 0 and h / m < 0.10 and not (UnitIsDeadOrGhost and ns.safe(UnitIsDeadOrGhost("player"))) then
+        Badges.Add("closeCalls", 1)
+    end
+end)
+-- Screenshots, bank, vendors
+ns.On("SCREENSHOT_SUCCEEDED", function() addThrottled("screenshots", 1) end)
+ns.On("BANKFRAME_OPENED", function() addThrottled("bankVisits", 20) end)
+ns.On("MERCHANT_SHOW", function() addThrottled("merchantVisits", 20) end)
+-- World map opened (only hooked, nothing changed on Blizzard's map)
+ns.Listen("LOGIN", function()
+    if WorldMapFrame and WorldMapFrame.HookScript and not Badges.mapHooked then
+        Badges.mapHooked = true
+        WorldMapFrame:HookScript("OnShow", function() addThrottled("mapOpens", 3) end)
+    end
+end)
+-- logged out in an inn
+ns.On("PLAYER_LOGOUT", function()
+    if IsResting and ns.safe(IsResting()) and ns.char then
+        ns.char.stats = ns.char.stats or {}
+        ns.char.stats.innLogouts = (ns.char.stats.innLogouts or 0) + 1
+    end
+end)
+-- highest gold amount per character (in gold)
+ns.On("PLAYER_MONEY", function()
+    if not (ns.char and GetMoney) then return end
+    local g = math.floor((GetMoney() or 0) / 10000)
+    ns.char.stats = ns.char.stats or {}
+    if g > (ns.char.stats.goldMax or 0) then ns.char.stats.goldMax = g end
+end)
+-- Level: fast (under 30 minutes played) and in a dungeon
+ns.On("PLAYER_LEVEL_UP", function()
+    if not ns.char then return end
+    ns.char.stats = ns.char.stats or {}
+    local pm = ns.char.stats.playMin or 0
+    if ns.char.lvlAtPlay and pm - ns.char.lvlAtPlay < 30 then Badges.Add("fastLevels", 1) end
+    ns.char.lvlAtPlay = pm
+    if IsInInstance and select(1, IsInInstance()) then Badges.Add("instanceDings", 1) end
+end)
+-- Fearless: killed a boss with guild members without dying in the fight
+do
+    local diedInFight = false
+    ns.On("ENCOUNTER_START", function() diedInFight = false end)
+    ns.On("PLAYER_DEAD", function() diedInFight = true end)
+    ns.On("ENCOUNTER_END", function(_, _, _, _, success)
+        if success == 1 and not diedInFight and guildInGroup() >= 1 then Badges.Add("cleanBoss", 1) end
+    end)
+end
+-- every minute: flight time, streak without death, group mates from the guild
+local function minuteNew()
+    if not ns.char then return end
+    if UnitOnTaxi and ns.safe(UnitOnTaxi("player")) then addQuiet("taxiMin", 1) end
+    if not (UnitIsAFK and ns.safe(UnitIsAFK("player"))) and not (UnitIsDeadOrGhost and ns.safe(UnitIsDeadOrGhost("player"))) then
+        ns.char.aliveMin = (ns.char.aliveMin or 0) + 1
+        if ns.char.aliveMin > (ns.char.bestAlive or 0) then ns.char.bestAlive = ns.char.aliveMin end
+    end
+    if IsInGroup and IsInGroup() then
+        ns.db.badgeSets = ns.db.badgeSets or {}
+        local S = ns.db.badgeSets
+        S.mates = S.mates or {}
+        local raid = IsInRaid and IsInRaid()
+        local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+        for i = 1, n do
+            local unit = raid and ("raid" .. i) or ("party" .. i)
+            if UnitExists(unit) and not UnitIsUnit(unit, "player") and isGuildUnit(unit) then
+                local nm = GetUnitName and ns.safe(GetUnitName(unit, true))
+                if nm and not S.mates[nm] then S.mates[nm] = true end
+            end
+        end
+    end
+end
+ns.Listen("LOGIN", function() ns.Every(60, function() pcall(minuteNew) end) end)
+
+------------------------------------------------------------------------
+-- Shared counters (for the guild titles "Gildenstimme", "Kaenguru" ...)
+------------------------------------------------------------------------
+function Badges.SharedStats()
+    local s = accountStats()
+    local t = {}
+    for _, b in ipairs(Badges.UNIQUE) do
+        if b.shared and (s[b.shared] or 0) > 0 then t[#t + 1] = b.shared .. "=" .. math.floor(s[b.shared]) end
+    end
+    return table.concat(t, ",")
+end
+function Badges.DecodeShared(str)
+    local out = {}
+    for k, v in (str or ""):gmatch("(%w+)=(%d+)") do out[k] = tonumber(v) end
+    return out
+end
+
+------------------------------------------------------------------------
+-- Start
+------------------------------------------------------------------------
+local function snapshot()
+    -- remember level and best profession skill of this character
+    ns.char.level = ns.safe(UnitLevel("player")) or ns.char.level
+    local best = 0
+    if ns.Radar then
+        for _, pr in ipairs(ns.Radar.myProfessions()) do best = math.max(best, pr.rank or 0) end
+    end
+    ns.char.profMax = math.max(ns.char.profMax or 0, best)
+end
+ns.Listen("LOGIN", function()
+    ns.After(20, function()
+        snapshot()
+        -- first time: catch up silently (no flood of notices for old stuff)
+        Badges.initialized = false
+        Badges.Check()
+        Badges.initialized = true
+    end)
+    ns.Every(90, function() snapshot() Badges.Check() end)
+end)
+ns.Listen("LEVEL_UP", function() snapshot() Badges.Check() end)
+ns.On("SKILL_LINES_CHANGED", function() ns.After(2, function() snapshot() Badges.Check() end) end)
+ns.Listen("PROFILE", function() ns.RefreshPage("badges") end)
+
+-- Activity for the weekly ranking (group minutes)
+ns.On("PLAYER_REGEN_DISABLED", function() Badges.lastActive = GetTime() end)
+ns.On("PLAYER_XP_UPDATE", function() Badges.lastActive = GetTime() end)
+
+------------------------------------------------------------------------
+-- Area settings (moved from Settings.lua in 0.6.691: each module brings its own settings).
+-- Registered at load time; Settings helpers are looked up inside the build functions.
+------------------------------------------------------------------------
+do
+local K, C, L = ns.K, ns.K.C, ns.L
+-- Section "Abzeichen": notices, chronicle, guild chat, showcase (up to 4 favorite badges on the profile card)
+ns.AddPageSettings("badges", function(det, y)
+    local H = ns.SettingsHelpers
+    local S, toggle, rowLabel, note = H.S, H.toggle, H.rowLabel, H.note
+    local s = S()
+    local B = ns.Badges
+    det.t[#det.t + 1] = (function()
+        local t = K.Toggle(det, L["Notify me about new badges"], function()
+            return not (S().toastOff and S().toastOff.badge)
+        end, function(v)
+            S().toastOff = S().toastOff or {}
+            S().toastOff.badge = (not v) or nil
+        end)
+        t:SetPoint("TOPLEFT", 14, y)
+        t:SetWidth(600)
+        return t
+    end)()
+    y = y - 32
+    if s.badgeChronicle == nil then s.badgeChronicle = true end
+    det.t[#det.t + 1] = toggle(det, 14, y, "Add new badges to the chronicle", "badgeChronicle", "The guild sees your achievements in the chronicle", nil, 600)
+    y = y - 32
+    det.t[#det.t + 1] = toggle(det, 14, y, "Celebrate gold badges in guild chat", "badgeAnnounce", "Posts a short line in guild chat for gold badges and guild titles", nil, 600)
+    y = y - 40
+
+    -- Showcase
+    rowLabel(det, "|cffe8b44a" .. L["Your showcase"] .. "|r", 14, y)
+    note(det, L["Your profile card shows these badges first - for you and the guild."], 150, y - 2, 450, C.dim)
+    y = y - 34
+    det.slots = {}
+    local function mineList()
+        local out = {}
+        if not B then return out end
+        for id, tier in pairs(B.Mine()) do
+            local b = B.byId[id]
+            if b and tier and tier > 0 then out[#out + 1] = { b = b, tier = tier } end
+        end
+        for id, holder in pairs(B.UniqueHolders()) do
+            local me = ns.Alts and ns.Alts.MyMain() or ns.me()
+            if (holder == me or ns.isMe(holder)) and B.byId[id] then out[#out + 1] = { b = B.byId[id], tier = 4 } end
+        end
+        table.sort(out, function(a, b) if a.tier ~= b.tier then return a.tier > b.tier end return a.b.id < b.b.id end)
+        return out
+    end
+    local function tierOf(id)
+        for _, e in ipairs(mineList()) do if e.b.id == id then return e.tier end end
+    end
+    for i = 1, 4 do
+        local slot = CreateFrame("Button", nil, det)
+        slot:SetSize(64, 64)
+        slot:SetPoint("TOPLEFT", 14 + (i - 1) * 74, y)
+        slot.bg = K.Fill(slot, { 1, 1, 1, 0.03 })
+        K.Border(slot, C.line)
+        slot.em = B and B.Emblem(slot, 46)
+        if slot.em then slot.em:SetPoint("CENTER") slot.em:EnableMouse(false) end
+        slot.plus = K.Text(slot, 22, C.dim, "CENTER")
+        slot.plus:SetPoint("CENTER")
+        slot.plus:SetText("+")
+        function slot:Update()
+            local id = (S().badgeShowcase or {})[i]
+            local tier = id and tierOf(id)
+            if id and tier and B.byId[id] then
+                self.em:Set(B.byId[id], tier) self.em:Show() self.plus:Hide()
+                K.SetBorderColor(self, B.Color(tier))
+            else
+                if self.em then self.em:Hide() end
+                self.plus:Show()
+                K.SetBorderColor(self, C.line)
+            end
+        end
+        slot:SetScript("OnEnter", function(self)
+            local id = (S().badgeShowcase or {})[i]
+            local b = id and B.byId[id]
+            K.ShowTip(self, b and { B.Label(id, tierOf(id) or 1), L["Click: choose another badge"] } or { L["Empty slot"], L["Click: choose a badge"] })
+        end)
+        slot:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        slot:SetScript("OnClick", function(self)
+            local cur = (S().badgeShowcase or {})[i]
+            local items = { { key = false, text = L["Empty"], icon = nil, color = { 0.25, 0.25, 0.28 }, round = true, checked = cur == nil } }
+            for _, e in ipairs(mineList()) do
+                local c = B.Color(e.tier)
+                items[#items + 1] = { key = e.b.id, text = L[e.b.name], icon = e.b.wow or e.b.icon, color = e.b.wow and { 1, 1, 1 } or c,
+                    checked = cur == e.b.id,
+                    onEnter = function(tile) K.ShowTip(tile, { B.Label(e.b.id, e.tier), L[e.b.desc or ""] }) end }
+            end
+            if #items == 1 then items[2] = { key = false, text = L["No badges yet"], color = { 0.3, 0.3, 0.3 }, round = true, locked = " " } end
+            K.TilePicker(self, (L["Showcase - slot %d"]):format(i), items, function(k)
+                local sc = S().badgeShowcase or {}
+                -- the same badge not twice
+                for j = 1, 4 do if j ~= i and sc[j] == k then sc[j] = nil end end
+                sc[i] = k or nil
+                S().badgeShowcase = sc
+                for _, sl in ipairs(det.slots) do sl:Update() end
+                if ns.Radar and ns.Radar.SendHello then ns.After(0.5, function() pcall(ns.Radar.SendHello) end) end
+            end)
+        end)
+        slot:Update()
+        det.slots[i] = slot
+    end
+    y = y - 76
+    return y - 10
+end)
+end

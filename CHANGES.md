@@ -1,3 +1,11 @@
+# VPS Hub 2.4.0-beta.2 (2026-12-02)
+
+Verified sync sessions, queue failure propagation and send-time officer checks in Comm.lua. Version bump in Core.lua and VPSHub.toc.
+
+# VPS Hub 2.4.0-beta.1 (2026-12-02)
+
+Bounded communication queues, incremental sync and digest, recipe caching and profiling. Modified Comm.lua, Core.lua, SyncRules.lua, Modules/Trade/Crafting/Crafting.lua and VPSHub.toc.
+
 ## 2.3.3
 
 - ES: Ayudas de juego tiene acceso lateral. Los ajustes generales muestran menos categorias y recuperan los modulos y secciones por defecto. Los permisos de hermandad se conservan.
