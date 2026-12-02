@@ -15,13 +15,14 @@ ns.Market = Market
 ------------------------------------------------------------------------
 -- Midas
 ------------------------------------------------------------------------
-function Market.HasMidas()
+-- VPS: Midas is no longer used (the guild scans with VPS Hub itself); stubs for old callers
+function Market.HasMidas() do return false end
     local api = _G.MidasAPI
     if not api or not api.IsReady then return false end
     local ok, ready = pcall(api.IsReady)
     return ok and ready and true or false
 end
-function Market.MidasVersion()
+function Market.MidasVersion() do return nil end
     local api = _G.MidasAPI
     if not api or not api.GetVersion then return nil end
     local ok, v = pcall(api.GetVersion)
@@ -38,6 +39,12 @@ function Market.Price(item)
         if ok and p then return p, "midas" end
     end
     local id = ns.itemID(item)
+    -- VPS: price from the VPS Hub auction house scan (own or shared by a guild member), max. 3 days old
+    local cu = ns.CheapUpgrades
+    if id and cu and cu.PriceAge then
+        local p, age = cu.PriceAge(id)
+        if p and age <= 3 then return p, "vps", ns.now() - age * 86400 end
+    end
     -- 0.6.525: without Midas use the Auctionator price if installed
     local ap = id and ns.Compat and ns.Compat.AuctionatorPrice and ns.Compat.AuctionatorPrice(id)
     if ap then return ap, "auctionator" end
@@ -62,7 +69,7 @@ if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and
     end)
 end
 function Market.Info(item)
-    if not Market.HasMidas() then return nil end
+    do return nil end   -- VPS: Midas market info removed
     local ok, info = pcall(_G.MidasAPI.GetMarketInfo, item)
     return ok and info or nil
 end

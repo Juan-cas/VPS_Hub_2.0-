@@ -346,9 +346,9 @@ ns.Listen("STORE", function(coll, rec, old)
     if coll == "campfires" and not quietStore and not rec.del and rec.by ~= ns.me() and (rec.exp or 0) > ns.now()
         and not (old and (old.exp or 0) > ns.now())
         and not (ns.db.settings.campZoneOnly and rec.mapID ~= (C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player"))) then
-        ns.Sound.Next("camp")
+        if ns.db.settings.campToasts == true then ns.Sound.Next("camp")
         K.Toast(L["Campfire by "] .. ns.displayName(rec.by), ns.zoneName(rec.mapID, rec.zone) .. ((rec.note or "") ~= "" and (" - " .. ns.CampNote(rec.note)) or ""), C.pink,
-            function() if ns.Map then ns.Map.ShowOnWorldMap(rec.mapID) end end)
+            function() if ns.Map then ns.Map.ShowOnWorldMap(rec.mapID) end end) end
     end
     if coll == "campfires" or coll == "campCatalog" then ns.RefreshPage("camp") end
 end)
@@ -947,7 +947,7 @@ ns.AddPageSettings("camp", function(det, y)
     local H = ns.SettingsHelpers
     local S, toggle, rowLabel = H.S, H.toggle, H.rowLabel
     local s = S()
-    if s.campOwnToast == nil then s.campOwnToast = true end
+    if s.campOwnToast == nil then s.campOwnToast = false end
     rowLabel(det, "|cffe8b44a" .. L["Personal"] .. "|r", 14, y)
     y = y - 28
     det.t[#det.t + 1] = toggle(det, 14, y, "Only notify on campfires in my zone", "campZoneOnly", "Notices only when the fire burns in your current zone - the map still shows all", nil, 600)

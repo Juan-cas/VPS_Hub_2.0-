@@ -19,6 +19,8 @@ local STAT = {
     { "SPELL_HEALING", "heal" }, { "HEALING", "heal" }, { "SPELL_DAMAGE", "sp" }, { "SPELL_POWER", "sp" },
     { "SPELL_CRIT", "scrit" }, { "SPELL_HIT", "shit" }, { "CRIT", "crit" }, { "HIT", "hit" },
     { "MANA_REGENERATION", "mp5" }, { "POWER_REGEN0", "mp5" },
+    { "HASTE", "haste" }, { "EXPERTISE", "exp" }, { "ARMOR_PENETRATION", "arp" }, { "SPELL_PENETRATION", "spen" },
+    { "BLOCK_VALUE", "bval" },
     { "DEFENSE", "def" }, { "DODGE", "dodge" }, { "PARRY", "parry" }, { "BLOCK", "block" },
     { "DAMAGE_PER_SECOND", "dps" }, { "RESISTANCE0", "armor" },
 }
@@ -159,6 +161,8 @@ local function pawnScore(link, sc)
     if ok2 and type(v) == "number" then return v end
 end
 
+UP.StatsOf = statsOf   -- VPS: used by CheapUpgrades for spec weights
+UP.PawnScore = pawnScore
 function UP.Score(link, role)
     if not link then return 0 end
     local sc = UP.PawnScale()
@@ -360,6 +364,23 @@ function UP.CompareInfo(link)
         end
         info.against = { best }
     end
+    -- VPS: the worn item(s) and the item itself must be loaded, otherwise their stats read as 0 and any piece
+    -- looks like "+100 %" (as if the slot were empty). Ask the game to load them and show nothing until then.
+    local function loaded(l)
+        if not l then return true end
+        local id = C_Item.GetItemInfoInstant(l)
+        if id and C_Item.IsItemDataCachedByID and not C_Item.IsItemDataCachedByID(id) then
+            if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+            return false
+        end
+        local cu = ns.CheapUpgrades
+        if cu and cu.UsesPIF and cu.UsesPIF() and cu.PIFScore and not cu.PIFScore(l) then return false end
+        return true
+    end
+    if not loaded(link) then info.pending = true return info end
+    for _, l in pairs(info.against) do
+        if not loaded(l) then info.pending = true return info end
+    end
     local old = 0
     for _, l in pairs(info.against) do old = old + (UP.Score(l, role) or 0) end
     local new = UP.Score(link, role)
@@ -404,7 +425,7 @@ end
 -- Comparison: percent (+ better, - worse), nil = not comparable (not wearable / worthless for the role)
 function UP.Compare(link)
     local i = UP.CompareInfo(link)
-    if not i or i.blocked then return nil end
+    if not i or i.blocked or i.pending then return nil end
     -- only report real upgrades; worse items without role stats stay without an arrow as before (otherwise red arrows on every piece of junk)
     if i.useless then return (i.rawPct and i.rawPct > 0) and i.rawPct or nil, i.roleName end
     return i.pct, i.roleName

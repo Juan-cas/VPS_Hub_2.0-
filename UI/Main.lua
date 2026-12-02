@@ -60,14 +60,22 @@ ICONS.allies = M .. "icons\\badges\\loyal"
 ICONS.life = M .. "icons\\chronicle"
 ICONS.talents = ICONS.stats or ICONS.badges
 ICONS.recommendedaddons = ICONS.home
+ICONS.notices = ICONS.settings
+ICONS.cheapup = ICONS.trade
 ICONS.macros = ICONS.settings
+ICONS.utilities = ICONS.settings
+ICONS.console = ICONS.settings
 local ICON_COLOR = { pasture = true }
 ns.ICON_COLOR = ICON_COLOR
 ns.ICONS = ICONS
 
 -- register page: { key, title, sub, order, build(page), refresh(page), visible() }
 -- title/sub are language keys and are only translated on display
+-- VPS: pages retired from VPS Hub (kept registered so old links don't break, but never shown)
+ns.RETIRED_PAGES = { community = true, deaths = true, rares = true, trade = true, wants = true }
 function ns.RegisterPage(def)
+    if ns.RETIRED_PAGES[def.key] then def.visible = function() return false end end
+    if def.key == "macros" or def.key == "console" or def.key == "talents" then def.visible = function() return false end end   -- shown inside "utilities"
     def.module = def.module or ns.currentModule   -- 0.6.612: hide in the sidebar = module off (ModuleLoader.PageToggled)
     pages[def.key] = def
     table.insert(pageOrder, def)
@@ -111,6 +119,7 @@ end
 local refreshAt, refreshCost = {}, {}
 local refreshBusy = {}
 function ns.RefreshPage(key, force)
+    if key and ns.UTIL_SUB and ns.UTIL_SUB[key] then key = "utilities" end   -- VPS: macros/console/talents live in one page
     if not main or not main:IsShown() then return end
     if key and current ~= key then return end
     local def = pages[current]
@@ -427,7 +436,24 @@ local function hubStrip(hub, key)
     s:Show()
 end
 
+-- VPS: "<new>" tag on new pages until the member opens them once
+ns.NEW_PAGES = { notices = true, utilities = true, cheapup = true, recruit = true, purge = true }
+ns.NEW_TAG = "|cffffd24a<new>|r"
+function ns.IsNew(key) return ns.NEW_PAGES[key] and not (ns.db and ns.db.seenNew and ns.db.seenNew[key]) end
+function ns.MarkSeen(key)
+    if not (ns.NEW_PAGES[key] and ns.db) then return end
+    ns.db.seenNew = ns.db.seenNew or {}
+    ns.db.seenNew[key] = true
+    local def = pages[key]
+    if def and def.nav and def.nav.newTag then def.nav.newTag:Hide() end
+end
+function ns.PageDef(key) return pages[key] end
 local function showPage(key)
+    if ns.UTIL_SUB and ns.UTIL_SUB[key] then
+        if ns.db then ns.db.settings.utilTab = key end
+        key = "utilities"
+    end
+    if ns.MarkSeen then ns.MarkSeen(key) end
     -- without guild: start/dashboard -> own start screen, guild pages -> notice with "Find a guild"
     if pages.noguild and ns.GuildOnly(key) then
         pages.noguild.blocked = (key ~= "home") and key or nil
@@ -814,6 +840,10 @@ local function buildMain()
             local w = tonumber(self.badge:GetStringWidth()) or 0
             self.badgeBg:SetWidth(math.max(16, math.ceil(w) + 10))
         end
+        b.newTag = K.Text(b, 10, C.text)
+        b.newTag:SetPoint("RIGHT", -10, 0)
+        b.newTag:SetText(ns.NEW_TAG)
+        b.newTag:SetShown(ns.IsNew(def.key) and true or false)
         local bt = ns._badges and ns._badges[def.key] or ""
         b.badge:SetText(bt)
         b.badgeBg:SetShown(bt ~= "")
@@ -1438,6 +1468,7 @@ local function buildMain()
     end)
     entranceNotice:HookScript("OnLeave", function() GameTooltip:Hide() end)
     entranceNotice:HookScript("OnShow", function(self) self:Refresh() end)
+    entranceNotice:Hide()   -- VPS: moved to the Notifications page
     ns.Listen("ENTRANCE_NOTICE_CHANGED", function() entranceNotice:Refresh() end)
 
     main.sub:ClearAllPoints()
@@ -1529,13 +1560,13 @@ end
 local NAV_GROUPS = {
     { key = "top", text = "", pages = { "home", "recommendedaddons" }, nohead = true },   -- dashboard: at the very top, without group heading
     { key = "frequent", text = "Most used", pages = { "dungeons", "groups" } },
-    { key = "me", text = "Me", pages = { "life", "insta", "bags", "badges", "rank", "macros", "talents" } },
-    { key = "guild", text = "Guild", pages = { "chat", "radar", "chronicle", "polls", "community", "board", "goals", "bank", "deaths" } },
+    { key = "me", text = "Me", pages = { "life", "insta", "bags", "badges", "rank", "utilities", "notices" } },
+    { key = "guild", text = "Guild", pages = { "chat", "radar", "chronicle", "polls", "board", "goals", "bank" } },
     { key = "play", text = "Play together", pages = { "social", "questitems", "allies", "scout", "camp" } },
     -- 0.6.573: one group per add-on (Oasis Groups & Raids / Trade / Convenience) - missing add-on = group is empty and hidden
     -- 0.6.595: add-on groups get their own color and an "ADD-ON" tag in the sidebar
     { key = "raid", text = "Groups & Raids", addon = "VPSHub_GroupsRaids", color = { 0.95, 0.5, 0.4 }, pages = { "fight", "raid", "raidlead", "loot", "buffs", "tactics" } },
-    { key = "trade", text = "Trade", addon = "VPSHub_Trade", color = { 0.95, 0.78, 0.35 }, pages = { "crafting", "trade", "wants" } },
+    { key = "trade", text = "Trade", addon = "VPSHub_Trade", color = { 0.95, 0.78, 0.35 }, pages = { "crafting", "cheapup" } },   -- VPS: cheap upgrades in place of market + wishlist
     { key = "convenience", text = "Convenience", addon = "VPSHub_Convenience", color = { 0.45, 0.75, 1 }, pages = {} },
     { key = "dev", text = "Developer", pages = { "dev", "bugs" } },   -- only visible in developer mode
 }
@@ -1777,7 +1808,7 @@ function ns.LayoutNav()
             for _, d in ipairs(gr.items) do if not closed[gr.g.key] or d.key == current then n = n + 1 end end
         end
     end
-    local TOP, BOTTOM = -172, -(H - 56)
+    local TOP, BOTTOM = -146, -(H - 56)   -- VPS: login notice toggle moved to Notifications
     local room = TOP - BOTTOM - heads * 22
     -- no more squeezing: scroll instead (mouse wheel / bar on the right)
     local step = math.max(26, math.min(28, math.floor(room / math.max(n, 1))))

@@ -1761,7 +1761,7 @@ local function buildSound(f)
     f.noCompact = true
     if S().soundEntrance == nil then S().soundEntrance = true end
     if S().chatSounds == nil then S().chatSounds = true end
-    if S().entrancePopup == nil then S().entrancePopup = true end
+    if S().entrancePopup == nil then S().entrancePopup = false end
 
     -- simple sound picker: speaker (listen) + name, click opens the picker
     local function chip(parent, w, getKey, onPick, title)

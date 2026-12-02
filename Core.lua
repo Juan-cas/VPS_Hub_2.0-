@@ -4,7 +4,7 @@
 local ADDON, ns = ...
 local L = ns.L
 VPSHub = ns
-ns.version = "2.0.0"
+ns.version = "2.1.0"
 ns.versionDate = "30.11.2026"
 ns.SUPPORT_URL = ""   -- Link for "Copy report" (e.g. Discord invite); empty = text only
 ns.WAGO_ID = ""       -- Wago project ID for Wago Analytics (empty = off)   -- Version date: update with EVERY new version (update notice in guild chat)
@@ -870,14 +870,14 @@ local DEFAULT_SETTINGS = {
     topbarMode = "off",
     shareMap = false,       -- 0.5.617 privacy: off by default
     shareRep = false,
-    wantAlarm = true,       -- Wish list alert (market)
+    wantAlarm = false,      -- Wish list alert (market) - VPS: notices start off, members switch them on
     xpFloat = true,         -- VPSHub XP as +XP on screen
     priceAnswer = true,     -- answer 'pc [Item]' in guild chat
     shareTrade = false,     -- share trade balance for the leaderboard (optional)
     mapNames = true,
     minimapDots = true,
     inactiveDays = 30,
-    deathToasts = true,
+    deathToasts = false,
     deathPins = true,
     mapInterval = 8,
     toasts = true,
@@ -944,6 +944,27 @@ local function initDB()
     local fresh = next(db.settings) == nil
     ns.DEFAULT_SETTINGS = DEFAULT_SETTINGS   -- for "Reset page" in the settings
     applyDefaults(db.settings, DEFAULT_SETTINGS)
+    -- VPS: wrong Discord invite (c5AB5TRBb) was handed out in welcome texts - fix it once everywhere in the saved data
+    if not db.vpsLinkFix1 then
+        db.vpsLinkFix1 = true
+        local seen, fixed = {}, 0
+        local function walk(t, depth)
+            if depth > 12 or seen[t] then return end
+            seen[t] = true
+            for k, v in pairs(t) do
+                if type(v) == "string" then
+                    if v:find("c5AB5TRBb", 1, true) then t[k] = v:gsub("c5AB5TRBb", "c5CAb5TRBb") fixed = fixed + 1 end
+                elseif type(v) == "table" then walk(v, depth + 1) end
+            end
+        end
+        walk(db, 0)
+        db.vpsLinkFixed = fixed
+    end
+    -- VPS 2.0.1: fewer notices out of the box - optional notices start off (once also for existing installs)
+    if db.settings.vpsQuietNotices2 == nil then
+        db.settings.vpsQuietNotices, db.settings.vpsQuietNotices2 = true, true
+        for _, k in ipairs({ "deathToasts", "wantAlarm", "chrToastLevels", "campOwnToast", "pollEndToast", "craftStatusToasts", "cheerRoster", "welcomeNew", "entrancePopup", "campToasts" }) do db.settings[k] = false end
+    end
     -- 0.5.740: sharing quests should just work - turn off declining shared quests once (default was never on; whoever deliberately
     -- turns it back on keeps it). Group, raid and guild are never declined anyway.
     if db.settings.shareQuest740 == nil then

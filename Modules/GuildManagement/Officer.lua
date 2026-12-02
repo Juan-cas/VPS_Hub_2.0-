@@ -11,7 +11,7 @@ local O = ns.Officer
 if ns.ICONS then ns.ICONS.officer = ns.MEDIA .. "icons\\rights" end
 
 local TABS = {
-    { key = "inactive", text = "Inactive" }, { key = "recruits", text = "Applicants" }, { key = "ads", text = "Recruiting" },
+    { key = "inactive", text = "Purge" }, { key = "protected", text = "Protected" }, { key = "psettings", text = "Purge settings" }, { key = "recruits", text = "Applicants" }, { key = "ads", text = "Ads" }, { key = "find", text = "Find players" }, { key = "rstats", text = "Settings & stats" },
     { key = "gear", text = "Gear" }, { key = "attend", text = "Attendance" }, { key = "audit", text = "Log" },
     { key = "bans", text = "Ban list" }, { key = "sndmute", text = "Sound mute" }, { key = "export", text = "Export" }, { key = "crest", text = "Crest" },
 }
@@ -68,6 +68,108 @@ end
 -- Inactive
 ------------------------------------------------------------------------
 local BUILD, REFRESH = {}, {}
+
+-- VPS (from VPS Hermandad): who must never be suggested for removal
+-- Words members and officers usually put in notes when someone must stay although inactive.
+-- Single words only count as whole words ("alt" does not match "Walter"); phrases match anywhere.
+local DEFAULT_KEYWORDS = table.concat({
+    -- holidays / away
+    "vacaciones", "vacación", "vacacion", "de viaje", "viaje", "viajando", "ausente", "ausencia", "permiso", "baja", "licencia",
+    "descanso", "pausa", "volveré", "volvere", "vuelvo", "vuelve", "regreso", "regresa", "regresaré", "hasta el", "afk largo",
+    "trabajo", "trabajando", "estudios", "exámenes", "examenes", "universidad", "mudanza", "hospital", "operación", "operacion",
+    "enfermo", "enferma", "enfermedad", "bebé", "bebe", "paternidad", "maternidad", "sin pc", "sin internet", "pc roto",
+    "holiday", "holidays", "vacation", "away", "break", "leave", "back on", "back in", "returning", "busy",
+    -- explicit keep
+    "no expulsar", "no kick", "no echar", "no sacar", "no purgar", "no borrar", "mantener", "conservar", "keep", "dont kick", "don't kick",
+    "protegido", "vip", "fundador", "veterano",
+    -- alts and bank characters
+    "alt", "alter", "alts", "twink", "segundo pj", "personaje de", "pj de", "main", "banco", "bank", "almacén", "almacen", "mula",
+}, ", ")
+local function myRankIndex() local _, _, i = GetGuildInfo("player") return i end
+local function defaultProtectRank()
+    local best = 1
+    for i = 1, (GuildControlGetNumRanks and GuildControlGetNumRanks() or 0) do
+        local rn = " " .. tostring(GuildControlGetRankName(i) or ""):lower()
+        if rn:find("consejo") or rn:find("abuelo") or rn:find("master") or rn:find("oficial") or rn:find("officer")
+            or rn:find("l[ií]der") or rn:find("%sofi") then best = i - 1 end
+    end
+    return best
+end
+local function keywords()
+    local out = {}
+    for w in tostring(S().kickKeywords or DEFAULT_KEYWORDS):gmatch("[^,]+") do
+        w = w:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+        if w ~= "" then out[#out + 1] = w end
+    end
+    return out
+end
+local function hasWord(text, w)
+    if not w:find(" ") then
+        return text:find("%f[%w]" .. w:gsub("(%W)", "%%%1") .. "%f[%W]") ~= nil
+    end
+    return text:find(w, 1, true) ~= nil
+end
+-- "alt de Juan", "main: Juan" ... -> the other character's name, if it is a guild member
+local function noteOwner(m, notes)
+    for _, o in ipairs((ns.Radar and ns.Radar.roster) or {}) do
+        if o.name ~= m.name then
+            local short = tostring(o.name):gsub("%-.*$", ""):lower()
+            if #short >= 3 and notes:find("%f[%w]" .. short:gsub("(%W)", "%%%1") .. "%f[%W]") then return o end
+        end
+    end
+end
+local function protection(m)
+    if ns.isMe and ns.isMe(m.name) then return L["it's you"] end
+    local protect = S().protectRank or defaultProtectRank()
+    if (m.rankIndex or 99) <= protect then return L["officer rank"] end
+    local mine = myRankIndex()
+    if mine and (m.rankIndex or 99) <= mine then return L["rank equal or above yours"] end
+    if not m.offDays then return L["last login unknown"] end
+    local notes = (tostring(m.note or "") .. " " .. tostring(m.onote or "")):lower()
+    for _, w in ipairs(keywords()) do
+        if hasWord(notes, w) then return (L["note says \"%s\""]):format(w) end
+    end
+end
+O.Protection = protection
+-- Split the inactive members into "can be purged" and "protected - check first"
+function O.PurgeLists(thr)
+    local roster = (ns.Radar and ns.Radar.roster) or {}
+    local mainActive = {}
+    for _, m in ipairs(roster) do
+        local mn = ns.Alts and ns.Alts.Main(m.name) or m.name
+        local d = m.online and 0 or (m.offDays or 999)
+        if not mainActive[mn] or d < mainActive[mn] then mainActive[mn] = d end
+    end
+    local purge, keep = {}, {}
+    for _, m in ipairs(roster) do
+        if not m.online and (m.offDays or 0) >= thr then
+            local mn = ns.Alts and ns.Alts.Main(m.name) or m.name
+            local e = { name = m.name, class = m.class, rank = m.rank, level = m.level, offDays = m.offDays,
+                        note = ((m.note or "") .. (((m.onote or "") ~= "") and (" | " .. m.onote) or "")) }
+            local notes = (tostring(m.note or "") .. " " .. tostring(m.onote or "")):lower()
+            local why = protection(m)
+            local owner = not why and noteOwner(m, notes)
+            if why then
+                e.why = why
+            elseif mn ~= m.name and (mainActive[mn] or 999) < thr then
+                e.why = (L["alt of %s (active)"]):format(ns.displayName(mn))
+            elseif owner then
+                local od = owner.online and 0 or (owner.offDays or 999)
+                e.why = od < thr and (L["note names %s (active)"]):format(ns.displayName(owner.name)) or (L["note names %s"]):format(ns.displayName(owner.name))
+            end
+            if e.why then e.protected = true keep[#keep + 1] = e
+            else
+                if m.offDays >= thr * 4 then e.tip = L["gone long: remove?"]
+                elseif m.offDays >= thr * 2 then e.tip = L["demote?"]
+                else e.tip = L["watch"] end
+                purge[#purge + 1] = e
+            end
+        end
+    end
+    local byDays = function(a, b) return (a.offDays or 0) > (b.offDays or 0) end
+    table.sort(purge, byDays) table.sort(keep, byDays)
+    return purge, keep
+end
 BUILD.inactive = function(f)
     local hint = K.Text(f, 11, C.muted)
     hint:SetPoint("TOPLEFT", 0, 0)
@@ -78,7 +180,7 @@ BUILD.inactive = function(f)
     t2:SetPoint("LEFT", f.days, "RIGHT", 8, 0)
     t2:SetText(L["days"])
     f.sum = K.Text(f, 11, C.dim, "RIGHT")
-    f.sum:SetPoint("TOPRIGHT", 0, -2)
+    f.sum:SetPoint("TOPRIGHT", -4, -2)
     -- remove several at once: tick them, then one per click (WoW only allows removing by click)
     f.sel = {}
     f.kickSel = smallBtn(f, "", 230, function(self)
@@ -92,23 +194,37 @@ BUILD.inactive = function(f)
         end
         self.armed = GetTime()
         local name = q[1]
-        local ok = pcall(GuildUninvite, ns.ChatName(name))
-        if ok then f.sel[name] = nil ns.print((L["%s removed from the guild."]):format(ns.displayName(name)))
-        else ns.print(L["Removal failed - missing permission?"]) end
-        ns.After(1, function() if ns.Radar.RequestRoster then ns.Radar.RequestRoster() end O.Refresh() end)
+        -- VPS: GuildUninvite is blocked for add-ons in Forever; the chat line runs it when you press Enter
+        if S().purgeRP and ns.PurgeText and ns.SendChat then
+            if not f.purgeStarted then f.purgeStarted = true ns.SendChat(ns.PurgeText("start"), "GUILD") end
+            ns.SendChat(ns.PurgeText("each", name), "GUILD")
+            if #q == 1 then ns.SendChat(ns.PurgeText("done"), "GUILD") f.purgeStarted = nil end
+        end
+        f.sel[name] = nil
+        prefill("/gremove " .. ns.ChatName(name))
+        ns.After(3, function() if ns.Radar.RequestRoster then ns.Radar.RequestRoster() end O.Refresh() end)
         O.Refresh()
     end, C.red)
-    f.kickSel:SetPoint("RIGHT", f.sum, "LEFT", -12, 0)
     f.allSel = smallBtn(f, L["Select all"], 110, function()
         local any = false
         for _ in pairs(f.sel) do any = true break end
         f.sel = {}
-        if not any then for _, e in ipairs(f.rows or {}) do f.sel[e.name] = true end end
+        if not any then for _, e in ipairs(f.rows or {}) do if not e.protected then f.sel[e.name] = true end end end
         O.Refresh()
     end)
-    f.allSel:SetPoint("RIGHT", f.kickSel, "LEFT", -8, 0)
-    heads(f, -34, { { "Name", 34 }, { "Rank", 200 }, { "Lvl", 320 }, { "Offline", 360 }, { "Suggestion", 500 } })
-    f.list = makeList(f, -50, 28, {
+    f.allSel:SetPoint("TOPLEFT", 0, -32)
+    f.kickSel:SetPoint("LEFT", f.allSel, "RIGHT", 8, 0)
+    f.copy = smallBtn(f, L["Copy list for Discord"], 170, function()
+        local lines = {}
+        for _, e in ipairs(f.rows or {}) do
+            if not e.protected then lines[#lines + 1] = ("%s - %s - %d %s"):format(ns.displayName(e.name), e.rank or "", math.floor(e.offDays or 0), L["days"]) end
+        end
+        local text = table.concat(lines, "\n")
+        if ns.WhisperLog and ns.WhisperLog.Copy then ns.WhisperLog.Copy(L["Copy list for Discord"], text) else ns.OpenChat(text) end
+    end)
+    f.copy:SetPoint("LEFT", f.kickSel, "RIGHT", 8, 0)
+    heads(f, -68, { { "Name", 34 }, { "Rank", 200 }, { "Lvl", 320 }, { "Offline", 360 }, { "Suggestion", 500 } })
+    f.list = makeList(f, -84, 28, {
         { "name", 34, 160 }, { "rank", 200, 110, 12, C.muted }, { "lvl", 320, 30, 12, C.muted }, { "off", 360, 130, 12, C.red }, { "tip", 500, 200, 11, C.amber },
     }, function(r, m)
         r.cols.name:SetText(cname(m.name, m.class))
@@ -117,7 +233,9 @@ BUILD.inactive = function(f)
         r.cols.off:SetText((L["%d days"]):format(math.floor(m.offDays or 0)))
         r.cols.tip:SetText(m.tip or "")
         r.dem.name, r.kick.name = m.name, m.name
-        r.chk.name = m.name
+        r.chk.name, r.chk.protected = m.name, m.protected
+        r.chk:SetAlpha(m.protected and 0.3 or 1)
+        r.kick:SetAlpha(m.protected and 0.4 or 1)
         r.chk.mark:SetShown(f.sel[m.name] and true or false)
     end, function(r)
         r.chk = CreateFrame("Button", nil, r)
@@ -130,7 +248,7 @@ BUILD.inactive = function(f)
         r.chk.mark:SetColorTexture(C.red[1], C.red[2], C.red[3], 1)
         r.chk:SetScript("OnClick", function(self)
             local fr = O.frames.inactive
-            if fr then fr.sel[self.name] = (not fr.sel[self.name]) or nil end
+            if fr and not self.protected then fr.sel[self.name] = (not fr.sel[self.name]) or nil end
             O.Refresh()
         end)
         r.dem = smallBtn(r, L["Demote"], 90, function(self) prefill("/gdemote " .. ns.ChatName(self.name)) end)
@@ -146,27 +264,9 @@ end
 REFRESH.inactive = function(f)
     local thr = S().inactiveDays or 30
     if not f.days:HasFocus() then f.days:SetText(tostring(thr)) end
-    local out = {}
-    -- last activity per main: if one of the player's alts is active, don't suggest
-    local mainActive = {}
-    for _, m in ipairs((ns.Radar and ns.Radar.roster) or {}) do
-        local mn = ns.Alts and ns.Alts.Main(m.name) or m.name
-        local d = m.online and 0 or (m.offDays or 999)
-        if not mainActive[mn] or d < mainActive[mn] then mainActive[mn] = d end
-    end
-    for _, m in ipairs((ns.Radar and ns.Radar.roster) or {}) do
-        if not m.online and (m.offDays or 0) >= thr then
-            local mn = ns.Alts and ns.Alts.Main(m.name) or m.name
-            local e = { name = m.name, class = m.class, rank = m.rank, level = m.level, offDays = m.offDays }
-            if (mainActive[mn] or 999) < thr then e.tip = L["Alt - player is active"]
-            elseif m.offDays >= thr * 4 then e.tip = L["gone long: remove?"]
-            elseif m.offDays >= thr * 2 then e.tip = L["demote?"]
-            else e.tip = L["watch"] end
-            out[#out + 1] = e
-        end
-    end
-    table.sort(out, function(a, b) return (a.offDays or 0) > (b.offDays or 0) end)
-    f.sum:SetText((L["%d inactive"]):format(#out))
+    local out, keep = O.PurgeLists(thr)
+    f.keepCount = #keep
+    f.sum:SetText((L["%d to purge · %d protected"]):format(#out, #keep))
     f.rows = out
     local n = 0
     local still = {}
@@ -180,6 +280,41 @@ REFRESH.inactive = function(f)
     end
     f.kickSel:SetEnabledState(n > 0)
     f.list:SetData(out)
+end
+
+------------------------------------------------------------------------
+-- Protected inactive members: check them before purging
+------------------------------------------------------------------------
+BUILD.protected = function(f)
+    local hint = K.Text(f, 11, C.muted)
+    hint:SetPoint("TOPLEFT", 0, 0)
+    hint:SetPoint("RIGHT", -10, 0)
+    hint:SetJustifyH("LEFT")
+    hint:SetWordWrap(true)
+    hint:SetText(L["Inactive for the chosen days but protected: alts of active players, notes with holidays/away/keep words, officers. They are never in the purge list - check them here."])
+    f.sum = K.Text(f, 11, C.dim, "RIGHT")
+    f.sum:SetPoint("TOPRIGHT", 0, -30)
+    heads(f, -46, { { "Name", 10 }, { "Rank", 170 }, { "Offline", 280 }, { "Why protected", 370 } })
+    f.list = makeList(f, -62, 40, {
+        { "name", 10, 150 }, { "rank", 170, 100, 12, C.muted }, { "off", 280, 80, 12, C.red }, { "why", 370, 260, 11, C.amber },
+    }, function(r, m)
+        r.cols.name:SetText(cname(m.name, m.class))
+        r.cols.rank:SetText(m.rank or "")
+        r.cols.off:SetText((L["%d days"]):format(math.floor(m.offDays or 0)))
+        r.cols.why:SetText(m.why .. (m.note ~= "" and ("\n|cff9a9a9a" .. m.note .. "|r") or ""))
+        r.kick.name, r.wsp.name = m.name, m.name
+    end, function(r)
+        r.wsp = smallBtn(r, L["Whisper"], 80, function(self) if ns.Whisper then ns.Whisper(self.name) end end)
+        r.wsp:SetPoint("RIGHT", -100, 0)
+        r.kick = smallBtn(r, L["Remove anyway"], 90, function(self) prefill("/gremove " .. ns.ChatName(self.name)) end, C.red)
+        r.kick:SetPoint("RIGHT", -6, 0)
+    end)
+    f.list.empty:SetText(L["Nobody protected among the inactive members."])
+end
+REFRESH.protected = function(f)
+    local _, keep = O.PurgeLists(S().inactiveDays or 30)
+    f.sum:SetText((L["%d protected · offline at least %d days"]):format(#keep, S().inactiveDays or 30))
+    f.list:SetData(keep)
 end
 
 ------------------------------------------------------------------------
@@ -295,57 +430,265 @@ local function ownGuild(s)
     local g = (ns.Admin and ns.Admin.GuildName and ns.Admin.GuildName()) or (GetGuildInfo and GetGuildInfo("player")) or "VPS Hub"
     return (s:gsub("<VPS Hub>", function() return "<" .. tostring(g) .. ">" end))
 end
+
+-- VPS: recruitment message pool, timed reminder, replies to ad whispers and counters
+local AD_POOL = ns.VPSTEXTS and ns.VPSTEXTS.ads or {}
+local INVITE_WORDS = "inv, invit, unirme, entrar, hermandad, guild"
+local THANKS = "¡Gracias por escribir! Te mando la invitación a <Viejos pero Sabrosos>. Bienvenido al asilo :)"
+local adWindowUntil = 0
+local function pool()
+    local s = S()
+    if type(s.recruitAds) ~= "table" or #s.recruitAds == 0 or (s.recruitAdsV or 0) < 2 then
+        s.recruitAdsV = 2
+        s.recruitAds = {}
+        for i, t in ipairs(AD_POOL) do s.recruitAds[i] = t end
+    end
+    s.recruitAdIdx = math.max(1, math.min(tonumber(s.recruitAdIdx) or 1, #s.recruitAds))
+    return s.recruitAds, s.recruitAdIdx
+end
+local function stat(k) local s = S() s.recruitStats = s.recruitStats or {} s.recruitStats[k] = (s.recruitStats[k] or 0) + 1 if O.RecruitLog then O.RecruitLog(k) end end
+-- needs a click (hardware event): call only from a button or toast click
+local function postAd()
+    local ch = S().recruitChan
+    local id = ch and GetChannelName(ch)
+    if not id or id == 0 then ns.print(L["Pick a channel (above) - you must have joined it."]) return false end
+    local list, i = pool()
+    local msg = (list[i] or ""):gsub("\n", " ")
+    if msg == "" then return false end
+    SendChatMessage(msg, "CHANNEL", nil, id)
+    S().recruitAdIdx = (i % #list) + 1
+    S().recruitLastAd = time()
+    adWindowUntil = GetTime() + 900
+    stat("ads")
+    return true
+end
+O.PostAd = postAd
+-- automatic mode: every N seconds the next ad is posted on your next click in the game world.
+-- WoW only allows channel messages from a click or key press, and the click also proves you are at the PC.
+local function autoDue()
+    local s = ns.db and ns.db.settings
+    if not s or not s.recruitAuto or not s.recruitChan then return false end
+    local every = math.max(60, tonumber(s.recruitAutoSec) or 300)
+    if InCombatLockdown() or (UnitIsAFK and UnitIsAFK("player")) then return false end
+    return time() - (s.recruitLastAd or 0) >= every
+end
+O.AutoDue = autoDue
+if WorldFrame and WorldFrame.HookScript then
+    WorldFrame:HookScript("OnMouseDown", function()
+        if autoDue() then postAd() if O.Refresh then O.Refresh() end end
+    end)
+end
+-- reminder: when an ad is due, a notice appears; clicking it posts the next message
+local remind = CreateFrame("Frame")
+remind:SetScript("OnUpdate", function(self, el)
+    self.t = (self.t or 0) + el
+    if self.t < 15 then return end
+    self.t = 0
+    local s = ns.db and ns.db.settings
+    local every = s and tonumber(s.recruitEvery) or 0
+    if every <= 0 or s.recruitAuto or not s.recruitChan or InCombatLockdown() then return end
+    if time() - (s.recruitLastAd or 0) < every * 60 then return end
+    if self.shownAt and GetTime() - self.shownAt < 120 then return end
+    self.shownAt = GetTime()
+    K.Toast(L["Recruitment ad ready"], (L["Click: post it in %s"]):format(s.recruitChan), C.amber, function()
+        if postAd() then O.Refresh() end
+    end, nil, GetTime() + 110)
+end)
+
+-- VPS: safety and statistics (ideas from GRIP / DandyRecruiter, own code)
+local NO_WORDS = { "no gracias", "no, gracias", "no me interesa", "no quiero", "deja de", "dejame", "déjame", "para ya", "spam",
+    "no thanks", "no thx", "not interested", "stop", "leave me", "mierda", "joder", "idiota", "gilipollas", "imbecil", "imbécil",
+    "puta", "fuck", "stfu" }
+local DAY_CAP = 40
+local function shortName(n) return (tostring(n or ""):gsub("%-.*$", "")):lower() end
+local function blacklist() ns.db.recruitBlacklist = ns.db.recruitBlacklist or {} return ns.db.recruitBlacklist end
+local function isBlocked(name) return blacklist()[shortName(name)] ~= nil end
+O.IsRecruitBlocked = isBlocked
+local function block(name, why, share)
+    local key = shortName(name)
+    if key == "" then return end
+    local bl = blacklist()
+    if not bl[key] then
+        bl[key] = time()   -- just a number per name: small saved data
+        -- keep the list small: drop the oldest beyond 1000
+        local n, oldestK, oldestT = 0, nil, math.huge
+        for k, v in pairs(bl) do n = n + 1 if (tonumber(v) or 0) < oldestT then oldestK, oldestT = k, tonumber(v) or 0 end end
+        if n > 1000 and oldestK then bl[oldestK] = nil end
+    end
+    if share and ns.Comm and ns.Comm.Guild then ns.Comm.Guild("VPSBL", key) end
+end
+if ns.Comm and ns.Comm.On then
+    ns.Comm.On("VPSBL", function(sender, _, key)
+        if type(key) == "string" and #key > 1 and #key < 30 and not ns.isMe(sender) then block(key, "officer", false) end
+    end)
+end
+-- 30-day counters, one small row per day: { ads, whispers, invites, joins, joinHours = { [h] = n } }
+local function logEvent(k)
+    local st = S()
+    st.recruitDays = st.recruitDays or {}
+    local days, key = st.recruitDays, date("%Y%m%d")
+    local d = days[key]
+    if not d then
+        d = {}
+        days[key] = d
+        local cut = tonumber(date("%Y%m%d", time() - 30 * 86400))
+        for k2 in pairs(days) do if tonumber(k2) < cut then days[k2] = nil end end
+    end
+    d[k] = (d[k] or 0) + 1
+    if k == "joins" then
+        local h = tonumber(date("%H"))
+        d.h = d.h or {}
+        d.h[h] = (d.h[h] or 0) + 1
+    end
+end
+O.RecruitLog = logEvent
+local function today() return date("%Y-%m-%d") end
+local function whispersToday()
+    local s = S()
+    if s.recruitDay ~= today() then s.recruitDay, s.recruitDayCount = today(), 0 end
+    return s.recruitDayCount or 0
+end
+local function countWhisper() whispersToday() S().recruitDayCount = (S().recruitDayCount or 0) + 1 end
+local function summary()
+    local cut = tonumber(date("%Y%m%d", time() - 30 * 86400))
+    local c, hours = {}, {}
+    for key, d in pairs(S().recruitDays or {}) do
+        if tonumber(key) >= cut then
+            for k, n in pairs(d) do if type(n) == "number" then c[k] = (c[k] or 0) + n end end
+            for h, n in pairs(d.h or {}) do hours[h] = (hours[h] or 0) + n end
+        end
+    end
+    local best, bestN = nil, 0
+    for h, n in pairs(hours) do if n > bestN then best, bestN = h, n end end
+    local rate = (c.whispers or 0) > 0 and math.floor(100 * (c.joins or 0) / c.whispers + 0.5) or nil
+    return c, rate, best
+end
+O.RecruitSummary = summary
 BUILD.ads = function(f)
     local h1 = K.GameHead(f, L["Post guild ad"], C.amber)
     h1:SetPoint("TOPLEFT", 0, 0)
     h1:SetWidth(300)
-    f.ad = multiBox(f, 420, 56, function() return S().recruitAd or ownGuild(L["<VPS Hub> is looking for nice people to level, quest and run dungeons with! With our own guild hub. /w me if interested :)"]) end,
-        function(t) S().recruitAd = t end)
+    f.ad = multiBox(f, 520, 70, function() local l, i = pool() return l[i] end,
+        function(t) local l, i = pool() l[i] = t end)
     f.ad:SetPoint("TOPLEFT", 0, -26)
-    f.chanBtns = {}
-    f.post = K.Button(f, L["Mail"], 150, 24, "primary", function()
+    f.prev = smallBtn(f, "<", 28, function() local l, i = pool() S().recruitAdIdx = (i - 2) % #l + 1 O.Refresh() end)
+    f.prev:SetPoint("TOPLEFT", 0, -104)
+    f.idx = K.Text(f, 11, C.muted)
+    f.idx:SetPoint("LEFT", f.prev, "RIGHT", 8, 0)
+    f.next = smallBtn(f, ">", 28, function() local l, i = pool() S().recruitAdIdx = i % #l + 1 O.Refresh() end)
+    f.next:SetPoint("LEFT", f.idx, "RIGHT", 8, 0)
+    f.addAd = smallBtn(f, L["New ad"], 110, function() local l = pool() l[#l + 1] = "<Viejos pero Sabrosos> ..." S().recruitAdIdx = #l O.Refresh() end)
+    f.addAd:SetPoint("LEFT", f.next, "RIGHT", 16, 0)
+    f.delAd = smallBtn(f, L["Delete ad"], 110, function() local l, i = pool() if #l > 1 then table.remove(l, i) end O.Refresh() end, C.red)
+    f.delAd:SetPoint("LEFT", f.addAd, "RIGHT", 6, 0)
+    f.post = K.Button(f, L["Mail"], 160, 24, "primary", function()
         if GetTime() - lastAd < AD_CD then return end
-        local ch = S().recruitChan
-        local id = ch and GetChannelName(ch)
-        if not id or id == 0 then ns.print(L["Pick a channel (above) - you must have joined it."]) return end
-        local msg = (f.ad.eb:GetText() or ""):gsub("\n", " ")
-        if msg == "" then return end
-        SendChatMessage(msg, "CHANNEL", nil, id)
-        lastAd = GetTime()
+        if postAd() then lastAd = GetTime() O.Refresh() end
     end)
-    f.post:SetPoint("TOPLEFT", 430, -26)
+    f.post:SetPoint("TOPLEFT", 360, -102)
     f.chanLbl = K.Text(f, 10, C.dim)
-    f.chanLbl:SetPoint("TOPLEFT", 0, -88)
+    f.chanLbl:SetPoint("TOPLEFT", 0, -144)
     f.chanLbl:SetText(K.Upper(L["Channel"]))
+    f.chanBtns = {}
+    local ev = K.Text(f, 11, C.muted)
+    ev:SetPoint("TOPLEFT", 0, -186)
+    ev:SetText(L["Remind every (min, 0 = off)"])
+    f.every = input(f, 50, "0", function(t) S().recruitEvery = math.max(0, tonumber(t) or 0) end)
+    f.every:SetPoint("LEFT", ev, "RIGHT", 10, 0)
+    f.auto = smallBtn(f, "", 300, function() S().recruitAuto = not S().recruitAuto O.Refresh() end)
+    f.auto:SetPoint("TOPLEFT", 0, -214)
+    local asl = K.Text(f, 11, C.muted)
+    asl:SetPoint("LEFT", f.auto, "RIGHT", 16, 0)
+    asl:SetText(L["every (seconds, min. 60)"])
+    f.autoSec = input(f, 60, "300", function(t) S().recruitAutoSec = math.max(60, tonumber(t) or 300) end)
+    f.autoSec:SetPoint("LEFT", asl, "RIGHT", 8, 0)
+    f.autoNext = K.Text(f, 11, C.dim)
+    f.autoNext:SetPoint("TOPLEFT", 0, -242)
+    local hint = K.Text(f, 10, C.dim)
+    hint:SetPoint("TOPLEFT", 0, -270)
+    hint:SetPoint("RIGHT", -10, 0)
+    hint:SetWordWrap(true)
+    hint:SetJustifyH("LEFT")
+    hint:SetText(L["When an ad is due a notice appears; click it to post. For 15 minutes after an ad, whispers like \"inv\" offer a one-click invite."])
+    f:SetScript("OnUpdate", function(self, el)
+        self.t = (self.t or 0) + el
+        if self.t < 0.5 then return end
+        self.t = 0
+        local adLeft = AD_CD - (GetTime() - lastAd)
+        self.post.label:SetText(adLeft > 0 and (L["Mail"] .. "  " .. ("%d:%02d"):format(math.floor(adLeft / 60), adLeft % 60)) or L["Mail"])
+        self.post:SetEnabled(adLeft <= 0)
+        local s = S()
+        if s.recruitAuto then
+            local left = math.max(60, tonumber(s.recruitAutoSec) or 300) - (time() - (s.recruitLastAd or 0))
+            self.autoNext:SetText(left > 0 and (L["Next automatic ad in %d s"]):format(left) or L["Ad ready: it goes out on your next click in the game world"])
+        else
+            self.autoNext:SetText("")
+        end
+    end)
+end
+REFRESH.ads = function(f)
+    f.ad.Load()
+    local l, i = pool()
+    f.idx:SetText(("%d / %d"):format(i, #l))
+    if not f.every:HasFocus() then f.every:SetText(tostring(S().recruitEvery or 0)) end
+    f.auto:SetLabel((L["Automatic ads: %s"]):format(S().recruitAuto and ("|cff6fdc6f" .. L["ON"] .. "|r") or ("|cff9a9a9a" .. L["OFF"] .. "|r")))
+    if not f.autoSec:HasFocus() then f.autoSec:SetText(tostring(tonumber(S().recruitAutoSec) or 300)) end
+    for _, b in ipairs(f.chanBtns) do b:Hide() end
+    local x, n = 70, 0
+    local list = { GetChannelList() }
+    for j = 1, #list, 3 do
+        local name = list[j + 1]
+        if type(name) == "string" then
+            n = n + 1
+            local b = f.chanBtns[n]
+            if not b then
+                b = K.Button(f, "", 0, 20, "ghost", function(self) S().recruitChan = self.chan O.Refresh() end)
+                f.chanBtns[n] = b
+            end
+            b.chan = name
+            b.label:SetText(name)
+            b:SetWidth(b.label:GetStringWidth() + 20)
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", x, -140)
+            K.SetBorderColor(b, S().recruitChan == name and C.accent or C.line)
+            b:Show()
+            x = x + b:GetWidth() + 6
+        end
+    end
+end
 
+BUILD.find = function(f)
     local h2 = K.GameHead(f, L["Find players without a guild"], C.blue)
-    h2:SetPoint("TOPLEFT", 0, -130)
+    h2:SetPoint("TOPLEFT", 0, 0)
     h2:SetWidth(300)
     local lv = K.Text(f, 11, C.muted)
-    lv:SetPoint("TOPLEFT", 0, -160)
+    lv:SetPoint("TOPLEFT", 0, -32)
     lv:SetText(L["Level"])
     f.lo = input(f, 40, "10", nil)
     f.lo:SetPoint("LEFT", lv, "RIGHT", 8, 0)
     f.hi = input(f, 40, "60", nil)
     f.hi:SetPoint("LEFT", f.lo, "RIGHT", 6, 0)
-    f.who = K.Button(f, L["Search"], 130, 24, "primary", function()
+    f.fzone = input(f, 130, L["Zone filter"], function(t) S().recruitFZone = t end)
+    f.fzone:SetPoint("LEFT", f.hi, "RIGHT", 12, 0)
+    f.fcls = input(f, 130, L["Class filter"], function(t) S().recruitFClass = t end)
+    f.fcls:SetPoint("LEFT", f.fzone, "RIGHT", 8, 0)
+    f.who = K.Button(f, L["Search"], 120, 24, "primary", function()
         if GetTime() - lastWho < WHO_CD then return end
         local lo, hi = tonumber(f.lo:GetText()) or 10, tonumber(f.hi:GetText()) or 60
         lastWho = GetTime()
-        f.whoWasShown = FriendsFrame and FriendsFrame:IsShown()
         if C_FriendList and C_FriendList.SendWho then
             if C_FriendList.SetWhoToUi then pcall(C_FriendList.SetWhoToUi, true) end
             C_FriendList.SendWho(("%d-%d"):format(lo, hi))
         end
     end)
-    f.who:SetPoint("LEFT", f.hi, "RIGHT", 10, 0)
+    f.who:SetPoint("LEFT", f.fcls, "RIGHT", 10, 0)
     f.wtl = K.Text(f, 11, C.muted)
-    f.wtl:SetPoint("LEFT", f.who, "RIGHT", 18, 0)
+    f.wtl:SetPoint("TOPLEFT", 0, -66)
     f.wtl:SetText(L["Whisper text"])
-    f.wmsg = input(f, 300, ownGuild(L["Hi! We're <VPS Hub> - fancy a guild? :)"]), function(t) S().recruitWhisper = t end)
+    f.wmsg = input(f, 440, ownGuild(L["Hi! We're <VPS Hub> - fancy a guild? :)"]), function(t) S().recruitWhisper = t end)
     f.wmsg:SetPoint("LEFT", f.wtl, "RIGHT", 8, 0)
-    heads(f, -192, { { "Name", 10 }, { "Lvl", 200 }, { "Class", 240 }, { "Zone", 360 } })
-    f.list = makeList(f, -208, 28, {
+    heads(f, -100, { { "Name", 10 }, { "Lvl", 200 }, { "Class", 240 }, { "Zone", 360 } })
+    f.list = makeList(f, -116, 28, {
         { "name", 10, 180 }, { "lvl", 200, 34, 12, C.muted }, { "cls", 240, 110, 12, C.muted }, { "zone", 360, 200, 12, C.muted },
     }, function(r, w)
         r.w = w
@@ -363,12 +706,18 @@ BUILD.ads = function(f)
             local now = GetTime()
             if now - (f.lastWhisper or 0) < WHISPER_CD then ns.print((L["Please wait %d s (spam protection)."]):format(math.ceil(WHISPER_CD - (now - (f.lastWhisper or 0))))) return end
             if whispersLastHour() >= WHISPER_MAX then ns.print(L["At most 10 messages per hour (spam protection)."]) return end
+            if isBlocked(w.name) then ns.print(L["This player asked not to be contacted."]) return end
+            local cap = tonumber(S().recruitDailyCap) or DAY_CAP
+            if whispersToday() >= cap then ns.print((L["Daily limit reached (%d whispers)."]):format(cap)) return end
+            if whispersToday() + 1 >= math.floor(cap * 0.8) then ns.print((L["Careful: %d of %d whispers today."]):format(whispersToday() + 1, cap)) end
+            countWhisper()
             local msg = (S().recruitWhisper and S().recruitWhisper ~= "") and S().recruitWhisper or ownGuild(L["Hi! We're <VPS Hub> - fancy a guild? :)"])
             SendChatMessage(msg, "WHISPER", nil, w.name)
             f.lastWhisper = now
             whispers[#whispers + 1] = now
             ns.db.recruitContacted = ns.db.recruitContacted or {}
             ns.db.recruitContacted[w.name] = ns.now()
+            stat("whispers")
             O.Refresh()
         end)
         r.msg:SetPoint("RIGHT", -10, 0)
@@ -379,52 +728,79 @@ BUILD.ads = function(f)
         self.t = (self.t or 0) + el
         if self.t < 0.5 then return end
         self.t = 0
-        local adLeft = AD_CD - (GetTime() - lastAd)
-        self.post.label:SetText(adLeft > 0 and (L["Mail"] .. "  " .. ("%d:%02d"):format(math.floor(adLeft / 60), adLeft % 60)) or L["Mail"])
-        self.post:SetEnabled(adLeft <= 0)
         local whoLeft = WHO_CD - (GetTime() - lastWho)
         self.who.label:SetText(whoLeft > 0 and (L["Search"] .. "  " .. math.ceil(whoLeft) .. " s") or L["Search"])
         self.who:SetEnabled(whoLeft <= 0)
     end)
 end
-REFRESH.ads = function(f)
-    f.ad.Load()
+REFRESH.find = function(f)
+    if not f.fzone:HasFocus() then f.fzone:SetText(S().recruitFZone or "") end
+    if not f.fcls:HasFocus() then f.fcls:SetText(S().recruitFClass or "") end
     if not f.wmsg:HasFocus() then f.wmsg:SetText(S().recruitWhisper or "") end
-    -- channels you are in
-    for _, b in ipairs(f.chanBtns) do b:Hide() end
-    local x, i = 60, 0
-    local list = { GetChannelList() }
-    for j = 1, #list, 3 do
-        local name = list[j + 1]
-        if type(name) == "string" then
-            i = i + 1
-            local b = f.chanBtns[i]
-            if not b then
-                b = K.Button(f, "", 0, 20, "ghost", function(self) S().recruitChan = self.chan O.Refresh() end)
-                f.chanBtns[i] = b
-            end
-            b.chan = name
-            b.label:SetText(name)
-            b:SetWidth(b.label:GetStringWidth() + 20)
-            b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", x, -84)
-            K.SetBorderColor(b, S().recruitChan == name and C.accent or C.line)
-            b:Show()
-            x = x + b:GetWidth() + 6
-        end
-    end
     f.list:SetData(f.results)
 end
+
+BUILD.rstats = function(f)
+    local h = K.GameHead(f, L["Notices"], C.amber)
+    h:SetPoint("TOPLEFT", 0, 0)
+    h:SetWidth(300)
+    f.tCheer = smallBtn(f, "", 300, function() S().cheerRoster = not (S().cheerRoster == true) O.Refresh() end)
+    f.tCheer:SetPoint("TOPLEFT", 0, -28)
+    f.tWel = smallBtn(f, "", 300, function() S().welcomeNew = not (S().welcomeNew == true) O.Refresh() end)
+    f.tWel:SetPoint("TOPLEFT", 0, -54)
+    local cl = K.Text(f, 11, C.muted)
+    cl:SetPoint("TOPLEFT", 0, -90)
+    cl:SetText(L["Whispers per day (limit)"])
+    f.cap = input(f, 50, tostring(DAY_CAP), function(t) S().recruitDailyCap = math.max(1, tonumber(t) or DAY_CAP) end)
+    f.cap:SetPoint("LEFT", cl, "RIGHT", 10, 0)
+    local h2 = K.GameHead(f, L["Statistics"], C.blue)
+    h2:SetPoint("TOPLEFT", 0, -128)
+    h2:SetWidth(300)
+    f.stats = {}
+    for i = 1, 8 do
+        local t = K.Text(f, 12, C.text)
+        t:SetPoint("TOPLEFT", 0, -150 - (i - 1) * 20)
+        f.stats[i] = t
+    end
+    f.clear = smallBtn(f, L["Clear do-not-contact list"], 220, function() ns.db.recruitBlacklist = {} O.Refresh() end, C.red)
+    f.clear:SetPoint("TOPLEFT", 0, -320)
+end
+REFRESH.rstats = function(f)
+    local function onoff(v) return v and ("|cff6fdc6f" .. L["ON"] .. "|r") or ("|cff9a9a9a" .. L["OFF"] .. "|r") end
+    f.tCheer:SetLabel((L["Congratulate level-ups: %s"]):format(onoff(S().cheerRoster == true)))
+    f.tWel:SetLabel((L["Welcome new members: %s"]):format(onoff(S().welcomeNew == true)))
+    if not f.cap:HasFocus() then f.cap:SetText(tostring(tonumber(S().recruitDailyCap) or DAY_CAP)) end
+    local st = S().recruitStats or {}
+    local c30, rate, best = summary()
+    local bl = 0 for _ in pairs(blacklist()) do bl = bl + 1 end
+    local lines = {
+        (L["Ads posted: %d"]):format(st.ads or 0),
+        (L["Whispers sent: %d (today %d of %d)"]):format(st.whispers or 0, whispersToday(), tonumber(S().recruitDailyCap) or DAY_CAP),
+        (L["Invites sent: %d"]):format(st.invites or 0),
+        (L["New members welcomed: %d"]):format(st.joins or 0),
+        (L["Last 30 days: %d whispers, %d joined"]):format(c30.whispers or 0, c30.joins or 0),
+        (L["Join rate: %s"]):format(rate and (rate .. " %") or "-"),
+        (L["Best hour to recruit: %s"]):format(best and (best .. ":00") or "-"),
+        (L["Do-not-contact list: %d players"]):format(bl),
+    }
+    for i, t in ipairs(f.stats) do t:SetText(lines[i] or "") end
+end
 ns.On("WHO_LIST_UPDATE", function()
-    local f = O.frames and O.frames.ads
+    local f = O.frames and O.frames.find
     if not f then return end
     if GetTime() - lastWho > 15 then return end
     local out = {}
     local n = C_FriendList and C_FriendList.GetNumWhoResults and C_FriendList.GetNumWhoResults() or 0
     for i = 1, n do
         local w = C_FriendList.GetWhoInfo(i)
-        if w and (w.fullGuildName or "") == "" and w.fullName then
+        local fz, fc = (S().recruitFZone or ""):lower(), (S().recruitFClass or ""):lower()
+        if w and (w.fullGuildName or "") == "" and w.fullName and not isBlocked(w.fullName)
+            and (fz == "" or tostring(w.area or ""):lower():find(fz, 1, true))
+            and (fc == "" or tostring(w.classStr or ""):lower():find(fc, 1, true)) then
             out[#out + 1] = { name = w.fullName, level = w.level, cls = w.classStr, zone = w.area }
+            if w.raceStr and ns.RecruitRaces then
+                ns.RecruitRaces[(w.fullName:gsub("%-.*$", "")):lower()] = tostring(w.raceStr):lower():gsub("%-", " ")
+            end
         end
     end
     f.results = out
@@ -434,15 +810,66 @@ end)
 -- keyword in a whisper -> notice with invite button (click = you decide)
 ns.On("CHAT_MSG_WHISPER", function(msg, sender)
     msg, sender = ns.safe(msg), ns.safe(sender)
-    local kw = S() and S().recruitKeyword
-    if not msg or not sender or not kw or kw == "" then return end
-    if not msg:lower():find(kw:lower(), 1, true) then return end
+    if not msg or not sender or not S() then return end
+    local contacted = ns.db.recruitContacted and ns.db.recruitContacted[sender]
+    if contacted or GetTime() < adWindowUntil then
+        local low = msg:lower()
+        for _, w in ipairs(NO_WORDS) do
+            if low:find(w, 1, true) then block(sender, "reply", true) ns.print((L["%s will not be contacted again."]):format(ns.displayName(sender))) return end
+        end
+    end
+    if isBlocked(sender) then return end
+    local kw = S().recruitKeyword
+    local words = (kw and kw ~= "") and kw or ((GetTime() < adWindowUntil) and INVITE_WORDS or nil)
+    if not words then return end
+    local low, hit = msg:lower(), false
+    for w in words:gmatch("[^,]+") do
+        w = w:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+        if w ~= "" and low:find(w, 1, true) then hit = true break end
+    end
+    if not hit then return end
     if not (CanGuildInvite and CanGuildInvite()) then return end
     if ns.Radar and ns.Radar.byName and rawget(ns.Radar.byName, ns.fullName(sender)) then return end
     K.Toast((L["%s wants to join the guild"]):format(ns.displayName(sender)), L["Click: invite to the guild"], C.mint, function()
-        if C_GuildInfo and C_GuildInfo.Invite then C_GuildInfo.Invite(sender) elseif GuildInvite then GuildInvite(sender) end
+        local ok = pcall(function()
+            if C_GuildInfo and C_GuildInfo.Invite then C_GuildInfo.Invite(sender) elseif GuildInvite then GuildInvite(sender) end
+        end)
+        if not ok then prefill("/ginvite " .. sender) end
+        if ns.SendChat then ns.SendChat(THANKS, "WHISPER", sender) end
+        stat("invites")
     end)
 end)
+
+------------------------------------------------------------------------
+-- Purge settings: role-play, protection words
+------------------------------------------------------------------------
+BUILD.psettings = function(f)
+    local h = K.GameHead(f, L["Purge"], C.amber)
+    h:SetPoint("TOPLEFT", 0, 0)
+    h:SetWidth(300)
+    f.rp = smallBtn(f, "", 320, function() S().purgeRP = not S().purgeRP O.Refresh() end)
+    f.rp:SetPoint("TOPLEFT", 0, -28)
+    local rpHint = K.Text(f, 10, C.dim)
+    rpHint:SetPoint("TOPLEFT", 0, -54)
+    rpHint:SetText(L["Posts the Horde purge lines in guild chat while you remove members."])
+    local h2 = K.GameHead(f, L["Protection words"], C.blue)
+    h2:SetPoint("TOPLEFT", 0, -88)
+    h2:SetWidth(300)
+    local kh = K.Text(f, 10, C.dim)
+    kh:SetPoint("TOPLEFT", 0, -112)
+    kh:SetPoint("RIGHT", -10, 0)
+    kh:SetJustifyH("LEFT")
+    kh:SetWordWrap(true)
+    kh:SetText(L["A member whose public or officer note contains one of these words goes to Protected instead of the purge list. Separate with commas."])
+    f.kw = multiBox(f, 600, 150, function() return S().kickKeywords or DEFAULT_KEYWORDS end, function(t) S().kickKeywords = t end)
+    f.kw:SetPoint("TOPLEFT", 0, -144)
+    f.kwReset = smallBtn(f, L["Restore default words"], 200, function() S().kickKeywords = nil f.kw.eb:SetText(DEFAULT_KEYWORDS) O.Refresh() end)
+    f.kwReset:SetPoint("TOPLEFT", 0, -302)
+end
+REFRESH.psettings = function(f)
+    f.rp:SetLabel((L["Role-play in guild chat: %s"]):format(S().purgeRP and ("|cff6fdc6f" .. L["ON"] .. "|r") or ("|cff9a9a9a" .. L["OFF"] .. "|r")))
+    f.kw.Load()
+end
 
 ------------------------------------------------------------------------
 -- Gear: missing enchants (from the profiles)

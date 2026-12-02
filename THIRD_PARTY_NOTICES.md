@@ -84,3 +84,7 @@ The fork
 retains the leveling order and converts the original path codes to node
 IDs from WoW Forever client build 1.60.1.71139 (via https://wago.tools/).
 See `Modules/GroupsRaids/Talents/LevelingData.lua`.
+
+## Libs/PIF
+
+Item scoring engine used with the author's permission. Not to be redistributed separately.
