@@ -124,8 +124,8 @@ end
 local bar
 -- pages that can be a button in the bar (selection in the settings, tab "Bar")
 local QUICK_ALL = { "home", "insta", "chat", "radar", "chronicle", "polls", "groups", "social", "allies", "dungeons", "camp",
-    "raid", "buffs", "crafting", "trade", "wants", "bank", "deaths", "badges" }
-local QUICK_DEFAULT = { home = true, chat = true, groups = true, dungeons = true, raid = true, crafting = true, mark = true }
+    "raid", "buffs", "trade", "wants", "bank", "deaths", "badges" }
+local QUICK_DEFAULT = { home = true, chat = true, groups = true, dungeons = true, raid = true, mark = true }
 ns.MINI_QUICK_ALL, ns.MINI_QUICK_DEFAULT = QUICK_ALL, QUICK_DEFAULT
 function ns.MiniQuickOn(key)
     local sel = ns.db and ns.db.settings.miniPages

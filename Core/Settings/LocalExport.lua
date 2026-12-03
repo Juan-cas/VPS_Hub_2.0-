@@ -6,7 +6,7 @@
 -- logout or /reload to WTF\...\SavedVariables\Oasis.lua - from there Tools\oasis_export.py --full
 -- turns it into JSON files (one per collection, with timestamp).
 -- Included: guild roster (with notes), all Oasis profiles, ALL shared collections (incl. those of guild leadership,
--- as far as this character has them), recipes, guild settings. NOT included: guild chat, whispers,
+-- as far as this character has them), guild settings. NOT included: guild chat, whispers,
 -- personal settings, personal histories ("My path"), sample data.
 local ns = VPSHub
 if not ns then return end
@@ -46,16 +46,13 @@ function LX.Build(reason)
         addon = ns.version, at = ns.now(), by = ns.me(), byDisplay = ns.displayName and ns.displayName(ns.me()) or ns.me(),
         guild = (IsInGuild and IsInGuild() and GetGuildInfo and GetGuildInfo("player")) or "",
         realm = GetRealmName and GetRealmName() or "", locale = GetLocale and GetLocale() or "",
-        members = {}, profiles = {}, collections = {}, recipes = {}, counts = {},
+        members = {}, profiles = {}, collections = {}, counts = {},
     }
     for _, m in ipairs((ns.Radar and ns.Radar.roster) or {}) do
         if not m.demo then ex.members[#ex.members + 1] = clean(m, 1) end
     end
     for name, p in pairs(db.members or {}) do
         if type(p) == "table" and not p.demo and not p.stub then ex.profiles[name] = clean(p, 1) end
-    end
-    for name, r in pairs(db.recipes or {}) do
-        if type(r) == "table" and not r.demo then ex.recipes[name] = clean(r, 1) end
     end
     local total = 0
     for cname, coll in pairs(db.store or {}) do
@@ -118,7 +115,7 @@ local function build(f)
             pcall(LX.Run, "manual")
             if f.status then f.status:SetText(LX.Status()) end
         end, 600)
-    H.note(f, L["VPS Hub saves a full snapshot: guild roster, profiles, all shared collections, recipes and guild settings. Not included: guild chat, whispers and personal settings."], 14, -84, 660)
+    H.note(f, L["VPS Hub saves a full snapshot: guild roster, profiles, all shared collections and guild settings. Not included: guild chat, whispers and personal settings."], 14, -84, 660)
     H.note(f, L["WoW only writes the data to disk on logout or /reload (SavedVariables\\VPS Hub.lua). The tool turns it into files: python Tools\\vpsHub_export.py --full"], 14, -124, 660)
     f.run = K.Button(f, L["Export now"], 160, 24, "primary", function()
         if not LX.Wanted() then

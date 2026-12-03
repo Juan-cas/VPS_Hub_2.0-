@@ -32,7 +32,7 @@ local NEEDS = {
     mapTrails = "VPSHub_Convenience", mapTrailsGuild = "VPSHub_Convenience", trailSession = "VPSHub_Convenience",
     shareTrace = "VPSHub_GroupsRaids", shareInstPos = "VPSHub_GroupsRaids", shareCombat = "VPSHub_GroupsRaids",
     wrShare = "VPSHub_GroupsRaids", lkShare = "VPSHub_GroupsRaids",
-    shareTrade = "VPSHub_Trade", wantsBagHint = "VPSHub_Trade", tipReagent = "VPSHub_Trade",
+    shareTrade = "VPSHub_Trade", wantsBagHint = "VPSHub_Trade", 
 }
 function ns.SettingAvailable(key)
     if type(key) ~= "string" then return true end
@@ -147,7 +147,7 @@ local descInline = false
 -- 0.6.485: only toggles from toggle lists (tooltips, map) - on freely built pages (sound, design, window)
 -- gaps remained or boxes overlapped
 local ADV = {
-    tipWanted = true, tipCrafters = true, tipBank = true, tipReagent = true, srTooltip = true, srTooltipGroupOnly = true,
+    tipWanted = true, tipBank = true, srTooltip = true, srTooltipGroupOnly = true,
     mapHeat = true, mapReveal = true,
 }
 local function advHidden(key) return ADV[key] and not (ns.db and ns.db.settings.setAll) end
@@ -191,7 +191,7 @@ local function toggle(p, x, y, label, key, desc, after, w)
     return t
 end
 local TILE_PARENT = {
-    tipWanted = "tipOasis", tipCrafters = "tipOasis", tipBank = "tipOasis", tipReagent = "tipOasis",
+    tipWanted = "tipOasis", tipBank = "tipOasis",
     srTooltipGroupOnly = "srTooltip",
 }
 local function tileGrid(f, list, y, cols)
@@ -550,7 +550,7 @@ local LK = {
 }
 local AREA_LINKS = {
     radar = { LK.toast, LK.sound }, deaths = { LK.toast },
-    wants = { LK.tips, LK.toast }, crafting = { LK.tips, LK.toast }, bank = { LK.tips }, raid = { LK.tips },
+    wants = { LK.tips, LK.toast }, bank = { LK.tips }, raid = { LK.tips },
     allies = { LK.tips, LK.share }, chat = { LK.tips, LK.sound }, groups = { LK.toast },
     chronicle = { LK.toast, LK.share }, polls = { LK.toast }, camp = { LK.toast, LK.share },
     trade = { LK.share }, insta = { LK.share },
@@ -750,7 +750,7 @@ local AREA_SCOPE = {
     social = "social", allies = "social", scout = "social", camp = "social",
     radar = "guild", chronicle = "guild", polls = "guild", board = "guild", goals = "guild",
     bank = "guild", deaths = "guild", raid = "guild", raidlead = "guild", loot = "guild",
-    buffs = "guild", tactics = "guild", crafting = "guild", trade = "guild", wants = "guild",
+    buffs = "guild", tactics = "guild", trade = "guild", wants = "guild",
     raidboard = "guild", lockouts = "guild", softres = "guild",
 }
 for parent, children in pairs(AREA_CHILDREN) do
@@ -1536,7 +1536,7 @@ local function buildToasts(f)
     -- Card: General
     card(f, 0, 0, 362, 214)
     section(f, L["Notifications"], 14, -12, 334)
-    f.t[1] = toggle(f, 14, -46, "Show notifications", "toasts", "Orders, events, group searches, announcements ...", nil, 320)
+    f.t[1] = toggle(f, 14, -46, "Show notifications", "toasts", "Events, group searches, announcements ...", nil, 320)
     f.t[2] = toggle(f, 14, -78, "Hold back in combat", "toastHoldCombat", "Shown together once combat is over", nil, 320)
     rowLabel(f, L["Display time"], 14, -118)
     f.dur = K.Slider(f, 160, 1, 20, 1, function() return S().toastDur or 7 end,
@@ -1574,7 +1574,7 @@ local function buildToasts(f)
     -- Notices by occasion; the selection is kept when collapsing/expanding.
     f.kinds, f.kindGroups = {}, {}
     local scopes = {
-        { key = "guild", title = "Guild & organisation", desc = "Announcements, events, crafting and shared progress." },
+        { key = "guild", title = "Guild & organisation", desc = "Announcements, events and shared progress." },
         { key = "social", title = "Socialising", desc = "Group searches, new members, birthdays and games together." },
         { key = "personal", title = "My achievements & general", desc = "Your levels, badges and personal notifications." },
     }
@@ -1710,7 +1710,7 @@ local function choiceText(key)
     return c and L[c.text] or key
 end
 local EV_ICON = { toast = "announce", announce = "announce", alert = "announce", request = "groups", group = "groups",
-    order = "crafting", wants = "wants", event = "checklist", loot = "raid", poll = "polls", rankup = "star_on",
+    wants = "wants", event = "checklist", loot = "raid", poll = "polls", rankup = "star_on",
     levelup = "stats", badge = "badges", welcome = "social", birthday = "heart", death = "deaths", chronicle = "chronicle",
     camp = "camp",
     open = "home", close = "home" }
@@ -2434,7 +2434,7 @@ end
 ------------------------------------------------------------------------
 -- Display names of the saved collections
 local STORE_NAMES = {
-    orders = "Crafting orders", events = "Events", signups = "Sign-ups", chronicle = "Chronicle",
+    events = "Events", signups = "Sign-ups", chronicle = "Chronicle",
     loot = "Loot", campCatalog = "Buff catalog", campfires = "Campfire", wants = "Wish list",
     lfg = "Group searches", duels = "Dice games", notices = "Announcements", guildcfg = "Gilden-Einstellungen",
     audit = "Leadership log", bank = "Guild bank tabs", banklog = "Guild bank log",
@@ -2510,7 +2510,7 @@ local function buildStatus(f)
     f.devLead:HookScript("OnLeave", function() GameTooltip:Hide() end)
 
     f.tiles = {}
-    local labels = { L["Known profiles"], L["Recipe lists"], L["Last sync"] }
+    local labels = { L["Known profiles"], L["Last sync"] }
     for i, lab in ipairs(labels) do
         local t = K.StatCard(f, lab)
         t:SetPoint("TOPLEFT", f, "TOPLEFT", (i - 1) * 186, -118)
@@ -2576,12 +2576,11 @@ local function refreshStatus(f)
     f.lead:SetText(ns.Admin and ns.Admin.CanManage() and L["You have access to Guild Leadership."] or "")
     if f.devLead then f.devLead:Refresh() end
 
-    local members, recipes = 0, 0
+    local members = 0
     for _ in pairs(ns.db.members) do members = members + 1 end
-    for _ in pairs(ns.db.recipes) do recipes = recipes + 1 end
+ do recipes = recipes + 1 end
     f.tiles[1]:Set(members)
-    f.tiles[2]:Set(recipes)
-    f.tiles[3]:Set(ns.ago(ns.db.meta.lastSync ~= 0 and ns.db.meta.lastSync or nil))
+    f.tiles[2]:Set(ns.ago(ns.db.meta.lastSync ~= 0 and ns.db.meta.lastSync or nil))
 
     local list = {}
     for name, coll in pairs(ns.db.store) do
@@ -3271,9 +3270,7 @@ end
 local TIP_LINES = {
     { key = "tipAhPrice", text = "|cffbbbbbbAH:|r 12s 40c", where = "item" },
     { key = "tipWanted", text = "|cff66db9eWanted by:|r Mira, Toran", where = "item", master = true },
-    { key = "tipCrafters", text = "|cff66db9eCraftable by:|r Lia", where = "item", master = true },
     { key = "tipBank", text = "|cff66db9eGuild bank:|r 14", where = "item", master = true },
-    { key = "tipReagent", text = "|cff66db9eGuild needs it for:|r Copper Tube", where = "item", master = true },
     { key = "srTooltip", text = "|cffe8b44aReserved:|r Arven (Thursday)", where = "item" },
     { key = "vpsHubMark", text = "|cffff5a3cVPS Hub|r", where = "player" },
     { key = "allyTooltip", text = "|cffe8b44a* * * *|r  |cffbbbbbbgood healer|r", where = "player" },
@@ -3388,12 +3385,10 @@ local function buildTips(f)
     f.onTileChange = function() f.tpv:Update() end
     local c, y = wideCard(f, 0, "wants", L["Item tooltip"], L["What VPS Hub shows below items"])
     y = toggleList(f, {
-        { "VPS Hub lines in item tooltips", "tipOasis", "Master switch: wanted by, orders, guild price, guild bank and source", nil, true },
+        { "VPS Hub lines in item tooltips", "tipOasis", "Master switch: wanted by, guild price, guild bank and source", nil, true },
         { "Last auction house price", "tipAhPrice", "The cheapest price VPS Hub saw at the auction house (not with Midas or Auctionator - they show theirs)", nil, true },
         { "Wanted by in item tooltip", "tipWanted", "Who in the guild has the item on their wishlist", nil, true },
-        { "Craftable by in item tooltip", "tipCrafters", "Shows in the tooltip who in the guild can craft the item", nil, true },
         { "Guild bank stock in item tooltip", "tipBank", "Shows in the tooltip how many are in the guild bank", nil, true },
-        { "Reagent tooltip: what the guild needs it for", "tipReagent", "Below reagents: which guild recipes use them (Shift = all)", nil, true },
         { "Show reservations in item tooltip", "srTooltip", "Shows in the item tooltip who reserved the item for an upcoming event", nil, true },
         { "Tooltip line only in a group", "srTooltipGroupOnly", "The reservation line only appears while you are in a group or raid" },
     }, y, 1)
@@ -4113,11 +4108,6 @@ local function remeasureAll()
 end
 ns.Settings = { SetTab = ns.OpenSettingsTab, Remeasure = remeasureAll }
 ns.Listen("BRAND", function() ns.RefreshPage("settings") end)
-
--- Minimap counter: open tasks for me
-ns.Listen("BADGES", function()
-    ns.SetMinimapBadge((ns.Crafting and ns.Crafting.badge) or 0)
-end)
 
 -- English commands as alias
 ns.slash.award = ns.slash.vergabe

@@ -1,7 +1,7 @@
 -- Modified by Messihas and Momon for VPS Hub on 2026-11-30; see CHANGES.md. Upstream: OASIS 0.6.715.
 -- Modified for VPS Hub, an independent fork of OASIS 0.6.715 (2026-11-30).
 -- Oasis: item suggestions while typing
--- Collects all items Oasis knows (bags, guild bank, recipes + materials, loot, wanted,
+-- Collects all items Oasis knows (bags, guild bank, loot, wanted,
 -- dungeon loot, Midas scans), remembers their names per language and suggests matches while typing.
 local ADDON, ns = ...
 local L = ns.L
@@ -80,11 +80,6 @@ function IS.Collect(checkpoint)
     if ns.GuildBank and ns.GuildBank.AllItems then
         for _, e in ipairs(ns.GuildBank.AllItems()) do add(e.id, "bank") step() end
     end
-    -- Guild recipes + materials
-    if ns.Crafting then
-        for _, e in ipairs(ns.Crafting.Index()) do if e.itemID then add(e.itemID, "craft") end step() end
-    end
-    for _, r in entries(ns.db.reagents or {}, checkpoint) do for item in tostring(r):gmatch("(%d+):") do add(item, "mat") step() end end
     -- Wanted, loot
     for _, w in ipairs(Store.List("wants", nil, checkpoint)) do add(w.itemID) step() end
     for _, x in ipairs(Store.List("loot", nil, checkpoint)) do add(ns.itemID(x.item)) step() end
@@ -145,7 +140,7 @@ ns.On("GET_ITEM_INFO_RECEIVED", function(id, ok)
 end)
 
 -- Search: word start beats partial match, items with a connection (bags, bank ...) first
-local PRIO = { bag = 3, bank = 3, craft = 2, mat = 1, dungeon = 1, ah = 0 }
+local PRIO = { bag = 3, bank = 3, dungeon = 1, ah = 0 }
 function IS.Find(q, max)
     q = (q or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
     if #q < 2 then return {} end
@@ -225,7 +220,6 @@ local function hint(src, id)
         local n = ns.GuildBank and ns.GuildBank.Count(id) or 0
         t[#t + 1] = "|cffb4a8ff" .. (L["Bank %d"]):format(n) .. "|r"
     end
-    if src.craft then t[#t + 1] = "|cff6099ff" .. L["craftable"] .. "|r" end
     if #t == 0 and src.dungeon then t[#t + 1] = "|cff888888" .. L["Dungeon"] .. "|r" end
     if #t == 0 and src.ah then t[#t + 1] = "|cff888888" .. L["AH"] .. "|r" end
     return table.concat(t, "  ")

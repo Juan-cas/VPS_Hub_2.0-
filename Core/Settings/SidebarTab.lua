@@ -1,12 +1,8 @@
--- Oasis: settings tab "Sidebar" (0.6.614) - every entry of the sidebar with a switch, grouped like the sidebar.
--- Built fresh each time it opens from what is installed: an add-on that is missing has no entries here, a new one
--- shows up by itself. Switching off = hidden (and, once all pages of a module are off, the module is not loaded
--- any more - see ModuleLoader.PageToggled). Switched-off modules stay listed so they can be switched on again.
--- 0.6.656: like the comfort pages - left a live copy of the sidebar, right tiles (icon, explanation, switch, cog
--- for the settings of the area). Hovering a tile frames its entry in the copy.
+-- Page visibility and optional runtime modules are managed independently.
 local ADDON, ns = ...
 local L = ns.L
 local K, C = ns.K, ns.K.C
+local function words(es, en) return ns.lang == "es" and es or en end
 
 local SB = {}
 ns.SidebarTab = SB
@@ -92,7 +88,7 @@ local function updatePreview(f)
             local h = pv.heads[nh]
             if not h then h = K.Text(pv.inner, 9, C.dim) pv.heads[nh] = h end
             h:ClearAllPoints() h:SetPoint("TOPLEFT", 2, y - 4)
-            h:SetText(K.Upper(L[grp.g.text ~= "" and grp.g.text or "Start"]) .. (any and "" or ("  |cff777777" .. L["not loaded"] .. "|r")))
+            h:SetText(K.Upper(L[grp.g.text ~= "" and grp.g.text or "Start"]) .. (any and "" or ("  |cff777777" .. words("oculto", "hidden") .. "|r")))
             h:SetTextColor(col[1], col[2], col[3], any and 1 or 0.45)
             h:Show()
             y = y - 18
@@ -166,7 +162,12 @@ local function build(f)
     f.note:SetPoint("TOPLEFT", 0, -8)
     f.note:SetPoint("RIGHT", f, "RIGHT", -10, 0)
     f.note:SetJustifyH("LEFT") f.note:SetWordWrap(true)
-    f.note:SetText(L["Switch an entry off and it disappears from the sidebar. When all entries of an area are off, the area is not loaded any more (after a reload) - that saves memory. The cog opens the settings of the area."])
+    f.note:SetText(words("Ocultar una página solo cambia la navegación. Los módulos opcionales se gestionan por separado.", "Hiding a page only changes navigation. Optional modules are managed separately."))
+    f.pending = K.Text(f, 11, C.amber or C.accent)
+    f.pending:SetPoint("TOPLEFT", 0, -26)
+    f.pending:SetText(words("Tienes cambios pendientes de aplicar", "You have pending module changes"))
+    f.reload = K.Button(f, words("Recargar ahora", "Reload now"), 115, 19, "ghost", function() ns.ModuleLoader.ConfirmReload(true) end)
+    f.reload:SetPoint("LEFT", f.pending, "RIGHT", 12, 0)
     f.pv = buildPreview(f)
     f.sf = CreateFrame("ScrollFrame", nil, f)
     f.sf:SetPoint("TOPLEFT", PVW + GAP, -44)
@@ -182,15 +183,109 @@ local function build(f)
     f.tiles, f.heads = {}, {}
 end
 local function refresh(f)
-    for _, t in ipairs(f.tiles) do t:Hide() end
+    for _, t in pairs(f.tiles) do t:Hide() end
     for _, h in ipairs(f.heads) do h:Hide() end
-    wipe(f.tiles)
+    f.runtime = f.runtime or {}
     local D = ns.Discover
     local W = (f.sf.GetWidth and f.sf:GetWidth()) or 0
     if W < 200 then W = 500 end
     f.child:SetWidth(W)
     local cw = math.floor((W - 10) / 2)
     local y, nh = 0, 0
+    local M = ns.ModuleLoader
+    local function updatePending()
+        for key, tile in pairs(f.runtime) do
+            local active, saved = M.Loaded(key), M.IsOn(key)
+            tile.status:SetText(active ~= saved and words("Pendiente de recarga", "Pending reload")
+                or (active and words("Cargado", "Loaded") or words("Desactivado", "Disabled")))
+        end
+        f.pending:SetShown(M and M.Pending() or false)
+        f.reload:SetShown(M and M.Pending() or false)
+    end
+    if M then
+        if not f.runtimeTitle then f.runtimeTitle = K.Text(f.child, 11, C.dim) end
+        f.runtimeTitle:SetText(words("Módulos opcionales · miembros, permisos y sincronización son obligatorios", "Optional modules · members, permissions and sync are required"))
+        f.runtimeTitle:SetPoint("TOPLEFT", 0, y)
+        y = y - 22
+        for _, module in ipairs(M.LIST) do
+            local key = module.addon
+            if M.CanToggle(key) then
+                local tile = f.runtime[key]
+                if not tile then
+                    tile = K.Tile(f.child, W, {
+                        title = L[module.title], desc = L[module.desc],
+                        get = function() return M.IsOn(key) end,
+                        set = function(on) M.SetOptional(key, on); updatePending() end,
+                    })
+                    tile.status = K.Text(tile, 9, C.dim)
+                    tile.status:SetPoint("BOTTOMRIGHT", -8, 3)
+                    f.runtime[key] = tile
+                end
+                tile:SetWidth(W)
+                tile:ClearAllPoints()
+                tile:SetPoint("TOPLEFT", 0, y)
+                tile:Refresh()
+                y = y - tile:GetHeight() - 6
+            end
+        end
+    end
+    updatePending()
+    if not f.cadence then
+        local modes = {
+            { "frequent", words("Frecuente", "Frequent") },
+            { "balanced", words("Equilibrada", "Balanced") },
+            { "low", words("Baja", "Low") },
+            { "custom", words("Personalizada", "Custom") },
+        }
+        local fields = {
+            { "profileSyncMinutes", words("Perfiles", "Profiles") },
+            { "historySyncMinutes", words("Noticias de hermandad", "Guild news") },
+        }
+        f.cadenceFields = {}
+        local function updateCadence()
+            local mode = ns.db.settings.syncCadence or "balanced"
+            for _, item in ipairs(modes) do
+                if mode == item[1] then f.cadence:SetLabel(words("Frecuencia · ", "Frequency · ") .. item[2]) end
+            end
+            for i, field in ipairs(fields) do
+                local row = f.cadenceFields[i]
+                row.label:SetText(("%s (%d min)"):format(field[2], ns.BackgroundMinutes(field[1])))
+                row.slider:SetShown(mode == "custom")
+                row.slider:Refresh()
+            end
+        end
+        f.cadence = K.Button(f.child, "", 230, 22, "ghost", nil)
+        f.cadence:SetScript("OnClick", function(self)
+            local items = {}
+            for _, item in ipairs(modes) do
+                local key = item[1]
+                items[#items + 1] = {
+                    text = item[2], checked = (ns.db.settings.syncCadence or "balanced") == key,
+                    fn = function() ns.db.settings.syncCadence = key; updateCadence() end,
+                }
+            end
+            K.ShowMenu(self, items, words("Frecuencia en segundo plano", "Background frequency"), 220)
+        end)
+        for i, field in ipairs(fields) do
+            local key = field[1]
+            local label = K.Text(f.child, 11, C.muted)
+            local slider = K.Slider(f.child, 150, 5, 30, 1,
+                function() return ns.BackgroundMinutes(key) end,
+                function(v) ns.db.settings[key] = v; updateCadence() end,
+                function(v) return ("%d min"):format(v) end)
+            f.cadenceFields[i] = { label = label, slider = slider }
+        end
+        f.updateCadence = updateCadence
+    end
+    f.cadence:SetPoint("TOPLEFT", 0, y)
+    y = y - 26
+    for _, row in ipairs(f.cadenceFields) do
+        row.label:SetPoint("TOPLEFT", 0, y - 4)
+        row.slider:SetPoint("TOPLEFT", math.max(155, W - 150), y)
+        y = y - 21
+    end
+    f.updateCadence()
+    y = y - 10
     for _, grp in ipairs(SB.Groups()) do
         nh = nh + 1
         local h = f.heads[nh]
@@ -216,8 +311,8 @@ local function refresh(f)
         for i, d in ipairs(grp.list) do
             local key = d.key
             local hasSet = not d.stub and ns.AreaHasSettings and ns.AreaHasSettings(key)
-            local t = K.Tile(f.child, cw, {
-                title = L[d.title], desc = subOf(d) or (d.stub and L["Switched off - switch on and reload to load it again"]) or nil,
+            local t = f.tiles[key] or K.Tile(f.child, cw, {
+                title = L[d.title], desc = subOf(d) or (d.stub and L["This area is switched off."]) or nil,
                 icon = (ns.ICONS and ns.ICONS[key]) or (ns.MEDIA .. "icons\\home"), glyph = true, tint = g.color,
                 get = function() return D.IsOn(key) end,
                 set = function(v)
@@ -231,7 +326,10 @@ local function refresh(f)
                 onLeave = function() SB.Focus(f, nil) end,
             })
             t.pageKey = key
-            f.tiles[#f.tiles + 1] = t
+            f.tiles[key] = t
+            t:SetWidth(cw)
+            t:Refresh()
+            t:Show()
             local column = (i - 1) % 2
             t:ClearAllPoints() t:SetPoint("TOPLEFT", column * (cw + 10), y)
             rowH = math.max(rowH, t:GetHeight())

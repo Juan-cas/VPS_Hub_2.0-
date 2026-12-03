@@ -4672,7 +4672,7 @@ do
             r.disc:SetSize(34, 34)
             r.disc:SetPoint("LEFT", 0, 0)
             r.disc:SetVertexColor(C.amber[1], C.amber[2], C.amber[3], 0.14)
-            r.ico = K.Glyph(r, 18, ns.MEDIA .. "icons\\crafting", C.amber)
+            r.ico = K.Glyph(r, 18, ns.ICONS.trade, C.amber)
             r.ico:SetPoint("CENTER", r.disc, "CENTER")
             r.n = K.Text(r, 13, C.text)
             r.n:SetPoint("TOPLEFT", 46, -2)
@@ -4885,7 +4885,7 @@ do
     local KIND = {
         level = { ns.MEDIA .. "icons\\badges\\quester", C.amber, "Level" },
         level10 = { ns.MEDIA .. "icons\\badges\\first10", C.amber, "Level" },
-        prof = { ns.MEDIA .. "icons\\crafting", C.blue, "Profession" },
+        prof = { ns.ICONS.trade, C.blue, "Profession" },
         oasis = { ns.MEDIA .. "logo64", C.accent, "VPS Hub" },
         badge = { ns.MEDIA .. "icons\\badges", C.violet or C.blue, "Badge" },
         boss = { ns.MEDIA .. "icons\\dungeons", C.red, "Boss" },
@@ -5547,14 +5547,6 @@ do
         end
         return best, pending
     end
-    local function craftersOf(id)
-        if not (ns.Crafting and ns.Crafting.Index) then return 0 end
-        for _, e in ipairs(ns.Crafting.Index()) do
-            if e.itemID == id then return #(ns.Crafting.CraftersOf(e) or {}) end
-        end
-        return 0
-    end
-
     local function section(host, title, color, y)
         local h = K.GameHead(host, title, color)
         h.text:SetText(title)   -- normal capitalization (profile 2026)
@@ -5646,17 +5638,12 @@ do
                 if not self.link then return end
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 pcall(GameTooltip.SetHyperlink, GameTooltip, self.link)
-                if (self.n or 0) > 0 then GameTooltip:AddLine((L["%d in the guild can craft it"]):format(self.n), 0.4, 0.86, 0.62) end
-                GameTooltip:AddLine(L["Click: search in the crafting exchange"], 0.5, 0.5, 0.5)
                 GameTooltip:Show()
             end)
             b:SetScript("OnLeave", function() GameTooltip:Hide() end)
             b:SetScript("OnClick", function(self)
                 if not self.link then return end
                 if IsModifiedClick("CHATLINK") then ChatEdit_InsertLink(self.link) return end
-                -- Crafting exchange: who can craft this?
-                local name = self.link:match("%[(.-)%]")
-                if ns.Crafting and ns.Crafting.ShowItem then ns.Crafting.ShowItem(name) end
             end)
             f.cons[i] = b
         end
@@ -5759,9 +5746,7 @@ do
                 b.icon:SetTexture(best.tex)
                 -- Show link without square brackets (saves space), click/tooltip still use the real link
                 b.name:SetText((tostring(best.link or ""):gsub("|h%[(.-)%]|h", "|h%1|h")))
-                b.n = craftersOf(best.id)
-                b.who:SetText(b.n > 0 and (b.n .. " " .. L["Guild"]) or "")
-                b.name:SetPoint("RIGHT", b, "RIGHT", b.n > 0 and -((b.who:GetStringWidth() or 40) + 18) or -8, 0)
+                b.name:SetPoint("RIGHT", b, "RIGHT", -8, 0)
                 b:Show()
             else
                 b:Hide()

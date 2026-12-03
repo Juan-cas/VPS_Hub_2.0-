@@ -43,52 +43,12 @@ local ONOTES = { [3] = "Twink: Morgra", [6] = "Raidlead Mi/Fr", [13] = "Probezei
 local GROUPS = { [1] = "g4", [4] = "g4", [9] = "i5", [10] = "i5", [14] = "i5", [21] = "g2" }
 local BIRTHDAYS = { [2] = "today", [12] = "03.11.", [16] = "24.12.", [9] = "17.02." }
 local DEMO_BADGES = {
-    [1] = "crafter:2+leader:2+pack:2+bosscrew:1", [2] = "angel:2+helper:1+punctual:2+hugs:3+welcome:1",
+    [1] = "leader:2+pack:2+bosscrew:1", [2] = "angel:2+helper:1+punctual:2+hugs:3+welcome:1",
     [3] = "graveyard:2+unlucky:1+pack:1", [4] = "chat:3+cheer:2+voter:1+owl:1", [5] = "carry:1+hugs:1",
     [9] = "bosscrew:2+pack:3+loyal:2", [10] = "angel:1+trader:2+postman:1", [12] = "party:2+gambler:1+dice:1",
     [14] = "angel:3+carry:2+welcome:2+loyal:1", [16] = "lucky:2+dice:2+highroller:1+rooster:1",
     [18] = "chat:1+owl:2+unlucky:2", [21] = "party:1+hugs:2",
 }
-local R = {
-    [2660] = "Rauer Wetzstein@2862", [2665] = "Grober Wetzstein@2863", [2674] = "Schwerer Wetzstein@2871",
-    [3116] = "Grober Gewichtsstein@3240", [3491] = "Grosses Bronzemesser@3848", [9918] = "Fester Wetzstein@7964",
-    [2963] = "Leinenstoffballen@2996", [3839] = "Seidenstoffballen@4305", [3813] = "Kleiner Seidenrucksack@4245",
-    [18401] = "Runenstoffballen@14048", [7418] = "Armschiene - Schwache Gesundheit", [7457] = "Armschiene - Schwache Ausdauer",
-    [13846] = "Armschiene - Geringe Willenskraft", [2152] = "Leichtes Ruestungsset@2304", [20648] = "Mittleres Leder@2319",
-    [3780] = "Schweres Ruestungsset@4265", [10487] = "Dickes Ruestungsset@8173", [2330] = "Schwacher Heiltrank@118",
-    [2337] = "Geringer Heiltrank@858", [3170] = "Schwaches Trollblut@3382", [3447] = "Heiltrank@929",
-    [3922] = "Handvoll Kupferbolzen@4359", [3929] = "Grobes Sprengpulver@4364", [3946] = "Schweres Sprengpulver@4377",
-    [12585] = "Festes Sprengpulver@10505", [3275] = "Leinenverband@1251", [3277] = "Schwerer Leinenverband@2581",
-    [7928] = "Seidenverband@6450", [10840] = "Magiestoffverband@8544", [18629] = "Runenstoffverband@14529",
-}
-local DEMO_RECIPES = {
-    [1] = { Schmiedekunst = { 2660, 2665, 2674, 3116, 3491, 9918 } },
-    [2] = { Schneiderei = { 2963, 3839, 3813 }, Verzauberkunst = { 7418, 7457 } },
-    [3] = { Lederverarbeitung = { 2152, 20648, 3780 } },
-    [4] = { Schneiderei = { 2963, 3839, 3813 }, Verzauberkunst = { 7418, 13846 } },
-    [5] = { Alchemie = { 2330, 2337, 3170 } },
-    [6] = { Ingenieurskunst = { 3922, 3929, 3946, 12585 } },
-    [9] = { Schmiedekunst = { 2674, 9918, 3491 } },
-    [10] = { Lederverarbeitung = { 3780, 10487, 2152 } },
-    [12] = { Ingenieurskunst = { 3922, 3929, 3946 } },
-    [13] = { Alchemie = { 2337, 3447, 2330 } },
-    [14] = { Schneiderei = { 3839, 18401, 3813 } },
-    [16] = { Schneiderei = { 18401, 3839 }, ["Erste Hilfe"] = { 18629, 10840, 7928 } },
-    [18] = { Schneiderei = { 3839, 3813 } },
-    [23] = { ["Erste Hilfe"] = { 3275, 3277, 7928 } },
-}
-local function seedRecipes()
-    for i, profs in pairs(DEMO_RECIPES) do
-        local out = {}
-        for prof, ids in pairs(profs) do
-            out[prof] = {}
-            for _, id in ipairs(ids) do out[prof][id] = R[id] end
-        end
-        ns.db.recipes[ns.fullName(PEOPLE[i][1])] = { hash = "demo", u = ns.now(), profs = out, demo = true }
-    end
-    if ns.Crafting then ns.Crafting.dirty = true end
-end
-
 -- Quests in the (demo) quest log - display only, never shared
 local DEMO_QUESTS = {
     { id = 881, title = "Echeyakee", zone = "Brachland" },
@@ -166,8 +126,7 @@ function Demo.Localize(rec, depth)
             local n = Demo.Text(v)
             if n ~= v then rec[k] = n end
         end
-        -- Professions are keys (recipes per profession)
-        if type(k) == "string" and ns.DemoEN[k] and rec[ns.DemoEN[k]] == nil then
+                if type(k) == "string" and ns.DemoEN[k] and rec[ns.DemoEN[k]] == nil then
             rename = rename or {}
             rename[k] = ns.DemoEN[k]
         end
@@ -177,7 +136,7 @@ function Demo.Localize(rec, depth)
     end
     return rec
 end
--- everything outside the store that the demo created (members, recipes, fellow players ...): tables with demo = true
+-- everything outside the store that the demo created (members and fellow players): tables with demo = true
 local function localizeTables(t, depth, seen)
     if type(t) ~= "table" or depth > 4 or seen[t] then return end
     seen[t] = true
@@ -287,7 +246,7 @@ local function seedMembers()
             rc = DEMO_RACE[p[2]] or 2, sx = i % 2, orx = 600 + st[i].lvl * 140 + (i * 337) % 900,
         }
     end
-    seedRecipes()
+
     -- Fellow players from outside the guild
     ns.db.allies = ns.db.allies or {}
     for k, a in ipairs(DEMO_ALLIES) do
@@ -347,7 +306,7 @@ local function seedStore()
         { "level", 4, "hat Level %s erreicht", { 37 }, 7200 },
         { "loot", 3, "hat erbeutet:", nil, 11000, { item = ITEMS.crescent, zone = "Die Hoehlen des Wehklagens" } },
         { "level", 5, "hat Level %s erreicht", { 22 }, 30000 },
-        { "badge", 1, "hat ein Abzeichen erhalten:", { "crafter", 2 }, 42000 },
+        { "badge", 1, "hat ein Abzeichen erhalten:", { "crafty", 2 }, 42000 },
         { "loot", 6, "hat erbeutet:", nil, 60000, { item = ITEMS.shadowfang, zone = "Burg Schattenfang" } },
         { "level", 1, "hat Level %s erreicht", { 34 }, 90000 },
         { "level", 8, "hat Level %s erreicht", { 19 }, 120000 },
@@ -415,14 +374,6 @@ local function seedStore()
         local p = PEOPLE[s[2]]
         put("signups", { id = s[1] .. "@" .. nm(s[2]), ev = s[1], who = nm(s[2]), role = s[3], status = "yes", class = p[2], lvl = p[3] })
     end
-    -- Crafting
-    put("orders", { id = "demo-ord1", recipe = "Schwerer Wetzstein", prof = "Schmiedekunst", to = nm(1), rid = 2674, item = 2871, qty = 5, note = "fuer den Raid am Freitag", from = me, status = "open", created = now - 3000, mats = true })
-    put("orders", { id = "demo-ord2", recipe = "Kleiner Seidenrucksack", prof = "Schneiderei", to = "", rid = 3813, item = 4245, qty = 2, note = "", from = nm(8), status = "open", created = now - 8000, tip = 5 })
-    put("orders", { id = "demo-ord3", recipe = "Heiltrank", prof = "Alchemie", to = nm(13), rid = 3447, item = 929, qty = 10, note = "", from = nm(3), status = "accepted", worker = nm(13), created = now - 20000, mats = true })
-    put("orders", { id = "demo-ord4", recipe = "Schweres Ruestungsset", prof = "Lederverarbeitung", to = "", rid = 3780, item = 4265, qty = 3, note = "eilt nicht", from = nm(15), status = "open", created = now - 1500 })
-    put("orders", { id = "demo-ord5", recipe = "Seidenverband", prof = "Erste Hilfe", to = nm(23), rid = 7928, item = 6450, qty = 20, note = "", from = me, status = "accepted", worker = nm(23), created = now - 5000, tip = 2 })
-    put("orders", { id = "demo-ord6", recipe = "Grobes Sprengpulver", prof = "Ingenieurskunst", to = nm(6), rid = 3929, item = 4364, qty = 10, note = "", from = nm(12), status = "done", worker = nm(6), created = now - 90000 })
-    put("orders", { id = "demo-ord7", recipe = "Seidenstoffballen", prof = "Schneiderei", to = nm(14), rid = 3839, item = 4305, qty = 8, note = "", from = nm(9), status = "done", worker = nm(14), created = now - 150000, tip = 3 })
     -- Wanted
     put("wants", { id = "demo-want1", itemID = 4306, name = "Seidenstoff", qty = 40, note = "fuer Taschen", who = nm(2), created = now - 5000 })
     put("wants", { id = "demo-want2", itemID = 2589, name = "Leinenstoff", qty = 20, note = "", who = nm(8), created = now - 9000 })
@@ -510,7 +461,7 @@ end
 ------------------------------------------------------------------------
 local function refreshAll()
     if ns.Radar and ns.Radar.Reload then pcall(ns.Radar.Reload) end
-    for _, key in ipairs({ "home", "radar", "chronicle", "raid", "crafting", "wants", "polls", "deaths", "groups", "map" }) do
+    for _, key in ipairs({ "home", "radar", "chronicle", "raid", "wants", "polls", "deaths", "groups", "map" }) do
         ns.RefreshPage(key)
     end
     if ns.UpdateMiniBar then ns.UpdateMiniBar() end
@@ -675,9 +626,7 @@ function Demo.Remove()
         end
     end
     for name, p in pairs(ns.db.members) do if p.demo then ns.db.members[name] = nil end end
-    for name, r in pairs(ns.db.recipes) do if r.demo then ns.db.recipes[name] = nil end end
     for name, a in pairs(ns.db.allies or {}) do if a.demo then ns.db.allies[name] = nil end end
-    if ns.Crafting then ns.Crafting.dirty = true end
     if ns.db.play or ns.db.lvlHist then
         for i in ipairs(PEOPLE) do
             if ns.db.play then ns.db.play[nm(i)] = nil end
@@ -714,7 +663,7 @@ ns.Listen("LOGIN", function()
     if not Demo.IsActive() then return end
     ns.After(2, function()
         pcall(seedMembers)
-        -- Demo from an older Oasis version: add new sections (bank, recipes ...)
+        -- Demo from an older Oasis version: add new sections (bank and other sections)
         if (ns.db.demoVersion or 0) < DEMO_VERSION then
             ns.demoLoading = true
             local ok, err = pcall(seedStore)

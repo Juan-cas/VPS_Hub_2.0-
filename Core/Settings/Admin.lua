@@ -1905,7 +1905,7 @@ local function buildModules(f)
         table.sort(keys)
         draft.nob = table.concat(keys, ",")
         ns.RefreshPage("admin")
-    end, L["Shows e.g. new messages or orders as a number next to the name"])
+    end, L["Shows e.g. new messages as a number next to the name"])
     mp.badge:SetWidth(420)
     mp.badge:SetPoint("TOPLEFT", 14, -176)
     -- Guild options of the module (registered by the modules): scrollable below the basic settings
@@ -3256,8 +3256,8 @@ end
 ------------------------------------------------------------------------
 function Admin.InviteText(forGuild)
     local link = Admin.Cfg().dlink or ""
-    local base = forGuild and L["[VPS Hub] We use the guild addon VPS Hub (groups, crafting, events, guild bank ...)."]
-        or L["Hi! Our guild uses the addon VPS Hub (groups, crafting, events, guild bank ...)."]
+    local base = forGuild and L["[VPS Hub] We use the guild addon VPS Hub (groups, events, guild bank ...)."]
+        or L["Hi! Our guild uses the addon VPS Hub (groups, events, guild bank ...)."]
     if link ~= "" then return base .. " " .. (L["Download: %s"]):format(link) end
     return base .. " " .. L["You can find the download in the guild's Discord."]
 end

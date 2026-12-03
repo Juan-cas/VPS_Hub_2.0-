@@ -40,7 +40,6 @@ local GROUPS = {
         { key = "wantsBagHint", label = "Notify when my bags hold a wanted item", def = true },
         { key = "wantsLootHint", label = "Notify when I loot something someone wants", def = true },
         { key = "wantsGotHint", label = "Announce goal reached", def = true },
-        { key = "craftStatusToasts", label = "Updates on my orders", def = false },
     } },
     { title = "Guild life", items = {
         { key = "pollEndToast", label = "Show the result when a poll ends", def = false },

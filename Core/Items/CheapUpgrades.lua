@@ -1141,7 +1141,7 @@ ns.slash.upgradediag = function(arg)
 end
 
 ns.RegisterPage({
-    key = "cheapup", title = "VPS Upgrade", order = 4.998,
+    key = "cheapup", title = "Cheap Upgrades", order = 4.998,
     sub = "Best gear upgrade per gold for every slot, from the auction house",
     build = function(p)
         p.spec = K.Button(p, "", 230, 24, "ghost", specMenu)
@@ -1318,7 +1318,7 @@ ns.On("AUCTION_HOUSE_SHOW", function()
     ahButton:SetScript("OnClick", function() ns.ShowPage("cheapup") end)
     ahButton:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine(L["VPS Upgrade"])
+        GameTooltip:AddLine(L["Cheap Upgrades"])
         GameTooltip:AddLine(L["Best gear upgrade per gold for every slot, from the auction house"], 1, 1, 1, true)
         GameTooltip:Show()
     end)

@@ -751,7 +751,7 @@ end
 -- Criteria per player -> traffic light ("ok"/"warn"/"bad"/"wait"/"none") + tooltip lines
 local CRIT = {
     { key = "ready", label = "Ready", icon = "checklist" },
-    { key = "ench", label = "Enchants", icon = "crafting" },
+    { key = "ench", label = "Enchants", icon = "trade" },
     { key = "buffs", label = "Buffs", icon = "heart" },
     { key = "here", label = "Here", icon = "radar" },
     { key = "dura", label = "Durab.", icon = "settings" },
@@ -971,7 +971,7 @@ local ROLE_ICON = { TANK = "role_tank", HEALER = "role_heal", DAMAGER = "role_dp
 local ROLE_COL = { TANK = C.blue, HEALER = C.mint, DAMAGER = C.red }
 local TILE_DEF = {
     { "ready", "checklist", "Ready", C.mint, "Clicked Ready in the ready check.", "Ready" },
-    { "ench", "crafting", "Enchant missing", C.amber, "Players with missing enchants (from the shared profile).", "Enchant" },
+    { "ench", "trade", "Enchant missing", C.amber, "Players with missing enchants (from the shared profile).", "Enchant" },
     { "buffs", "heart", "Buffs missing", C.pink, "Players missing buffs (buff monitor).", "Buffs" },
     { "away", "radar", "Away / AFK", C.red, "Offline, dead, far away or no answer to the ready check.", "Away" },
     { "dura", "settings", "Low durability", C.blue, "Gear below 70 % (from raid preparation).", "Durability" },

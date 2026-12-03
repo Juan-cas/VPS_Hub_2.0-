@@ -16,7 +16,7 @@ Export.SCHEMA = 1
 -- these collections are exported (the rest stays in the game)
 Export.COLLECTIONS = {
     "events", "signups", "raidplan", "sres", "attend", "points", "loot",
-    "bank", "bankworth", "wants", "orders", "chronicle",
+    "bank", "bankworth", "wants", "chronicle",
     "polls", "notices", "duels",   -- 0.5.617: without bank log, votes with names, death locations, campfires
 }
 -- Profile fields that are not exported
@@ -56,7 +56,7 @@ function Export.Build()
         guild = guild or "",
         realm = realm,
         locale = GetLocale and GetLocale() or "",
-        members = {}, profiles = {}, collections = {}, crafters = {},
+        members = {}, profiles = {}, collections = {},
     }
     -- Guild roster (without officer note)
     for _, m in ipairs((ns.Radar and ns.Radar.roster) or {}) do
@@ -77,10 +77,6 @@ function Export.Build()
             for k, v in pairs(p) do if not PROFILE_SKIP[k] then c[k] = clean(v, 1) end end
             ex.profiles[name] = c
         end
-    end
-    -- Crafters: who knows which recipes
-    for name, r in pairs(db.recipes or {}) do
-        if type(r) == "table" and not r.demo then ex.crafters[name] = clean(r.profs, 1) end
     end
     -- shared collections
     for _, cname in ipairs(Export.COLLECTIONS) do

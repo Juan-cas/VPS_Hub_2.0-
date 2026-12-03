@@ -143,10 +143,6 @@ local KIND_ICON = {
 local function suggestions()
     local out = {}
     local lvl = ns.safe(UnitLevel("player")) or 0
-    if ns.Crafting and (ns.Crafting.badge or 0) > 0 then
-        out[#out + 1] = { icon = ns.ICONS.crafting, page = "crafting",
-            text = (L["%d crafting orders are waiting for you"]):format(ns.Crafting.badge) }
-    end
     if ns.Polls then
         local n = 0
         for _, p in ipairs(ns.Polls.All()) do if ns.Polls.IsOpen(p) and not next(ns.Polls.MyPick(p)) then n = n + 1 end end
@@ -4509,12 +4505,12 @@ local function addSettings()
     end)
 end
 
+local refreshGuildNews
 ns.Listen("LOGIN", function()
+    refreshGuildNews = ns.PeriodicGuildQuery("historySyncMinutes", QueryGuildNews, 10)
     addSettings()
     ns.After(10, function()
-        if QueryGuildNews then pcall(QueryGuildNews) end
         if C_Calendar and C_Calendar.OpenCalendar then pcall(C_Calendar.OpenCalendar) end
     end)
-    ns.Every(600, function() if QueryGuildNews then pcall(QueryGuildNews) end end)
 end)
-ns.Listen("MAIN_SHOWN", function() if QueryGuildNews then pcall(QueryGuildNews) end end)
+ns.Listen("MAIN_SHOWN", function() if refreshGuildNews then refreshGuildNews() end end)

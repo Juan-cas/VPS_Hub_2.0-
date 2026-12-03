@@ -23,7 +23,6 @@ D.INTERESTS = {
     { key = "level", text = "Me", sub = "My Journey, profile, bags, badges, VPS Hub rank", icon = "life", color = C.accent, group = "me" },
     { key = "group", text = "Play together", sub = "Quest partners, quest items, recruiting, campfires", icon = "groups", color = C.mint, group = "play" },
     { key = "raid", text = "Groups & Raids", sub = "Groups, dungeons, raids, loot, raid check", icon = "raid", color = C.red, group = "raid", addon = "VPSHub_GroupsRaids" },
-    { key = "trade", text = "Trade", sub = "Crafting, cheap upgrades", icon = "crafting", color = C.amber, group = "trade", addon = "VPSHub_Trade" },
     { key = "collect", text = "Convenience", sub = "Comfort helpers, map extras, game chat, upgrade search", icon = "home", color = C.blue, group = "convenience", addon = "VPSHub_Convenience" },
 }
 local function navGroup(key)
@@ -68,7 +67,6 @@ function D.Set(key, on)
         s.hiddenPages[key] = true
         s.focusHidden[key] = true
     end
-    if ns.ModuleLoader and ns.ModuleLoader.PageToggled then pcall(ns.ModuleLoader.PageToggled, key, on) end
     relayout()
 end
 -- show only the chosen interests

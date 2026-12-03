@@ -122,11 +122,33 @@ local function tone(d)
     if k:find("brs") or k:find("blackrock") then return { 0.50, 0.20, 0.10 } end
     return { C.accent2[1], C.accent2[2], C.accent2[3] }
 end
+local journalArtAliases = {
+    ["Scarlet Monastery Graveyard"] = "Scarlet Monastery: Graveyard",
+    ["Scarlet Monastery Library"] = "Scarlet Monastery: Library",
+    ["Scarlet Monastery Armory"] = "Scarlet Monastery: Armory",
+    ["Scarlet Monastery Cathedral"] = "Scarlet Monastery: Cathedral",
+    ["Dire Maul East"] = "Dire Maul: East",
+    ["Dire Maul North"] = "Dire Maul: North",
+    ["Dire Maul West"] = "Dire Maul: West",
+    ["Stratholme Main Gate"] = "Stratholme: Living",
+    ["Stratholme Service Gate"] = "Stratholme: Undead",
+}
 local function artOf(d)
-    local a = ART[d.nameEN or ""] or ART[d.key or ""]
+    local en = d.nameEN or d.key
+    local journal = _G.ForeverDungeonJournal_NS
+    local art = journal and journal.DUNGEON_HOME_ART
+    if art then
+        local key = journalArtAliases[en] or en
+        local path = art[key] or art[d.key]
+        if path then
+            local coords = journal.DUNGEON_HOME_TEXCOORD
+            return path, coords and (coords[key] or coords[d.key])
+        end
+    end
+    local a = ART[en] or ART[d.key]
     if a then return a end
-    local z = d.data and d.data.zone
-    if z then return CAM .. (KALIMDOR[z] and "loadscreen_camelot_kalimdor" or "loadscreen_camelot_easternkingdom") end
+    local z = d.data and d.data.zone or d.location
+    return CAM .. (KALIMDOR[z] and "loadscreen_camelot_kalimdor" or "loadscreen_camelot_easternkingdom")
 end
 
 -- Dungeon maps from the client: find map IDs by name (all layers), tiles of the map graphic
@@ -970,24 +992,6 @@ local function diffColor(d)
     end
     return DIFF_STOPS[1][2], heat
 end
--- Ember under the cards: red strong and fast, green weak and calm; mouseover adds a bit
-local heatCards = setmetatable({}, { __mode = "k" })
-do
-    local tick, clock = CreateFrame("Frame"), 0
-    tick:SetScript("OnUpdate", function(_, el)
-        clock = clock + (el or 0)
-        for c in pairs(heatCards) do
-            if c:IsVisible() then
-                local h, z = c.heat or 0, c.hz or 0
-                local base = 0.08 + 0.62 * h
-                local a = base
-                if animOn() then a = base * (0.7 + 0.3 * math.sin(clock * (1.2 + 2.2 * h) + (c.bx or 0) * 0.02)) end
-                c.glow:SetAlpha(math.min(1, a + 0.25 * z))
-            end
-        end
-    end)
-end
-
 -- Drop chance of an item in percent from ns.DungeonDropRate ([NPC] = { [Item] = % }); per item the highest value
 local dropIdx
 function D.DropRate(itemID)
@@ -1087,7 +1091,10 @@ local CH, GAP = 160, 12
 local function cardArt(c, z)
     if not c.hasArt then return end
     local dz = 0.03 * z
-    c.art:SetTexCoord(0.02 + dz, 0.98 - dz, 0.22 + dz * 0.75, 0.78 - dz * 0.75)
+    local tc = c.artCoords
+    local l, r, t, b = 0.02, 0.98, 0.22, 0.78
+    if tc then l, r, t, b = unpack(tc) end
+    c.art:SetTexCoord(l + dz, r - dz, t + dz * 0.75, b - dz * 0.75)
 end
 -- Card pose: z = 0 at rest, 1 hovered (image closer, name moves up and makes room for loot)
 local function cardPose(c, z)
@@ -1189,6 +1196,7 @@ local function buildCard(parent)
     c.tone = c:CreateTexture(nil, "BACKGROUND", nil, 1)
     c.tone:SetAllPoints()
     c.art = c:CreateTexture(nil, "ARTWORK")
+    c.art.ownMask = true -- animated crop requires SetTexCoord on an unmasked texture
     c.art:SetAllPoints()
     c.bigIcon = K.Icon(c, 54, nil)
     c.bigIcon:SetPoint("CENTER", 0, 16)
@@ -1207,19 +1215,7 @@ local function buildCard(parent)
     gradient(c.topShade, "VERTICAL", 0, 0.55)
     -- 0.6.311: ember pulses by difficulty (cardHeat); 0.6.318: in the card at the bottom above the image
     -- (below the map it was hidden or cut off), clipped into the corners
-    c.glow = c:CreateTexture(nil, "ARTWORK", nil, 2)
-    c.glow:SetTexture(EMBER)
-    c.glow:SetBlendMode("ADD")
-    c.glow:SetPoint("BOTTOMLEFT", 0, 0)
-    c.glow:SetPoint("BOTTOMRIGHT", 0, 0)
-    c.glow:SetHeight(120)
-    c.glow:SetAlpha(0)
-    c.heat = 0
-    heatCards[c] = true
     -- Tint by difficulty, running from the bottom
-    c.diffTint = c:CreateTexture(nil, "ARTWORK", nil, 1)
-    c.diffTint:SetPoint("BOTTOMLEFT") c.diffTint:SetPoint("BOTTOMRIGHT")
-    c.diffTint:SetHeight(70)
     K.Border(c, C.line)
     -- 0.6.306: Oasis image frame (red line, beveled corners) like all boxes; the old border line goes
     if K.BoxFrame and K.BoxFrame(c) then for _, x in ipairs(c.borders or {}) do x:Hide() end end
@@ -1229,7 +1225,7 @@ local function buildCard(parent)
         if ok and m then
             m:SetTexture(ns.MEDIA .. "skins\\card_mask", "CLAMPTOWHITE", "CLAMPTOWHITE")
             m:SetPoint("TOPLEFT", 1, -1) m:SetPoint("BOTTOMRIGHT", -1, 1)
-            for _, t in ipairs({ c.bg, c.tone, c.art, c.hov, c.shade, c.topShade, c.diffTint, c.glow }) do
+            for _, t in ipairs({ c.bg, c.tone, c.hov, c.shade, c.topShade }) do
                 if K.MaskSafe then K.MaskSafe(t) end
                 pcall(t.AddMaskTexture, t, m)
                 t.ownMask = true   -- K.ClipBox leaves them alone
@@ -1330,7 +1326,8 @@ local function fillCard(c, d)
     c.d = d
     local t = tone(d)
     c.tone:SetColorTexture(t[1], t[2], t[3], 1)
-    local art = artOf(d)
+    local art, coords = artOf(d)
+    c.artCoords = coords
     c.art:SetTexture(art)
     c.art:SetShown(art ~= nil)
     c.hasArt = art ~= nil
@@ -1350,15 +1347,8 @@ local function fillCard(c, d)
     -- 0.6.311: no more dashes at the top; color runs smoothly green > yellow > orange > red (diffColor)
     c.lvlEdge:Hide()
     c.band:Hide()
-    local hc, heat = diffColor(d)
+    local hc = diffColor(d)
     c.lvl:SetTextColor(hc[1], hc[2], hc[3])
-    if not K.Gradient(c.diffTint, "VERTICAL", { hc[1], hc[2], hc[3], 0.28 }, { hc[1], hc[2], hc[3], 0 }) then c.diffTint:SetColorTexture(hc[1], hc[2], hc[3], 0.12) end
-    c.heat = d.closed and 0 or heat
-    c.glow:SetVertexColor(hc[1], hc[2], hc[3])
-    if c.boxFrame then
-        c.boxFrame.tint = hc
-        for _, g in ipairs(c.boxFrame.glows) do g:SetVertexColor(hc[1], hc[2], hc[3], 1) end
-    end
     local info = { ups = dungeonUps(d), on = d.closed and {} or othersInRange(d), q = 0 }
     if not d.closed then info.q = questCount(d) end
     c.info = info
@@ -2041,6 +2031,7 @@ ns.RegisterPage({
         dv.tone = banner:CreateTexture(nil, "BACKGROUND")
         dv.tone:SetAllPoints()
         dv.art = banner:CreateTexture(nil, "ARTWORK")
+        dv.art.ownMask = true -- this texture uses the journal crop
         dv.art:SetAllPoints()
         dv.art:SetTexCoord(0, 1, 0.30, 0.64)
         local shade = banner:CreateTexture(nil, "ARTWORK", nil, 2)
@@ -2097,7 +2088,7 @@ ns.RegisterPage({
         dv.lfg = K.Button(banner, L["Create group"], 120, 24, "primary", function()
             local d = D.Get(S.dungeon)
             if d and ns.Groups then
-                ns.Groups.Start(d.name, nil, true)
+                ns.Groups.Start(d.name, nil, true, nil, nil, true)
                 ns.ShowPage("groups")
             end
         end)
@@ -3209,8 +3200,9 @@ ns.RegisterPage({
         local t = tone(d)
         dv.tone:SetColorTexture(t[1], t[2], t[3], 1)
         dv.bannerLine:SetColorTexture(t[1] * 0.6 + 0.3, t[2] * 0.6 + 0.3, t[3] * 0.6 + 0.3, 0.9)
-        local art = artOf(d)
+        local art, coords = artOf(d)
         dv.art:SetTexture(art)
+        dv.art:SetTexCoord(unpack(coords or { 0, 1, 0.30, 0.64 }))
         dv.art:SetShown(art ~= nil)
         dv.title:SetText(d.name)
         if D.LoadLoot then pcall(D.LoadLoot, d) end

@@ -1086,7 +1086,9 @@ ns.Listen("LOGIN", function()
         if type(r) ~= "table" or (not r.demo and ns.now() - (r.u or 0) > KEEP) then c[id] = nil end
     end
     ns.After(20, function() GM.Share(true) end)
-    ns.After(30, function() pcall(GM.CheckNew) end)
+    ns.After(30, function()
+        ns.RunWork("GearMatch.loginNotice", function(tick) GM.CheckNew(tick) end)
+    end)
     local D = ns.Demo
     if D and not D.gmHooked then
         D.gmHooked = true

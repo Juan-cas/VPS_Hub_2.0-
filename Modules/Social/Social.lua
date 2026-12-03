@@ -1449,7 +1449,7 @@ local socialPage = {
     refresh = function(p)
         local view = p.fixed or ((view == "allies") and "quests" or view)
         local partners = Social.Partners()
-        local near = Social.Near()
+        local near = view == "near" and Social.Near() or {}
         importBlizzard()
         local allies = Social.Allies()
         local counts = { quests = #Social.PartnersByName(partners), near = #near, allies = #allies }

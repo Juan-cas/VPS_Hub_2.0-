@@ -47,7 +47,7 @@ local main, current
 
 -- own icons (game-icons.net, CC BY 3.0 - see Media\\icons\\CREDITS.txt), white, tinted in game
 local ICONS = {}
-for _, k in ipairs({ "radar", "crafting", "wants", "groups", "camp", "raid", "chronicle", "map", "polls", "home", "bank", "deaths", "social", "dungeons", "badges", "settings" }) do ICONS[k] = M .. "icons\\" .. k end
+for _, k in ipairs({ "radar", "wants", "groups", "camp", "raid", "chronicle", "map", "polls", "home", "bank", "deaths", "social", "dungeons", "badges", "settings" }) do ICONS[k] = M .. "icons\\" .. k end
 ICONS.admin = M .. "icons\\admin"
 ICONS.trade = M .. "icons\\stats"
 ICONS.chat = M .. "icons\\badges\\chat"
@@ -80,7 +80,7 @@ ns.RETIRED_PAGES = { chat = true, community = true, deaths = true, rares = true,
 function ns.RegisterPage(def)
     if ns.RETIRED_PAGES[def.key] then def.visible = function() return false end end
     if def.key == "macros" or def.key == "console" or def.key == "talents" then def.visible = function() return false end end   -- shown inside "utilities"
-    def.module = def.module or ns.currentModule   -- 0.6.612: hide in the sidebar = module off (ModuleLoader.PageToggled)
+    def.module = def.module or ns.currentModule
     pages[def.key] = def
     table.insert(pageOrder, def)
     table.sort(pageOrder, function(a, b) return a.order < b.order end)
@@ -93,7 +93,7 @@ function ns.HideMain() if main then main:Hide() end end
 function ns.PageDef(key) return pages[key] end
 -- without guild: these pages need a guild and disappear from the navigation (notice instead of an empty page)
 local GUILD_ONLY = { radar = true, chat = true, chronicle = true, polls = true, bank = true, raid = true, raidcheck = true,
-    raidboard = true, raidprep = true, raidtime = true, softres = true, wipes = true, groups = true, crafting = true, trade = true,
+    raidboard = true, raidprep = true, raidtime = true, softres = true, wipes = true, groups = true, trade = true,
     wants = true, camp = true, deaths = true, admin = true, officer = true, map = true, gearmatch = true, questitems = true,
     lockouts = true, rares = true }
 function ns.InGuild() return not IsInGuild or IsInGuild() and true or false end
@@ -190,7 +190,7 @@ function ns.SetNavBadge(key, text)
 end
 -- sum of all news ("3", "@2", "!1", "99+") -> number, mentioned?, list for the tooltip
 -- 0.5.569: without "all" only what was NEWLY added since the page was last viewed counts (bubble on minimap button/top bar
--- never disappeared before: open groups, orders, wish list are permanent counters). Hidden pages don't count.
+-- never disappeared before: open groups and wish list are permanent counters). Hidden pages don't count.
 function ns.NotifyTotal(all)
     local total, mention, lines = 0, false, {}
     local ack = ns._glowAck or {}
@@ -370,7 +370,7 @@ local HUBS = {
     raid = { "raid", "loot", "softres", "lootrules", "lockouts" },
     tactics = { "tactics", "raidboard", "raidprep", "buffs", "wipes" },
     raidlead = { "raidlead", "raidprepteam", "raidcheck", "raidtime" },
-    -- Trade: crafting stays its own item; market, wish list and upgrade exchange share one
+    -- Trade groups market, wish list and upgrade exchange
     trade = { "trade", "wants", "gearmatch" },
     -- 0.6.443: developer and error reports in one navigation item
     dev = { "dev", "bugs" },
@@ -378,7 +378,7 @@ local HUBS = {
     board = { "board", "goals" },
 }
 -- name of the navigation item or the first tab, if it should differ from the page title
-local HUB_NAV = { admin = "Administrator", raid = "Events", raidlead = "Raid leadership", kader = "Raid roster|navigation", tactics = "Raid preparation", trade = "Market & wishes", crafting = "VPS Crafting" }
+local HUB_NAV = { admin = "Administrator", raid = "Events", raidlead = "Raid leadership", kader = "Raid roster|navigation", tactics = "Raid preparation", trade = "Market & wishes" }
 local function navLabel(key)
     local label = L[key]
     return (label:gsub("|navigation$", ""))
@@ -393,11 +393,10 @@ function ns.HubOf(key) return HUB_OF[key] end
 -- Sections only group navigation. Each destination retains its own page and any inner tabs.
 local SECTIONS = {   -- VPS: 7 areas by player activity, each = one sidebar entry + tabs on top (OneForAll-style)
     { key = "start", text = "Start", pages = { "board", "home" } },
-    { key = "me", text = "My character", pages = { "insta", "cheapup", "bags" } },
+    { key = "me", text = "My character", pages = { "insta", "bags" } },
     { key = "play", text = "Dungeons & groups", pages = { "dungeons", "groups", "party", "social", "questitems" } },
     { key = "raid", text = "Raid|navigation", pages = { "raid", "kader", "tactics", "fight", "raidlead" } },
     { key = "guild", text = "Guild", pages = { "radar", "polls", "bank", "admin" } },
-    { key = "trade", text = "Professions", pages = { "crafting" } },
     { key = "help", text = "Help & settings", pages = { "gamehelp", "notices", "modules", "uiscale" } },
 }
 local SECTION_BY_KEY, SECTION_OF = {}, {}
@@ -438,7 +437,7 @@ local function hubStrip(hub, key, offset)
         s:SetPoint("TOPLEFT", 0, 0)
         s:SetPoint("TOPRIGHT", 0, 0)
         s:SetHeight(HUB_TABS_H)
-        s.seg = K.Segments(s, items, function(k) ns.ShowPage(k) end, nil, { size = 14, pad = 30 })
+        s.seg = K.Segments(s, items, function(k) ns.ShowPage(k) end, nil, { size = 14, pad = 30, contrast = true })
         s.seg:SetPoint("TOPLEFT", 0, -4)
         s.line = K.Divider(s)
         s.line:SetPoint("BOTTOMLEFT", 0, 4)
@@ -478,7 +477,7 @@ local function sectionStrip(section, key)
     local signature = table.concat(keys, ",")
     local strip = main.sectionStrips[section.key]
     if not strip or strip.signature ~= signature then
-        strip = K.Segments(main.content, items, function(k) ns.ShowPage(k) end, nil, { size = 13, pad = 17 })
+        strip = K.Segments(main.content, items, function(k) ns.ShowPage(k) end, nil, { size = 14, pad = 17, contrast = true })
         strip:SetPoint("TOPLEFT", main.content, "TOPLEFT", 0, -4)
         strip.signature = signature
         main.sectionStrips[section.key] = strip
@@ -528,6 +527,7 @@ function ns.SoundifySoon()
     if ns.Debounce then ns.Debounce("vpsSoundify", 0.5, function() if main and main:IsShown() and K.SoundifyTree then K.SoundifyTree(main) end end) end
 end
 local function showPage(key)
+    if key == "crafting" then key = "cheapup" end -- old links
     ns.SoundifySoon()
     if key == "utilities" then key = "console" end
     if key == "macros" or key == "talents" or key == "console" or (key == "recommendedaddons" and ns.PageVisible(key)) then
@@ -1620,11 +1620,11 @@ end
 -- navigation groups (collapsible, state is remembered)
 local NAV_GROUPS = {
     { key = "start", text = "Start", pages = { "board", "home" } },
-    { key = "me", text = "My character", pages = { "insta", "cheapup", "bags" } },
+    { key = "me", text = "My character", pages = { "insta", "bags" } },
     { key = "play", text = "Dungeons & groups", pages = { "dungeons", "groups", "party", "social", "questitems" } },
     { key = "raid", text = "Raid|navigation", addon = "VPSHub_GroupsRaids", color = { 0.95, 0.5, 0.4 }, pages = { "raid", "kader", "tactics", "fight", "raidlead" } },
     { key = "guild", text = "Guild", pages = { "radar", "polls", "bank", "admin" } },
-    { key = "trade", text = "Professions", addon = "VPSHub_Trade", color = { 0.95, 0.78, 0.35 }, pages = { "crafting" } },
+    { key = "upgradenav", text = "", pages = { "cheapup" }, nohead = true },
     { key = "help", text = "Help & settings", pages = { "gamehelp", "notices", "modules", "uiscale" } },
     { key = "guidenav", text = "", pages = { "guide" }, nohead = true },   -- VPS: guide as its own sidebar entry
     { key = "dev", text = "Developer", pages = { "dev", "bugs" } },   -- only visible in developer mode

@@ -5,74 +5,68 @@ local K, L, C = ns.K, ns.L, ns.K.C
 
 local GUIDES = {
     {
-        title = "Primeros pasos",
+        title = "Getting started",
         items = {
-            { title = "Abrir VPS Hub", text = "Escribe /vps o /vpshub, o pulsa el botón del minimapa. No hace falta usar todos los módulos: consulta lo que necesites y activa solo los avisos que quieras." },
-            { title = "Cómo moverte", text = "El lateral tiene 7 áreas: Inicio, Mi personaje, Mazmorras y grupos, Banda, Hermandad, Profesiones y Ayuda y ajustes. Al entrar en un área, arriba salen sus páginas; algunas páginas tienen además sus propias pestañas. Usa el buscador del lateral para ir directo a una página." },
-            { page = "modules", title = "Muestra solo lo que usas", text = "En Ayuda y ajustes → Módulos puedes ocultar o volver a mostrar cada página. Si apagas todas las páginas de un módulo, deja de cargarse tras /reload y el addon usa menos memoria." },
-            { title = "¿Vienes a por algo concreto?", text = "Una misión o entrada → Mazmorras. Completar un grupo → Buscar grupo. Un encantamiento → VPS Crafting. Apuntarte a una banda → Banda → Eventos. Votar → Hermandad → Encuestas." },
-            { title = "Datos compartidos", text = "Mucha información viene de lo que otros miembros con el addon han registrado y sincronizado. Si algo falta, puede que nadie lo haya compartido aún. Los mandos de raid y oficiales ven acciones extra." },
+            { title = "Open VPS Hub", text = "Type /vps or /vpshub, or click the minimap button. Use the sections you need and enable the notifications you want." },
+            { title = "Navigation", text = "The sidebar has seven sections. Opening a section shows its pages across the top. Some pages have their own tabs. Use sidebar search to jump to a page." },
+            { page = "modules", title = "Show the pages you use", text = "In Help and settings, open Modules to show or hide pages, manage optional modules, and choose a background refresh frequency." },
+            { title = "Looking for something specific?", text = "For quests and entrances, open Dungeons. For a party, use Group Finder. To sign up for a raid, open Events under Raid. To vote, open Polls under Guild." },
+            { title = "Shared information", text = "Much of the information comes from members who have shared data through the addon. Raid leaders and officers have additional actions." },
         },
     },
     {
-        title = "Inicio",
+        title = "Home",
         items = {
-            { page = "board", title = "Tablón", text = "Notas de la hermandad: buscar u ofrecer algo, avisar de una fecha o compartir información que no debe perderse en el chat. La pestaña Objetivos muestra proyectos compartidos con pasos y materiales; registra tus aportaciones." },
-            { page = "home", title = "Panel", text = "Resumen de actividad de la guild y accesos rápidos. Úsalo para ver qué hay de nuevo y entra al módulo correspondiente para apuntarte o gestionar algo." },
+            { page = "board", title = "Noticeboard", text = "Post guild messages about requests, offers, or dates. The Goals tab lists shared projects, their steps and materials, and lets you record contributions." },
+            { page = "home", title = "Dashboard", text = "See guild activity and shortcuts. Open the relevant page to sign up or manage an activity." },
         },
     },
     {
-        title = "Mi personaje",
+        title = "My character",
         items = {
-            { page = "insta", title = "Perfil", text = "Tu ficha: Estadísticas, Diario, Logros (rango y recompensas de VPS Hub, no es tu rango de hermandad), Aventura, Tareas semanales y Habilidades (profesiones y reputación)." },
-            { page = "cheapup", title = "Mejoras baratas (VPS Upgrade)", text = "Abre la Casa de Subastas y pulsa Escanear subastas. Elige especialización, pon un tope de oro (0 = sin límite) y mira alternativas por ranura, mejora y precio. Antes de comprar verifica precio y sufijo exacto: dos piezas con el mismo nombre pueden tener estadísticas distintas. /vps mejoras abre la página." },
-            { page = "bags", title = "Bolsas y alts", text = "Busca un objeto en bolsas y bancos de todos tus personajes. Es una foto guardada: entra con cada alt y abre su banco para actualizarla." },
+            { page = "insta", title = "Profile", text = "Your character profile includes stats, journal, achievements, adventures, weekly tasks, professions and reputation. VPS Hub rank and rewards are separate from guild rank." },
+            { page = "cheapup", title = "Cheap Upgrades", text = "Open the Auction House and scan. Select a specialization, optionally set a price limit, and compare upgrades by slot, improvement and price. Check the exact price and suffix before buying. /vps mejoras opens this page." },
+            { page = "bags", title = "Bags and alts", text = "Find items across your characters’ bags and banks. Log in on each alt and open its bank to refresh its saved inventory." },
         },
     },
     {
-        title = "Mazmorras y grupos",
+        title = "Dungeons and groups",
         items = {
-            { page = "dungeons", title = "Mazmorras", text = "Ficha de cada instancia: nivel, jefes, botín (por jefe o todo junto), misiones con requisitos e inicio/entrega, y mapa. El botón de grupo lleva al buscador; el de evento abre Banda. Grupo = jugar ahora; evento = convocar con fecha." },
-            { page = "groups", title = "Buscar grupo", text = "Elige categoría (Mazmorras, Bandas, Misiones, Más), define tu rol y pide hueco. Una solicitud no te mete en el grupo: espera la invitación. Para organizar: Crear grupo, revisa solicitudes, invita y cierra el anuncio al completar." },
-            { page = "party", title = "Mi grupo", text = "Tu grupo real: integrantes, datos de personaje y misiones en común. Puedes pedir que alguien comparta una misión. Según módulos, también Bendiciones para paladines y tiradas." },
-            { page = "social", title = "Misiones juntos", text = "Miembros con tus mismas misiones, por misión o por persona. Susúrrales para agruparos; abrir la ficha no forma el grupo. Puedes recibir un aviso cuando alguien acepta tu misión." },
-            { page = "questitems", title = "Objetos de misión", text = "Busca quién ofrece el objeto que necesitas o marca con qué puedes ayudar. Comprueba que se pueda comerciar: el addon no puede enviar objetos ligados." },
+            { page = "dungeons", title = "Dungeons", text = "View levels, bosses, loot, quests, requirements and maps. The group button opens Group Finder. Use Events to schedule a run." },
+            { page = "groups", title = "Group finder", text = "Choose a category and role, request a spot, and wait for an invitation. To host, create a group, review requests, invite players and close the listing when full." },
+            { page = "party", title = "My group", text = "See your current party and shared quests. Ask a member to share a quest. Paladin blessings and rolls may also be available." },
+            { page = "social", title = "Quest together", text = "Find guild members on the same quests and whisper them to form a party. You can receive a notification when someone accepts the same quest." },
+            { page = "questitems", title = "Quest items", text = "Find people who offer a quest item or mark items you can share. Check whether the item is tradeable before arranging a trade." },
         },
     },
     {
-        title = "Banda",
+        title = "Raid",
         items = {
-            { page = "raid", title = "Eventos", text = "Abre una convocatoria, revisa fecha, instancia y plazas y apúntate con tu rol. Apuntarse no garantiza plaza. Pestañas: Botín (quién recibió qué), Reservas (soft reserve), Reglas del reparto e IDs (bloqueos de tus personajes)." },
-            { page = "kader", title = "Plantilla de banda", text = "Equipos fijos con titulares, suplentes y ausencias. Marca si faltarás a una fecha. No sustituye apuntarse al evento." },
-            { page = "tactics", title = "Preparación", text = "Tácticas por jefe y rol, mapa táctico con posiciones, tu control personal (consumibles, resistencias, durabilidad), monitor de bufos e informes de intentos y wipes." },
-            { page = "fight", title = "Ranking de combate", text = "Daño, sanación y daño recibido registrados. Sirve para comparar o revisar un combate; depende de lo que se haya registrado." },
-            { page = "raidlead", title = "Liderazgo de banda", text = "Solo con permisos: nuevo evento, distribución de botín, formación de grupos (10/20/40), puntos, revisión de plantilla, comprobación de banda y hora de banda. Flujo: hora → evento → inscripciones → formación → preparación → reparto." },
+            { page = "raid", title = "Events", text = "Open an event, check the date, instance and spots, then sign up with your role. A signup requests a spot. Loot, soft reserves, rules and lockouts have their own tabs." },
+            { page = "kader", title = "Raid roster", text = "Manage fixed teams, starters, substitutes and absences. Sign up for individual events as usual." },
+            { page = "tactics", title = "Preparation", text = "Review tactics by boss and role, the tactics map, personal readiness, buffs and attempt reports." },
+            { page = "fight", title = "Combat rankings", text = "Review recorded damage, healing and damage taken. The figures depend on the combat data available." },
+            { page = "raidlead", title = "Raid leadership", text = "With permission, create events, assign groups, manage loot and points, and check raid readiness." },
         },
     },
     {
-        title = "Hermandad",
+        title = "Guild",
         items = {
-            { page = "radar", title = "Miembros", text = "Roster con conectados, búsqueda por nombre, zona o profesión, y perfiles con personajes, profesiones e insignias según lo compartido." },
-            { page = "polls", title = "Encuestas", text = "Abre una encuesta activa y vota; cada jugador cuenta una vez. Quien tenga permiso crea preguntas de hasta seis opciones, con voto secreto si quiere. El voto mide interés; la inscripción a raids va en Eventos." },
-            { page = "bank", title = "Banco de hermandad", text = "Pestañas, búsqueda, existencias y movimientos registrados. Es una consulta: para sacar o meter usa el banco del juego." },
-            { page = "admin", title = "Gestión", text = "Solo oficiales: herramientas de administración de la hermandad y del addon." },
+            { page = "radar", title = "Members", text = "Browse guild members and shared profiles. Search by name, zone or profession." },
+            { page = "polls", title = "Polls", text = "Open an active poll and cast one vote. Authorized users can create polls with up to six options and enable secret voting. Use Events to sign up for raids." },
+            { page = "bank", title = "Guild bank", text = "Browse guild bank tabs, stocks and activity. Use the in-game bank to deposit or withdraw." },
+            { page = "admin", title = "Management", text = "Guild and addon administration tools are available to officers." },
         },
     },
     {
-        title = "Profesiones",
+        title = "Help and settings",
         items = {
-            { page = "crafting", title = "VPS Crafting", text = "Busca una receta u objeto y mira quién la conoce, si está conectado y qué materiales hacen falta. Haz el pedido desde la receta; el intercambio se acuerda en el juego. Si eres artesano, abre cada profesión una vez para que se lea tu catálogo." },
-        },
-    },
-    {
-        title = "Ayuda y ajustes",
-        items = {
-            { page = "gamehelp", title = "Ayudas de juego", text = "Opciones de Misiones, Comodidad (vendedor, reparación…), Chat del juego, Consola (ajustes del cliente con valor sugerido), Macros y Talentos por especialización." },
-            { page = "notices", title = "Notificaciones", text = "Activa solo los avisos que quieras: conexiones, grupos y raids, botín, comercio, encuestas y objetivos. Para ir tranquilo, deja los recordatorios de raid y los pedidos." },
-            { page = "modules", title = "Módulos", text = "Muestra u oculta cada página del hub. Lo que ocultas desaparece del lateral y de las pestañas; puedes volver a activarlo cuando quieras." },
-            { page = "uiscale", title = "Interfaz", text = "Escala de toda la interfaz por debajo del mínimo de WoW (hasta 40%), tamaño de cada barra o ventana, presets VPS en un clic y un texto para compartir tu configuración." },
-            { title = "Ajustes", text = "El engranaje abre los ajustes: aspecto, ventana, minimapa, sonidos, privacidad y rendimiento. Un ajuste personal no cambia el de toda la hermandad. Usa /reload si la interfaz lo pide." },
-            { title = "Si algo va lento", text = "Escribe /vps perf 60 y sigue jugando un minuto: el addon mide qué parte tarda más y lo guarda para poder revisarlo." },
+            { page = "gamehelp", title = "Game helpers", text = "Find quest, vendor, repair, game chat and client options, plus macros and talent builds." },
+            { page = "notices", title = "Notifications", text = "Choose notifications for logins, groups, raids, loot, trade, polls and goals." },
+            { page = "modules", title = "Modules", text = "Show or hide pages independently of optional modules. Module changes take effect after reloading." },
+            { page = "uiscale", title = "Interface", text = "Set the global scale as low as 40%, adjust individual UI elements, apply a preset or share your settings." },
+            { title = "Settings", text = "Use the gear icon for appearance, windows, minimap, sound, privacy and performance settings. These settings are personal." },
+            { title = "If things feel slow", text = "Type /vps perf 60 and play for a minute to record a performance sample." },
         },
     },
 }
@@ -107,8 +101,8 @@ local function layout(p, width)
 end
 
 ns.RegisterPage({
-    ["key"] = "guide", title = "Guía", order = 4.99,
-    ["sub"] = "Cómo usar VPS Hub",
+    ["key"] = "guide", title = "Addon Guide", order = 4.99,
+    ["sub"] = "How to use VPS Hub",
     build = function(p)
         local scroll = CreateFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
         scroll:SetPoint("TOPLEFT", 0, 0)
@@ -136,7 +130,7 @@ ns.RegisterPage({
                 row.text:SetWordWrap(true)
                 row.text:SetText(L[item.text])
                 if item.page then
-                    row.open = K.Button(row, L["Abrir"], 76, 24, "ghost", function() ns.ShowPage(item.page) end)
+                    row.open = K.Button(row, L["Open"], 76, 24, "ghost", function() ns.ShowPage(item.page) end)
                     row.open:SetPoint("TOPRIGHT", -PAD, -10)
                     row.page = item.page
                 end

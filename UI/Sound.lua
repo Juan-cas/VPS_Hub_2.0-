@@ -63,7 +63,6 @@ Sound.EVENTS = {
     { key = "alert", text = "Important announcement", def = "alarm" },
     { key = "request", text = "Request to join your group", def = "huh" },
     { key = "group", text = "New group search in the guild", def = "ni_ton" },
-    { key = "order", text = "Crafting order for you", def = "muenze" },
     { key = "wants", text = "Wishlist / offers", def = "muenze" },
     { key = "event", text = "New event", def = "trommel" },
     { key = "loot", text = "Loot award in raid", def = "wow_raidwarn" },

@@ -4,7 +4,7 @@
 local ADDON, ns = ...
 local L = ns.L
 VPSHub = ns
-ns.version = "2.4.0-beta.9"
+ns.version = "2.4.0-beta.14"
 ns.versionDate = "02.12.2026"
 ns.SUPPORT_URL = ""   -- Link for "Copy report" (e.g. Discord invite); empty = text only
 ns.WAGO_ID = ""       -- Wago project ID for Wago Analytics (empty = off)   -- Version date: update with EVERY new version (update notice in guild chat)
@@ -800,6 +800,33 @@ function ns.Every(sec, fn)
         if not ok then ns.err("Ticker", e) end
     end)
 end
+-- Cadences cover periodic background reads only. Direct actions and protocol repair bypass them.
+function ns.BackgroundMinutes(key)
+    local settings = ns.db.settings
+    local mode = settings.syncCadence
+    if mode == "frequent" then return 5 end
+    if mode == "low" then return 30 end
+    if mode == "custom" then
+        local minutes = tonumber(settings[key]) or 15
+        if minutes == minutes then return math.max(5, math.min(30, math.floor(minutes))) end
+    end
+    return 15
+end
+
+function ns.PeriodicGuildQuery(key, query, initialDelay)
+    local last
+    local function run()
+        if IsInGuild() and query and pcall(query) then last = GetTime() end
+    end
+    ns.After(initialDelay, run)
+    ns.After(math.random(1, 15), function()
+        ns.Every(60, function()
+            if not last or GetTime() - last >= ns.BackgroundMinutes(key) * 60 - 1 then run() end
+        end)
+    end)
+    return run
+end
+
 -- Performance measurement (0.5.528): /vps leistung -> 60 s of CPU time per Oasis function (events, timers)
 do
     local src = setmetatable({}, { __mode = "k" })
@@ -1132,7 +1159,7 @@ local function initDB()
     -- VPS 2.0.1: fewer notices out of the box - optional notices start off (once also for existing installs)
     if db.settings.vpsQuietNotices2 == nil then
         db.settings.vpsQuietNotices, db.settings.vpsQuietNotices2 = true, true
-        for _, k in ipairs({ "deathToasts", "wantAlarm", "chrToastLevels", "campOwnToast", "pollEndToast", "craftStatusToasts", "cheerRoster", "welcomeNew", "entrancePopup", "campToasts" }) do db.settings[k] = false end
+        for _, k in ipairs({ "deathToasts", "wantAlarm", "chrToastLevels", "campOwnToast", "pollEndToast", "cheerRoster", "welcomeNew", "entrancePopup", "campToasts" }) do db.settings[k] = false end
     end
     -- 0.5.740: sharing quests should just work - turn off declining shared quests once (default was never on; whoever deliberately
     -- turns it back on keeps it). Group, raid and guild are never declined anyway.
@@ -1168,17 +1195,35 @@ local function initDB()
         if st.uiFont == nil or st.uiFont == "arialn" then st.uiFont = "inter" end
     end
     db.members = db.members or {}      -- Member profiles (shared via addon)
-    db.recipes = db.recipes or {}      -- [name] = { hash, u, profs = { [prof] = { [id] = name } } }
-    db.store = db.store or {}          -- replicated collections (orders, events, chronicle ...)
+    db.store = db.store or {}          -- replicated guild collections
     db.chars = db.chars or {}
     db.meta = db.meta or { lastSync = 0 }
+    -- Retire the shared recipe exchange, preserving personal profession levels and rewards.
+    db.recipes, db.reagents, db.ordersHidden, db.store.orders = nil, nil, nil, nil
+    for _, snapshot in pairs({ export = db.export, localExport = db.localExport }) do
+        if type(snapshot) == "table" then
+            snapshot.recipes, snapshot.crafters = nil, nil
+            if type(snapshot.collections) == "table" then snapshot.collections.orders = nil end
+            if type(snapshot.counts) == "table" then snapshot.counts.orders = nil end
+        end
+    end
+    for _, character in pairs(db.chars) do
+        if type(character) == "table" then character.recipes, character.craftFav = nil, nil end
+    end
+    for _, profile in pairs(db.members) do
+        if type(profile) == "table" then profile.rh = nil end
+    end
+    for _, key in ipairs({ "professionSyncMinutes", "craftBadge", "craftStatusToasts", "tipCrafters", "tipReagent", "crOffMod", "crBdgMax" }) do st[key] = nil end
+    for _, key in ipairs({ "hiddenPages", "pageMeta", "pageOpts", "lastVisit", "seenPages" }) do
+        if type(st[key]) == "table" then st[key].crafting = nil end
+    end
+    if type(st.modOff) == "table" then st.modOff.VPSHub_Crafting, st.modOff.VPSHub_Handwerk = nil, nil end
     ns.db = db
     local me = ns.me()
     if me then
         db.chars[me] = db.chars[me] or {}
         local c = db.chars[me]
         c.milestones = c.milestones or {}
-        c.recipes = c.recipes or {}
         ns.char = c
     end
 end
@@ -1223,7 +1268,7 @@ local function start()
     if not ns.me() then return false end
     if not ns.char then initDB() end
     if not ns.char then return false end
-    for _, t in ipairs({ ns.db.chars, ns.db.recipes, ns.db.members }) do
+    for _, t in ipairs({ ns.db.chars, ns.db.members }) do
         for name in pairs(t) do
             if not validName(ns.short(name)) then t[name] = nil end
         end

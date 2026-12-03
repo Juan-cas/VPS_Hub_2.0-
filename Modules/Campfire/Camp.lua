@@ -184,20 +184,10 @@ function Camp.BuffName(e)
     return e.name or "?"
 end
 
--- Crafters: from the shared recipes (name contains recipe or buff name)
--- returns list + profession ID of the first matching recipe
+-- Makers listed manually on this buff.
 function Camp.Makers(entry)
-    local q = ((entry.recipe or "") ~= "" and entry.recipe or Camp.BuffName(entry)):lower()
-    local out, prof = {}, nil
+    local out = {}
     if entry.makers then for m in tostring(entry.makers):gmatch("[^,]+") do out[ns.fullName(m)] = true end end
-    if ns.Crafting then
-        for _, e in ipairs(ns.Crafting.Index()) do
-            if e.name:lower():find(q, 1, true) then
-                prof = prof or e.prof
-                for _, m in ipairs(e.crafters) do out[m] = true end
-            end
-        end
-    end
     local list = {}
     for m in pairs(out) do list[#list + 1] = m end
     local on = ns.Radar and ns.Radar.IsOnline
@@ -206,7 +196,7 @@ function Camp.Makers(entry)
         if oa ~= ob then return oa > ob end
         return a < b
     end)
-    return list, prof
+    return list
 end
 
 local function onlineCount(list)
@@ -549,7 +539,7 @@ ns.RegisterPage({
         p.home:SetPoint("BOTTOMRIGHT")
         p.cards = {}
         -- Tiles like on the other pages (number counts up, colored edge)
-        local TD = { { ns.ICONS.camp, "Fires burning", C.red }, { ns.ICONS.crafting, "Buffs in catalog", C.amber },
+        local TD = { { ns.ICONS.camp, "Fires burning", C.red }, { ns.ICONS.trade, "Buffs in catalog", C.amber },
             { ns.ICONS.social, "Active buffs (guild)", C.mint }, { ns.ICONS.badges, "Your catalog buffs", C.blue } }
         for i, d in ipairs(TD) do
             local c = K.HudTile(p.home, d[1], L[d[2]], d[3])

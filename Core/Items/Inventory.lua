@@ -2,7 +2,7 @@
 -- Modified for VPS Hub, an independent fork of OASIS 0.6.715 (2026-11-30).
 -- Oasis: bags & alts (like Bagnon/Altoholic) - "Where is my linen cloth?"
 -- Each character remembers its bags and bank (only on this account, nothing is sent).
--- Search across all your own chars + guild bank, line in the item tooltip, stock in the crafting exchange.
+-- Search across all your own chars + guild bank, line in the item tooltip, inventory across characters.
 local ADDON, ns = ...
 local L = ns.L
 local K, C = ns.K, ns.K.C
@@ -119,7 +119,7 @@ function Inv.Where(itemID)
     local gb = ns.GuildBank and ns.GuildBank.Count and ns.GuildBank.Count(itemID) or 0
     return out, total, gb
 end
--- Stock on your OTHER chars (for the crafting exchange)
+-- Stock on your other characters
 function Inv.OtherCount(itemID)
     local n = 0
     for who, e in pairs(db()) do
@@ -215,8 +215,8 @@ local OTHER = { 11, "Miscellaneous", { 0.6, 0.6, 0.65 } }
 -- Filter tabs: the most important groups, rest under Other
 local FILTERS = { { key = 0, text = "All" }, { key = 50, text = "Guild needs" }, { key = 1, text = "Weapons" }, { key = 2, text = "Armour" }, { key = 3, text = "Consumables" },
     { key = 4, text = "Crafting" }, { key = 7, text = "Quest" }, { key = 99, text = "Miscellaneous" } }
--- 0.6.524: what does the guild need from what you have? Wanted list, others' quest items, open crafting orders
--- [itemID] = { { who, kind = "want"|"quest"|"order", text }, ... } - computed once per page build
+-- 0.6.524: what does the guild need from what you have? Wanted list, others' quest items
+-- [itemID] = { { who, kind = "want"|"quest", text }, ... } - computed once per page build
 function Inv.GuildNeeds()
     local out = {}
     local function add(id, e) if id and id > 0 then out[id] = out[id] or {} table.insert(out[id], e) end end
@@ -232,12 +232,9 @@ function Inv.GuildNeeds()
             for id, list in pairs(m) do for _, e in ipairs(list) do add(id, { who = e.who, kind = "quest", text = e.title }) end end
         end
     end
-    for _, o in ipairs(Store and Store.List("orders") or {}) do
-        if o.status == "open" and o.from and not ns.isMe(o.from) then add(tonumber(o.item), { who = o.from, kind = "order", text = o.qty and ("x" .. o.qty) or nil }) end
-    end
     return out
 end
-local NEED_KIND = { want = "Wanted", quest = "Quest", order = "Order" }
+local NEED_KIND = { want = "Wanted", quest = "Quest" }
 local function needText(list)
     local parts = {}
     for i, e in ipairs(list) do
@@ -628,7 +625,7 @@ ns.RegisterPage({
         end
         if #out > 0 and #shown == 0 then
             em.t:SetText(catFilter == 50 and L["Nobody needs any of this right now"] or L["Nothing in this category"])
-            em.d:SetText(catFilter == 50 and L["Items from the wanted list, other members' quest items and open crafting orders show up here."] or L["Choose another category."])
+            em.d:SetText(catFilter == 50 and L["Items from the wanted list and other members' quest items show up here."] or L["Choose another category."])
         end
         -- Notice bar: how many items the guild currently needs (click = filter)
         p.needBar:SetShown(nNeed > 0 and catFilter ~= 50)

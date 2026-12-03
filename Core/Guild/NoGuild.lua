@@ -100,7 +100,7 @@ function NoGuild.Fill(p)
                 function() ns.ShowPage("dungeons") end),
         }
         p.find = card(p, "groups", C.amber, L["Find a guild"],
-            L["With a guild you also get the member list, chronicle, raids, crafting and more. WoW's guild finder helps - or ask in trade chat."],
+            L["With a guild you also get the member list, chronicle, raids and more. WoW's guild finder helps - or ask in trade chat."],
             L["Open guild finder"], function() NoGuild.OpenFinder() end)
         p.find:SetHeight(96)
         -- 0.6.527: apply directly to a guild using Oasis (recruitment folder)

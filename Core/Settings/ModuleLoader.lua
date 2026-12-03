@@ -25,7 +25,6 @@ M.LIST = {
     { cat = "Guild and group", addon = "VPSHub_Upgrades", title = "Upgrade finder", icon = "wants", desc = "Tradeable guild gear that would be an upgrade for you" },
     { cat = "Guild and group", addon = "VPSHub_Talents", title = "Talents", icon = "profile", desc = "View talents of guild members and inspected players" },
     { cat = "Guild and group", addon = "VPSHub_Discord", title = "Discord", icon = "speaker", desc = "Discord bridge and the guild's voice channel" },
-    { cat = "Guild and group", addon = "VPSHub_Crafting", title = "Crafting", icon = "crafting", desc = "Who can craft what, crafting orders to the guild, materials in the tooltip" },
     { cat = "Guild and group", addon = "VPSHub_GuildBank", title = "Guild bank", icon = "bank", desc = "Guild bank contents and history" },
     { cat = "Guild and group", addon = "VPSHub_Market", title = "Trade", icon = "bank", desc = "Buy and sell within the guild, market values" },
     { cat = "Guild and group", addon = "VPSHub_Wishlist", title = "Wish list", icon = "wants", desc = "Items the guild is looking for, who-needs-what in tooltips, hints in dungeons" },
@@ -48,10 +47,11 @@ M.LIST = {
     { cat = "Comfort and map", addon = "VPSHub_BankSlots", title = "Bank slots", icon = "bank", desc = "Remember fixed slots in your bank" },
     { cat = "Comfort and map", addon = "VPSHub_Performance", dev = true, title = "Performance", icon = "stats", desc = "Live CPU time display and guild measurements" },
 }
+M.available = {}
 M.state = {}   -- [addon] = "loaded" | "off" | "missing" | "disabled" | error text
 
 -- 0.6.571: module keys in English - take over disabled modules under the old name once
-M.RENAMED = { VPSHub_Bankplaetze = "VPSHub_BankSlots", VPSHub_Begegnungen = "VPSHub_Encounters", VPSHub_Begruessung = "VPSHub_Greeting", VPSHub_Chronik = "VPSHub_Chronicle", VPSHub_EmojiVorschlaege = "VPSHub_EmojiSuggest", VPSHub_Fluestern = "VPSHub_Whispers", VPSHub_Gemeinschaft = "VPSHub_Community", VPSHub_Gildenbank = "VPSHub_GuildBank", VPSHub_Gildenpflege = "VPSHub_GuildManagement", VPSHub_Gildenziele = "VPSHub_GuildGoals", VPSHub_Gruppe = "VPSHub_Group", VPSHub_Handel = "VPSHub_Market", VPSHub_Handwerk = "VPSHub_Crafting", VPSHub_Itemvergleich = "VPSHub_ItemCompare", VPSHub_Kampf = "VPSHub_Combat", VPSHub_Kartenextras = "VPSHub_MapExtras", VPSHub_Komfort = "VPSHub_Comfort", VPSHub_Lager = "VPSHub_Campfire", VPSHub_Leistung = "VPSHub_Performance", VPSHub_MeinWeg = "VPSHub_MyJourney", VPSHub_Mitspieler = "VPSHub_Social", VPSHub_Questitems = "VPSHub_QuestItems", VPSHub_Questmarken = "VPSHub_QuestTags", VPSHub_Raidwerkzeuge = "VPSHub_RaidTools", VPSHub_Spielchat = "VPSHub_GameChat", VPSHub_Talente = "VPSHub_Talents", VPSHub_Tode = "VPSHub_Deaths", VPSHub_Umfragen = "VPSHub_Polls", VPSHub_Waffenlehrer = "VPSHub_WeaponTrainers", VPSHub_Wunschliste = "VPSHub_Wishlist" }
+M.RENAMED = { VPSHub_Bankplaetze = "VPSHub_BankSlots", VPSHub_Begegnungen = "VPSHub_Encounters", VPSHub_Begruessung = "VPSHub_Greeting", VPSHub_Chronik = "VPSHub_Chronicle", VPSHub_EmojiVorschlaege = "VPSHub_EmojiSuggest", VPSHub_Fluestern = "VPSHub_Whispers", VPSHub_Gemeinschaft = "VPSHub_Community", VPSHub_Gildenbank = "VPSHub_GuildBank", VPSHub_Gildenpflege = "VPSHub_GuildManagement", VPSHub_Gildenziele = "VPSHub_GuildGoals", VPSHub_Gruppe = "VPSHub_Group", VPSHub_Handel = "VPSHub_Market", VPSHub_Itemvergleich = "VPSHub_ItemCompare", VPSHub_Kampf = "VPSHub_Combat", VPSHub_Kartenextras = "VPSHub_MapExtras", VPSHub_Komfort = "VPSHub_Comfort", VPSHub_Lager = "VPSHub_Campfire", VPSHub_Leistung = "VPSHub_Performance", VPSHub_MeinWeg = "VPSHub_MyJourney", VPSHub_Mitspieler = "VPSHub_Social", VPSHub_Questitems = "VPSHub_QuestItems", VPSHub_Questmarken = "VPSHub_QuestTags", VPSHub_Raidwerkzeuge = "VPSHub_RaidTools", VPSHub_Spielchat = "VPSHub_GameChat", VPSHub_Talente = "VPSHub_Talents", VPSHub_Tode = "VPSHub_Deaths", VPSHub_Umfragen = "VPSHub_Polls", VPSHub_Waffenlehrer = "VPSHub_WeaponTrainers", VPSHub_Wunschliste = "VPSHub_Wishlist" }
 local migrated
 local function off()
     local mo = ns.db and ns.db.settings.modOff
@@ -71,7 +71,7 @@ M.OLD_FOLDERS = { "VPSHub_GroupsRaids", "VPSHub_Trade", "VPSHub_Convenience", "V
 -- Bundled feature groups, initialized before individual modules and DB_READY.
 M.PARTS = {
     { addon = "VPSHub_GroupsRaids", title = "VPS Hub - Groups & Raids", modules = { "VPSHub_Group", "VPSHub_Dungeons", "VPSHub_QuestTags", "VPSHub_RaidTools", "VPSHub_Combat", "VPSHub_Talents" } },
-    { addon = "VPSHub_Trade", title = "VPS Hub - Trade", modules = { "VPSHub_Crafting", "VPSHub_Market", "VPSHub_Wishlist" } },
+    { addon = "VPSHub_Trade", title = "VPS Hub - Trade", modules = { "VPSHub_Market", "VPSHub_Wishlist" } },
     { addon = "VPSHub_Convenience", title = "VPS Hub - Convenience", modules = { "VPSHub_Comfort", "VPSHub_MapExtras", "VPSHub_GameChat", "VPSHub_Whispers", "VPSHub_Upgrades", "VPSHub_ItemCompare", "VPSHub_WeaponTrainers", "VPSHub_BankSlots" } },
 }
 M.partOf = {}
@@ -140,7 +140,6 @@ end
 function M.LoadAll()
     local settings = ns.db.settings
     if not settings.defaultModulesRestored then
-        settings.modOff, settings.onlyBase = nil, nil
         settings.defaultModulesRestored = true
     end
     pcall(loadParts)
@@ -154,6 +153,7 @@ function M.LoadAll()
     ns.moduleOrder = nil
     for _, m in ipairs(ordered) do
         local fns = files[m.addon]
+        M.available[m.addon] = fns ~= nil
         if not M.IsOn(m.addon) then
             M.state[m.addon] = "off"
         elseif not fns then
@@ -161,7 +161,7 @@ function M.LoadAll()
         else
             M.state[m.addon] = "loaded"
             for _, fn in ipairs(fns) do
-                ns.currentModule = m.addon   -- 0.6.612: pages registered now belong to this module (hide = switch off)
+                ns.currentModule = m.addon   -- 0.6.612: pages registered now belong to this module
                 local ok, err = xpcall(fn, function(e) return tostring(e) .. "\n" .. (debugstack and debugstack(2, 6, 0) or "") end)
                 ns.currentModule = nil
                 if not ok then
@@ -218,55 +218,54 @@ function M.Set(addon, on)
     M.dirty = true
 end
 
--- 0.6.612: hiding a page in the sidebar also switches its module off - once every page of that module is
--- hidden (a module can have several pages). Showing one of them again switches the module back on.
--- Takes effect after a reload. The pages of switched-off modules stay in Discover as stubs, so they can be
--- switched on again there. Core pages without a module are only hidden, as before.
-local function pagesOf(module)
-    local out = {}
-    for key, meta in pairs(ns.db and ns.db.settings.pageMeta or {}) do if meta.module == module then out[#out + 1] = key end end
-    for _, d in ipairs(ns.Pages and ns.Pages() or {}) do
-        if d.module == module then
-            local has = false
-            for _, k in ipairs(out) do if k == d.key then has = true end end
-            if not has then out[#out + 1] = d.key end
-        end
-    end
-    return out
+local elective = { VPSHub_ItemCompare = true, VPSHub_BankSlots = true, VPSHub_WeaponTrainers = true }
+function M.CanToggle(key)
+    return elective[key] and M.available[key] and (M.state[key] == "loaded" or M.state[key] == "off")
 end
-M.PagesOf = pagesOf
-local reloadAsked
-local function askReload(text)
-    if K and K.Toast then
-        K.Toast(L["Takes effect after a reload"], text .. "  ·  " .. L["Click: reload now"], C.amber or C.accent, function() if ReloadUI then ReloadUI() end end)
+function M.Pending()
+    for key in pairs(elective) do
+        if M.CanToggle(key) and M.IsOn(key) ~= M.Loaded(key) then return true end
     end
+    return false
 end
-function M.PageToggled(key, on)
-    local s = ns.db and ns.db.settings
-    if not s then return end
-    local def = ns.PageDef and ns.PageDef(key)
-    local meta = s.pageMeta and s.pageMeta[key]
-    local module = (def and def.module) or (meta and meta.module)
-    if not module or module == "VPSHub" then return end
-    local hidden = s.hiddenPages or {}
-    if on then
-        if not M.IsOn(module) then
-            M.Set(module, true)
-            askReload((L["%s is switched on again"]):format(L[(def and def.title) or (meta and meta.title) or key]))
-        end
+local function words(es, en) return ns.lang == "es" and es or en end
+local prompted, deferred
+function M.ConfirmReload(manual)
+    if not M.Pending() then return end
+    if InCombatLockdown and InCombatLockdown() then
+        deferred = true
+        if ns.print then ns.print(words("Puedes recargar al salir de combate.", "You can reload after combat.")) end
         return
     end
-    for _, k in ipairs(pagesOf(module)) do
-        local d = ns.PageDef and ns.PageDef(k)
-        local m = s.pageMeta and s.pageMeta[k]
-        local child = (d and d.hubChild) or (m and m.hubChild)
-        if not hidden[k] and not child then return end   -- another page of it is still shown
-    end
-    if M.IsOn(module) then
-        M.Set(module, false)
-        askReload((L["%s is switched off and no longer loaded"]):format(L[(def and def.title) or (meta and meta.title) or key]))
+    deferred = nil
+    if not StaticPopup_Show or (prompted and not manual) then return end
+    local dialog = StaticPopupDialogs.VPSHUB_MODULE_RELOAD
+    dialog.text = words("Es necesario recargar la interfaz. ¿Quieres recargar ahora para aplicar los cambios de módulos?", "UI Reload Required. Would you like to reload now to apply the module changes?")
+    dialog.button1 = words("Sí", "Yes")
+    dialog.button2 = words("Más tarde", "Later")
+    prompted = StaticPopup_Show("VPSHUB_MODULE_RELOAD") ~= nil
+end
+StaticPopupDialogs.VPSHUB_MODULE_RELOAD = {
+    text = "", button1 = "", button2 = "", timeout = 0, whileDead = true, hideOnEscape = true,
+    OnAccept = function()
+        if not M.Pending() or not ReloadUI then return end
+        if InCombatLockdown and InCombatLockdown() then
+            if ns.print then ns.print(words("Puedes recargar al salir de combate.", "You can reload after combat.")) end
+            return
+        end
+        ReloadUI()
+    end,
+}
+function M.SetOptional(key, on)
+    if not M.CanToggle(key) then return end
+    M.Set(key, on)
+    if M.Pending() then M.ConfirmReload()
+    else
+        prompted, deferred = nil, nil
+        if StaticPopup_Hide then StaticPopup_Hide("VPSHUB_MODULE_RELOAD") end
     end
 end
+ns.On("PLAYER_REGEN_ENABLED", function() if deferred then M.ConfirmReload() end end)
 -- remember title and module of every module page (for the stubs while it is off)
 function M.RememberPages()
     local s = ns.db and ns.db.settings
@@ -282,19 +281,11 @@ function M.AddStubs()
     if not (s and s.pageMeta and ns.RegisterPage) then return end
     for key, meta in pairs(s.pageMeta) do
         if not (ns.PageDef and ns.PageDef(key)) and meta.module and not meta.hubChild and not M.IsOn(meta.module) then
-            s.hiddenPages = s.hiddenPages or {}
-            s.hiddenPages[key] = true
             ns.RegisterPage({ key = key, title = meta.title, sub = meta.sub, order = meta.order or 99, module = meta.module, stub = true,
                 build = function(p)
                     local t = K.Text(p, 13, C.text)
                     t:SetPoint("TOPLEFT", 0, -10)
                     t:SetText(L["This area is switched off."])
-                    local b = K.Button(p, L["Turn on and reload"], 200, 28, "primary", function()
-                        M.Set(meta.module, true)
-                        if s.hiddenPages then s.hiddenPages[key] = nil end
-                        if ReloadUI then ReloadUI() end
-                    end)
-                    b:SetPoint("TOPLEFT", 0, -40)
                 end })
         end
     end
@@ -315,118 +306,8 @@ end
 -- all Oasis parts for performance measurement (since 0.5.580 just one addon)
 function M.Addons() return { ADDON } end
 
--- Settings > Sections > Modules -------------------------------------------------------
-local STATE_TXT = {
-    loaded = { "loaded", "66db9e" }, off = { "off", "888888" },
-    missing = { "missing", "e8b44a" },
-}
-local function fmtMB(kb) if not kb then return "" end return ("%.1f MB"):format(kb / 1024) end
-local function build(f)
-    local H = ns.SettingsHelpers
-    -- 0.6.480: plain category rows instead of section() - the automatic box border otherwise wrapped around the cards
-    local function cathead(text, yy)
-        local t = K.Text(f, 11, C.dim)
-        t:SetPoint("TOPLEFT", 2, yy)
-        t:SetText(K.Upper(text))
-        local d = f:CreateTexture(nil, "ARTWORK")
-        d:SetHeight(1)
-        d:SetPoint("LEFT", t, "RIGHT", 10, 0)
-        d:SetPoint("RIGHT", f, "LEFT", 738, 0)
-        d:SetColorTexture(1, 1, 1, 0.08)
-    end
-    local intro = K.Text(f, 11, C.muted)
-    intro:SetPoint("TOPLEFT", 2, -4)
-    intro:SetWidth(730)
-    intro:SetJustifyH("LEFT")
-    intro:SetWordWrap(true)
-    intro:SetText(L["Large areas can be switched off. Whatever you switch off is not loaded at all after the next /reload and uses no memory."])
-    -- 0.5.713: one glass card per module (icon + name, toggle on the right, description, state bottom right)
-    f.noCompact = true
-    f.rows = {}
-    local W, TH, GAP = 362, 84, 10
-    local y = -40
-    -- per category a heading + cards in two columns
-
-    for _, cat in ipairs(M.CATS) do
-      local list = {}
-      -- 0.6.523: developer modules (performance measurement) only in developer mode
-      for _, m in ipairs(M.LIST) do if m.cat == cat and (not m.dev or (ns.IsDev and ns.IsDev())) then list[#list + 1] = m end end
-      if #list > 0 then
-        cathead(L[cat], y)
-        y = y - 26
-      end
-      for i, m in ipairs(list) do
-        local col = (i - 1) % 2
-        if col == 0 and i > 1 then y = y - (TH + GAP) end
-
-        -- 0.6.656: tile like everywhere in the settings (icon, explanation, switch), state small under the switch
-        local tg = K.Tile(f, W, {
-            title = L[m.title], desc = L[m.desc], icon = ns.MEDIA .. "icons\\" .. m.icon, glyph = true, h = TH - 20,
-            get = function() return M.IsOn(m.addon) end,
-            set = function(v)
-                M.Set(m.addon, v)
-                if f.reload then f.reload:Show() f.hint:Show() end
-                if f.refreshAll then pcall(f.refreshAll) end
-            end,
-        })
-        tg:SetPoint("TOPLEFT", col * (W + 14), y)
-        if tg.desc.SetMaxLines then tg.desc:SetMaxLines(3) end
-        tg.desc:SetText(L[m.desc])
-        tg:SetHeight(math.max(TH - 20, 32 + math.min(tg.desc:GetStringHeight() or 10, 36)))
-        local st = K.Text(tg, 9, C.dim, "RIGHT")
-        st:SetPoint("BOTTOMRIGHT", -10, 5)
-        f.rows[#f.rows + 1] = { m = m, tg = tg, st = st }
-      end
-      if #list > 0 then y = y - (TH + GAP) - 8 end
-    end
-    -- 0.6.575: the private guild module is gone (everything ships with Oasis or the own guild pack)
-    f.total = K.Text(f, 11, C.muted)
-    f.total:SetPoint("TOPLEFT", 0, y)
-    f.hint = K.Text(f, 11, C.amber or C.accent)
-    f.hint:SetPoint("TOPLEFT", 0, y - 30)
-    f.hint:SetText(L["Changes apply after reloading."])
-    f.hint:SetShown(M.dirty and true or false)
-    f.reload = K.Button(f, L["Reload now"], 150, 24, "primary", function() ReloadUI() end)
-    f.reload:SetPoint("LEFT", f.hint, "RIGHT", 14, 0)
-    f.reload:SetShown(M.dirty and true or false)
-    f.stale = K.Text(f, 11, C.amber or C.accent)
-    f.stale:SetPoint("TOPLEFT", 0, y - 64)
-    f.stale:SetWidth(730)
-    f.stale:SetJustifyH("LEFT")
-    f.stale:SetWordWrap(true)
-end
 local function staleText()
     return (L["Old VPS Hub add-on folders are still in your AddOns folder and are no longer needed (everything now lives in the VPS Hub folder). You can delete them: %s"]):format(table.concat(M.stale, ", "))
-end
-local function refresh(f)
-    f.refreshAll = f.refreshAll or function() refresh(f) end
-    M.UpdateMem()
-    if f.gmT then
-        f.gmT:SetShown(M.GuildInstalled())
-        f.gmT:Refresh()
-        if not M.GuildInstalled() then f.gmState:SetText("|cff888888" .. L["not installed (public version)"] .. "|r")
-        elseif ns.GuildPack then f.gmState:SetText("|cff66db9e" .. L["loaded"] .. "|r")
-        else f.gmState:SetText("|cff888888" .. L["off"] .. "|r") end
-    end
-    local sum = M.MemKB(ADDON) or 0
-    for _, r in ipairs(f.rows or {}) do
-        r.tg:Refresh()
-        local s = M.state[r.m.addon]
-        local sd = STATE_TXT[s]
-        local txt = sd and ("|cff" .. sd[2] .. L[sd[1]] .. "|r") or ("|cffff6060" .. tostring(s or "?") .. "|r")
-        if not M.IsOn(r.m.addon) and s == "loaded" then txt = "|cffe8b44a" .. L["off after /reload"] .. "|r" end
-        if M.IsOn(r.m.addon) and s == "off" then txt = "|cffe8b44a" .. L["on after /reload"] .. "|r" end
-        -- 0.6.566: module lives in a sub-addon that is missing or disabled
-        local part = M.partOf[r.m.addon]
-        if part and s == "missing" and not M.PartLoaded(part.addon) then
-            txt = "|cffe8b44a" .. (L["%s missing"]):format(L[part.title]) .. "|r"
-        end
-        r.st:SetText(txt)
-    end
-    f.total:SetText((L["VPS Hub is currently using %s."]):format(fmtMB(sum)))
-    local has = M.stale and #M.stale > 0
-    f.stale:SetText(has and staleText() or "")
-    f.stale:SetShown(has and true or false)
 end
 -- notify once per version after login
 ns.Listen("LOGIN", function()

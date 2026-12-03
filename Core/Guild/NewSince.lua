@@ -15,7 +15,6 @@ local SOURCES = {
     raid      = { coll = "events",    time = { "created", "u" } },
     polls     = { coll = "polls",     time = { "created", "u" } },
     wants     = { coll = "wants",     time = { "created", "u" } },
-    crafting  = { coll = "orders",    time = { "created", "u" } },
     bank      = { coll = "banklog",   time = { "ts", "u" } },
     rares     = { coll = "rare_seen", time = { "u" } },
 }

@@ -179,27 +179,6 @@ function API.GetBankCount(item)
     for _, t in ipairs(ns.GuildBank.Tabs()) do newest = math.max(newest, t.ts or 0) end
     return ns.GuildBank.Count(id), newest > 0 and newest or nil
 end
--- Who in the guild can craft it? -> { names }
-function API.GetCrafters(item)
-    local id = ns.itemID(item)
-    if not id or not ns.Crafting then return {} end
-    local e = ns.Crafting.ForItem(id, C_Item.GetItemNameByID and C_Item.GetItemNameByID(id))
-    local out = {}
-    if e then for _, n in ipairs(e.crafters) do out[#out + 1] = n end end
-    return out
-end
--- Open crafting orders for the item
-function API.GetOpenOrders(item)
-    local id = ns.itemID(item)
-    local out = {}
-    for _, o in ipairs(Store.List("orders")) do
-        if (o.status == "open" or o.status == "accepted") and id and o.item == id then
-            out[#out + 1] = { from = o.from, qty = o.qty or 1, status = o.status, worker = o.worker }
-        end
-    end
-    return out
-end
-
 -- Callbacks: fn(event, payload)
 local callbacks = {}
 function API.RegisterCallback(event, fn)
@@ -209,7 +188,7 @@ end
 function API.UnregisterCallback(event, fn)
     for i, f in ipairs(callbacks[event] or {}) do if f == fn then table.remove(callbacks[event], i) return end end
 end
-local EVENT_OF = { wants = "WANTS_UPDATED", bank = "BANK_UPDATED", orders = "ORDERS_UPDATED" }
+local EVENT_OF = { wants = "WANTS_UPDATED", bank = "BANK_UPDATED" }
 ns.Listen("STORE", function(coll, rec)
     local ev = EVENT_OF[coll]
     if not ev or not callbacks[ev] then return end

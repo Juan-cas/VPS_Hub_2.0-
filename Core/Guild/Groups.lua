@@ -296,7 +296,7 @@ function Groups.CanStart()
     if IsInGroup and IsInGroup() and UnitIsGroupLeader and not UnitIsGroupLeader("player") then return false end
     return true
 end
-function Groups.Start(title, myRole, auto, note, voice)
+function Groups.Start(title, myRole, auto, note, voice, dungeon)
     if not Groups.CanStart() then ns.print(L["Only the group leader can start a search."]) return end
     if not rankAllowed(tonumber(ns.GuildOpt("grRank"))) then ns.print(L["The guild leadership only allows group searches from a higher rank."]) return end
     if not title or title == "" then ns.print(L["Please enter an activity (e.g. Deadmines)."]) return end
@@ -310,7 +310,15 @@ function Groups.Start(title, myRole, auto, note, voice)
         lvl = ns.safe(UnitLevel("player")) or 0, class = classFile or "", exp = ns.now() + (tonumber(ns.GuildOpt("grDur")) or 45) * 60,
     }
     wipe(Groups.requests)
-    rewrite(rec, function() end)
+    local listing = rewrite(rec, function() end)
+    if IsInGuild() and (dungeon or (ns.Dungeons and ns.Dungeons.Match and ns.Dungeons.Match(title))) then
+        local activity = ns.Utf8Cut(ns.CleanText(title):gsub("[%c|]", ""), 100)
+        local message = (L["[VPS Group] Looking for more for %s (%d/%d). Join via /vps."]):format(activity, listing.count, listing.size)
+        local ok, sent = ns.SendChat(message, "GUILD")
+        if not ok or sent == false then
+            ns.OfferChat(L["Search started"], message, "GUILD")
+        end
+    end
     K.Toast(L["Search started"], title .. L[" · the guild has been notified."], C.accent)
 end
 function Groups.Stop()

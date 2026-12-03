@@ -948,9 +948,16 @@ function K.Segments(parent, items, onChange, w, opts)
     f.buttons = {}
     local x = 0
     local size, pad = opts and opts.size or 13, opts and opts.pad or 22
+    local contrast = opts and opts.contrast
+    local inactive = contrast and { 0.88, 0.92, 0.99 } or C.muted
     for _, it in ipairs(items) do
         local b = CreateFrame("Button", nil, f)
-        b.label = K.Text(b, size, C.muted, "CENTER")
+        b.label = K.Text(b, size, inactive, "CENTER")
+        if contrast then
+            b.plate = K.Fill(b, { 0.04, 0.07, 0.12, 0.90 }, "BACKGROUND")
+            b.label:SetShadowColor(0, 0, 0, 1)
+            b.label:SetShadowOffset(1, -1)
+        end
         b.label:SetPoint("CENTER", 0, 1)
         b.label:SetText(it.text)
         local bw = math.max(opts and 36 or 48, b.label:GetStringWidth() + pad)
@@ -966,7 +973,7 @@ function K.Segments(parent, items, onChange, w, opts)
         ownSound[b] = true
         b:SetScript("OnClick", function() K.UiSound("ui_select") f:Select(it.key, true) end)
         b:SetScript("OnEnter", function(self) if f.value ~= self.key then self.label:SetTextColor(C.text[1], C.text[2], C.text[3]) end end)
-        b:SetScript("OnLeave", function(self) if f.value ~= self.key then self.label:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end end)
+        b:SetScript("OnLeave", function(self) if f.value ~= self.key then self.label:SetTextColor(inactive[1], inactive[2], inactive[3]) end end)
         f.buttons[#f.buttons + 1] = b
     end
     f:SetWidth(x)
@@ -996,7 +1003,11 @@ function K.Segments(parent, items, onChange, w, opts)
         for _, b in ipairs(self.buttons) do
             local on = b.key == key
             b.under:SetShown(on)
-            local c = on and C.text or C.muted
+            if b.plate then
+                if on then b.plate:SetColorTexture(0.16, 0.29, 0.46, 1)
+                else b.plate:SetColorTexture(0.04, 0.07, 0.12, 0.90) end
+            end
+            local c = on and C.text or inactive
             b.label:SetTextColor(c[1], c[2], c[3])
         end
         if user and onChange then onChange(key) end
@@ -2790,7 +2801,7 @@ function K.RankEmblem(parent, size)
         local st = ns.Rank.FRAMES[ns.Rank.FrameIndex(self.level)]
         K.ShowTip(self, { (L["VPS Hub rank %d"]):format(self.level) .. "  ·  " .. ns.Rank.Title(self.level),
             K.hex(st.color) .. L[st.name] .. "|r",
-            "|cff888888" .. L["The VPS Hub rank is VPS Hub's guild rank - it rises by playing together, helping, crafting, events and badges."] .. "|r" })
+            "|cff888888" .. L["The VPS Hub rank is VPS Hub's guild rank - it rises by playing together, helping, events and badges."] .. "|r" })
     end)
     f:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f:SetScript("OnMouseUp", function(self, btn)

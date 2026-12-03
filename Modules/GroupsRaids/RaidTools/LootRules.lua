@@ -97,7 +97,7 @@ ns.On("LOOT_OPENED", function() ns.After(0.05, function() pcall(LR.Apply) end) e
 -- UI (embedded in raid check) - plain: sentence to create, list, small history
 ------------------------------------------------------------------------
 local QCOL = { q0 = { 0.62, 0.62, 0.62 }, q1 = { 0.92, 0.92, 0.92 }, q2 = { 0.12, 1, 0 }, q3 = { 0.1, 0.5, 0.95 } }
-local KIND_GLYPH = { q0 = "wants", q1 = "wants", q2 = "wants", q3 = "wants", trade = "crafting", recipe = "chronicle", quest = "checklist", name = "pin" }
+local KIND_GLYPH = { q0 = "wants", q1 = "wants", q2 = "wants", q3 = "wants", trade = "trade", recipe = "chronicle", quest = "checklist", name = "pin" }
 local KIND_DESC = {
     q0 = "all grey items (junk)", q1 = "all white items", q2 = "all green items", q3 = "all blue items",
     trade = "Cloth, ore, herbs, leather ...", recipe = "Recipes, plans, formulas", quest = "Items for quests", name = "every item whose name contains this",

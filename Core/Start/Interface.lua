@@ -1,4 +1,4 @@
--- VPS Hub: página "Interfaz" - escala global por debajo del mínimo de WoW, escala por elemento,
+-- VPS Hub: página "Interface" - escala global por debajo del mínimo de WoW, escala por elemento,
 -- presets de la hermandad y exportar/importar. Fuera de combate se aplica al momento; en combate, al salir.
 local _, ns = ...
 local K, L, C = ns.K, ns.L, ns.K.C
@@ -10,28 +10,28 @@ local GMIN, GMAX = 0.40, 1.15
 local EMIN, EMAX = 0.30, 1.50
 -- elementos de Blizzard que se pueden escalar (solo los que existan en este cliente)
 local ELEMENTS = {
-    { key = "MainMenuBar", label = "Barra de acción principal", frames = { "MainMenuBar", "MainActionBar" } },
-    { key = "MultiBarBottomLeft", label = "Barra inferior izquierda", frames = { "MultiBarBottomLeft" } },
-    { key = "MultiBarBottomRight", label = "Barra inferior derecha", frames = { "MultiBarBottomRight" } },
-    { key = "MultiBarRight", label = "Barras laterales", frames = { "MultiBarRight", "MultiBarLeft" } },
-    { key = "PlayerFrame", label = "Marco del jugador", frames = { "PlayerFrame" } },
-    { key = "TargetFrame", label = "Marco del objetivo", frames = { "TargetFrame", "FocusFrame" } },
-    { key = "PartyFrame", label = "Marcos de grupo", frames = { "PartyFrame", "CompactPartyFrame" } },
-    { key = "Minimap", label = "Minimapa", frames = { "MinimapCluster" } },
-    { key = "Buffs", label = "Beneficios", frames = { "BuffFrame", "DebuffFrame" } },
-    { key = "Tracker", label = "Seguimiento de misiones", frames = { "ObjectiveTrackerFrame", "QuestWatchFrame" } },
-    { key = "Chat", label = "Ventana de chat", frames = { "ChatFrame1", "GeneralDockManager" } },
-    { key = "Bags", label = "Bolsas", frames = { "ContainerFrameCombinedBags", "ContainerFrame1" } },
+    { key = "MainMenuBar", label = "Main action bar", frames = { "MainMenuBar", "MainActionBar" } },
+    { key = "MultiBarBottomLeft", label = "Bottom-left action bar", frames = { "MultiBarBottomLeft" } },
+    { key = "MultiBarBottomRight", label = "Bottom-right action bar", frames = { "MultiBarBottomRight" } },
+    { key = "MultiBarRight", label = "Side action bars", frames = { "MultiBarRight", "MultiBarLeft" } },
+    { key = "PlayerFrame", label = "Player frame", frames = { "PlayerFrame" } },
+    { key = "TargetFrame", label = "Target frame", frames = { "TargetFrame", "FocusFrame" } },
+    { key = "PartyFrame", label = "Party frames", frames = { "PartyFrame", "CompactPartyFrame" } },
+    { key = "Minimap", label = "Minimap", frames = { "MinimapCluster" } },
+    { key = "Buffs", label = "Buffs", frames = { "BuffFrame", "DebuffFrame" } },
+    { key = "Tracker", label = "Quest tracker", frames = { "ObjectiveTrackerFrame", "QuestWatchFrame" } },
+    { key = "Chat", label = "Chat window", frames = { "ChatFrame1", "GeneralDockManager" } },
+    { key = "Bags", label = "Bags", frames = { "ContainerFrameCombinedBags", "ContainerFrame1" } },
 }
 
 -- presets de la hermandad. editMode = cadena de Modo Edición de Blizzard (opcional, se copia e importa a mano)
 local PRESETS = {
-    { name = "Blizzard por defecto", desc = "Quita todos los cambios de escala de VPS Hub.", reset = true },
-    { name = "VPS Compacto (1080p)", desc = "Interfaz más pequeña para ver más mundo en 1920×1080.",
+    { name = "Blizzard defaults", desc = "Restore scale settings changed by VPS Hub.", reset = true },
+    { name = "VPS Compact (1080p)", desc = "Smaller UI for more room at 1920×1080.",
       global = 0.60, el = { Chat = 0.90, Minimap = 0.90, Tracker = 0.90, Buffs = 0.90 } },
-    { name = "VPS 1440p", desc = "Escala pensada para monitores 2K (2560×1440), como el preset Blizz-Inspired.",
+    { name = "VPS 1440p", desc = "Scaling for 2560×1440 displays, inspired by the Blizz-Inspired preset.",
       global = 0.53, el = { MainMenuBar = 1.10, MultiBarBottomLeft = 1.10, MultiBarBottomRight = 1.10, PlayerFrame = 1.10, TargetFrame = 1.10 } },
-    { name = "Lectura cómoda", desc = "Interfaz algo más grande para pantallas pequeñas o vista cansada.",
+    { name = "Comfortable reading", desc = "Larger UI for small screens and easier reading.",
       global = 0.85, el = { Chat = 1.10, Tracker = 1.10 } },
 }
 UI.PRESETS, UI.ELEMENTS = PRESETS, ELEMENTS
@@ -61,26 +61,32 @@ end
 function UI.Apply()
     local s = S()
     if not s then return end
-    if InCombatLockdown() then pending = true return end
-    pending = false
-    if s.global then
-        pcall(UIParent.SetScale, UIParent, s.global)
-    elseif touched.UIParent then
-        pcall(UIParent.SetScale, UIParent, blizzardScale())
-        touched.UIParent = nil
+    if InCombatLockdown() then
+        if not pending and ns.print then ns.print(ns.lang == "es" and "La escala se aplicará al salir de combate." or "Scale changes will apply after combat.") end
+        pending = true
+        return
     end
-    if s.global then touched.UIParent = true end
-    for _, e in ipairs(ELEMENTS) do
-        local v = s.el[e.key]
-        eachFrame(e, function(f, name)
-            if v then
-                pcall(f.SetScale, f, v)
-                touched[name] = true
-            elseif touched[name] then
-                pcall(f.SetScale, f, 1)
+    pending = false
+    local function apply(frame, name, value, fallback)
+        if not (frame and frame.GetScale and frame.SetScale) then return end
+        local current = frame:GetScale()
+        local old = touched[name]
+        if old and old.frame ~= frame then old = nil; touched[name] = nil end
+        if value then
+            if math.abs(current - value) < 0.0001 then return end
+            if pcall(frame.SetScale, frame, value) then
+                local restore = old and math.abs(current - old.last) < 0.0001 and old.restore or current
+                touched[name] = { frame = frame, restore = restore, last = frame:GetScale() }
+            end
+        elseif old then
+            if math.abs(current - old.last) >= 0.0001 or pcall(frame.SetScale, frame, fallback or old.restore) then
                 touched[name] = nil
             end
-        end)
+        end
+    end
+    apply(UIParent, "UIParent", s.global, not s.global and blizzardScale())
+    for _, e in ipairs(ELEMENTS) do
+        eachFrame(e, function(frame, name) apply(frame, name, s.el[e.key]) end)
     end
 end
 
@@ -112,17 +118,23 @@ function UI.Export()
     return table.concat(parts, ";")
 end
 function UI.Import(str)
-    str = (str or ""):gsub("%s", "")
-    if not str:find("^VPSUI1") then return false end
-    local valid = {}
+    if type(str) ~= "string" or not S() then return false end
+    str = str:match("^%s*(.-)%s*$")
+    if str ~= "VPSUI1" and str:sub(1, 7) ~= "VPSUI1;" then return false end
+    local valid, seen = {}, {}
     for _, e in ipairs(ELEMENTS) do valid[e.key] = true end
     local global, el = nil, {}
-    for k, v in str:gmatch("([%w]+)=([%d%.]+)") do
-        v = tonumber(v)
-        if v then
-            if k == "g" then global = math.max(GMIN, math.min(GMAX, v))
-            elseif valid[k] then el[k] = math.max(EMIN, math.min(EMAX, v)) end
-        end
+    local rest = str:sub(7)
+    while rest ~= "" do
+        local key, raw, tail = rest:match("^;(%w+)=(%d+%.?%d*)(.*)$")
+        local value = tonumber(raw)
+        if not value or seen[key] or (key ~= "g" and not valid[key]) then return false end
+        local min = key == "g" and GMIN or EMIN
+        local max = key == "g" and GMAX or EMAX
+        if value < min or value > max then return false end
+        seen[key] = true
+        if key == "g" then global = value else el[key] = value end
+        rest = tail
     end
     UI.ApplyPreset({ global = global, el = el })
     return true
@@ -134,8 +146,8 @@ end
 local function fmt(v) return ("%d%%"):format(math.floor(v * 100 + 0.5)) end
 
 ns.RegisterPage({
-    key = "uiscale", title = "Interfaz", order = 5.03,
-    sub = "Escala de la interfaz y presets VPS",
+    key = "uiscale", title = "Interface", order = 5.03,
+    sub = "Interface scale and VPS presets",
     build = function(p)
         local scroll = CreateFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
         scroll:SetPoint("TOPLEFT", 0, 0)
@@ -163,8 +175,8 @@ ns.RegisterPage({
         end
 
         -- escala global
-        head("Escala global", "WoW solo permite entre 64% y 115%. Aquí puedes bajar hasta 40% para ver más mundo. En combate el cambio se aplica al salir.")
-        local t = K.Toggle(c, "Usar escala propia de VPS Hub", function() local s = S() return s and s.global ~= nil end,
+        head(L["Global scale"], L["Scale from 40% to 115%. Changes made in combat apply when combat ends."])
+        local t = K.Toggle(c, L["Use custom VPS Hub scale"], function() local s = S() return s and s.global ~= nil end,
             function(v)
                 local s = S()
                 s.global = v and (s.global or math.max(GMIN, math.min(GMAX, blizzardScale()))) or nil
@@ -199,11 +211,11 @@ ns.RegisterPage({
         y = y + 26
         local gnote = K.Text(c, 10, C.dim)
         gnote:SetPoint("TOPLEFT", 8, -y)
-        gnote:SetText("Se aplica al soltar. Para ajustar fino usa la rueda del ratón o los botones - y + (1% cada vez).")
+        gnote:SetText(L["Applies on release. Use the mouse wheel or minus and plus buttons to adjust by 1%."])
         y = y + 22
 
         -- por elemento
-        head("Tamaño por elemento", "Ajusta cada parte por separado, también por debajo de lo que deja el Modo Edición. 100% = tamaño normal.")
+        head(L["Size by element"], L["Adjust each element separately. 100% is the default scale."])
         for _, e in ipairs(ELEMENTS) do
             local exists = false
             eachFrame(e, function() exists = true end)
@@ -212,11 +224,20 @@ ns.RegisterPage({
                 lab:SetPoint("TOPLEFT", 8, -y - 3)
                 lab:SetWidth(190)
                 lab:SetJustifyH("LEFT")
-                lab:SetText(e.label)
-                local sl = K.Slider(c, 250, EMIN, EMAX, 0.05, function() local s = S() return (s and s.el[e.key]) or 1 end,
-                    function(v) local s = S() s.el[e.key] = (math.abs(v - 1) < 0.001) and nil or v UI.Apply() end, fmt)
+                lab:SetText(L[e.label])
+                local elementPreview
+                local sl = K.Slider(c, 250, EMIN, EMAX, 0.01,
+                    function() local s = S() return elementPreview or (s and s.el[e.key]) or 1 end,
+                    function(v) elementPreview = v end, fmt,
+                    function(v)
+                        elementPreview = nil
+                        local s = S()
+                        s.el[e.key] = math.abs(v - 1) >= 0.001 and v or nil
+                        UI.Apply()
+                    end)
                 sl:SetPoint("TOPLEFT", 205, -y)
-                local rb = K.Button(c, "100%", 52, 20, "ghost", function()
+                local rb = K.Button(c, L["Restore"], 75, 20, "ghost", function()
+                    elementPreview = nil
                     local s = S() s.el[e.key] = nil UI.Apply() sl:Refresh()
                 end)
                 rb:SetPoint("TOPLEFT", 465, -y)
@@ -227,9 +248,9 @@ ns.RegisterPage({
         y = y + 10
 
         -- presets
-        head("Presets VPS", "Un clic aplica la escala global y la de cada elemento. Puedes retocarlos después con los controles de arriba.")
+        head(L["VPS presets"], L["Apply global and individual scales in one click. Fine-tune them with the controls above."])
         for _, pr in ipairs(PRESETS) do
-            local b = K.Button(c, pr.name, 190, 24, "ghost", function()
+            local b = K.Button(c, L[pr.name], 190, 24, "ghost", function()
                 if pr.reset then local s = S() s.global = nil s.el = {} UI.Apply() else UI.ApplyPreset(pr) end
                 if p.Refresh then p:Refresh() end
             end)
@@ -238,22 +259,22 @@ ns.RegisterPage({
             d:SetPoint("LEFT", b, "RIGHT", 10, 0)
             d:SetPoint("RIGHT", c, "RIGHT", -10, 0)
             d:SetJustifyH("LEFT")
-            d:SetText(pr.desc)
+            d:SetText(L[pr.desc])
             y = y + 30
         end
         y = y + 10
 
         -- exportar / importar
-        head("Compartir tu configuración", "Exportar crea un texto con tu escala; cópialo (Ctrl+C) y pásaselo a quien quieras. Para usar uno, pégalo (Ctrl+V) y pulsa Importar.")
+        head(L["Share your settings"], L["Export and copy your settings (Ctrl+C) to share them. Paste settings (Ctrl+V) and select Import to use them."])
         local box = K.Input(c, 360, "VPSUI1;...")
         box:SetPoint("TOPLEFT", 4, -y)
-        local ex = K.Button(c, "Exportar", 90, 24, "ghost", function()
+        local ex = K.Button(c, L["Export"], 90, 24, "ghost", function()
             box:SetText(UI.Export()) box:SetFocus() box:HighlightText()
         end)
         ex:SetPoint("LEFT", box, "RIGHT", 8, 0)
-        local im = K.Button(c, "Importar", 90, 24, "primary", function()
+        local im = K.Button(c, L["Import"], 90, 24, "primary", function()
             local ok = UI.Import(box:GetText())
-            box:SetText(ok and "Importado" or "Texto no válido")
+            box:SetText(ok and L["Imported"] or L["Invalid settings"])
             box:ClearFocus()
             if p.Refresh then p:Refresh() end
         end)
@@ -264,7 +285,7 @@ ns.RegisterPage({
         tip:SetPoint("RIGHT", c, "RIGHT", -10, 0)
         tip:SetJustifyH("LEFT")
         tip:SetWordWrap(true)
-        tip:SetText("Para mover barras y ventanas usa el Modo Edición de WoW (Esc → Modo Edición). Allí también puedes importar cadenas de diseño compartidas por otros jugadores.")
+        tip:SetText(L["Use WoW Edit Mode to move bars and windows or import shared Blizzard layouts."])
         y = y + 40
         c:SetHeight(y)
 

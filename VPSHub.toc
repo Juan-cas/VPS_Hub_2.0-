@@ -2,10 +2,10 @@
 ## Interface: 16001
 ## Title: VPS Hub
 ## Category: VPS Hub
-## Notes: All-in-one guild add-on: members, crafting, groups, raids & loot, guild bank, chronicle, guild leadership
+## Notes: All-in-one guild add-on: members, groups, raids & loot, guild bank, chronicle, guild leadership
 ## Author: Oasis Addons (original), Messihas and Momon (fork)
 ## X-License: GPL-2.0
-## Version: 2.4.0-beta.9
+## Version: 2.4.0-beta.14
 ## SavedVariables: VPSHubV2DB
 ## OptionalDeps: Midas, ForeverDungeonJournal, EllesmereUIChat
 ## IconTexture: Interface\AddOns\VPSHub\Media\logo64
@@ -153,11 +153,9 @@ Modules\GroupsRaids\RaidTools\RaidPrep.lua
 Modules\GroupsRaids\RaidTools\WipeReport.lua
 Modules\GroupsRaids\RaidTools\LootRules.lua
 Modules\GroupsRaids\RaidTools\SoftRes.lua
-Modules\Trade\Crafting\Crafting.lua
 Modules\Trade\Wishlist\Wants.lua
 Modules\Trade\Market\Trade.lua
 Modules\Trade\Wishlist\WishAlerts.lua
-Modules\Trade\Crafting\ReagentTip.lua
 Modules\Convenience\Comfort\Comfort.lua
 Modules\Convenience\Comfort\ComfortPlus.lua
 Modules\Convenience\Comfort\ComfortPlus2.lua

@@ -194,9 +194,9 @@ end)
 -- tooltip: wanted by / open orders / craftable by
 ------------------------------------------------------------------------
 -- cache lines per item (performance 0.5.482: tooltips are rebuilt ~5x/s, previously every time
--- full scans of wishlist, orders and guild bank). Cleared on changes and after 10 s at the latest.
+-- full scans of wishlist and guild bank). Cleared on changes and after 10 s at the latest.
 local tipCache, tipCacheT = {}, 0
-local TIP_COLLS = { wants = true, orders = true, bank = true, prices = true }
+local TIP_COLLS = { wants = true, bank = true, prices = true }
 ns.Listen("STORE", function(coll) if TIP_COLLS[coll] then tipCache = {} end end)
 local buildLines
 local function addOasisLines(tt, itemID)
@@ -227,18 +227,6 @@ function buildLines(itemID, st)
         if #wants > 4 then t[#t + 1] = "+" .. (#wants - 4) end
         lines[#lines + 1] = L["|cffffc24dWanted by:|r "] .. table.concat(t, ", ")
     end
-    if name then
-        local orders = {}
-        for _, o in ipairs(Store.List("orders")) do
-            local hit = (o.item and o.item ~= 0 and o.item == itemID) or (ns.Crafting and ns.Crafting.OrderName(o) == name)
-            if hit and (o.status == "open" or o.status == "accepted") then orders[#orders + 1] = o end
-        end
-        for i = 1, math.min(3, #orders) do
-            local o = orders[i]
-            lines[#lines + 1] = L["|cff4f86ffOrder:|r "] .. ns.Radar.Label(o.from) .. L[" wants "] .. (o.qty or 1) .. "x" ..
-                (o.status == "accepted" and (L[" |cff888888("] .. ns.displayName(o.worker or "?") .. L[" is crafting)|r"]) or "")
-        end
-    end
     if ns.Market and not ns.Market.HasMidas() then
         local p = ns.Market.Price(itemID)
         if p then lines[#lines + 1] = "|cffe8b44a" .. L["Guild price:"] .. "|r ~" .. ns.Market.Format(p) end
@@ -247,10 +235,6 @@ function buildLines(itemID, st)
     if bank > 0 and st.tipBank ~= false then lines[#lines + 1] = "|cff9b8cff" .. L["In the guild bank:"] .. "|r " .. bank end
     local src = ns.Dungeons and ns.Dungeons.TooltipLine(itemID)
     if src then lines[#lines + 1] = "|cff888888" .. src .. "|r" end
-    if ns.Crafting and st.tipCrafters ~= false then
-        local e = ns.Crafting.ForItem(itemID, name)
-        if e then lines[#lines + 1] = L["|cff4df2b8Crafted by:|r "] .. ns.Crafting.CrafterText(e, 4) end
-    end
     return lines
 end
 Wants.addOasisLines = addOasisLines
@@ -290,14 +274,6 @@ local formQty = 1
 function Wants.Sources(w)
     local id = w.itemID and w.itemID > 0 and w.itemID or nil
     local s = { have = Wants.Count(id), bank = id and ns.GuildBank and ns.GuildBank.Count(id) or 0 }
-    if ns.Crafting and (id or w.name) then
-        local e = ns.Crafting.ForItem(id, w.name)
-        if e then
-            s.recipe = e
-            s.crafters = ns.Crafting.CraftersOf(e)
-            s.iCanCraft = ns.Crafting.CanCraft(ns.me(), e.name, e.id)
-        end
-    end
     s.price = id and ns.Market and ns.Market.Price(id) or nil
     s.dungeon = id and ns.Dungeons and ns.Dungeons.TooltipLine(id) or nil
     return s
@@ -321,19 +297,16 @@ local TABS = {
     { key = "all", text = "All", glyph = "wants", color = C.accent },
     { key = "deliver", text = "I can supply", glyph = "heart", color = C.mint },
     { key = "bank", text = "In the bank", glyph = "bank", color = PURPLE },
-    { key = "craft", text = "Craftable", glyph = "crafting", color = C.blue },
     { key = "mine", text = "Mine", glyph = "profile", color = C.amber },
 }
 local TILES = {
     { key = "all", label = "Wish list", glyph = "wants", color = C.accent, tip = "Click: all wishes" },
-    { key = "deliver", label = "I can supply", glyph = "heart", color = C.mint, tip = "Click: what you have or can craft" },
+    { key = "deliver", label = "I can supply", glyph = "heart", color = C.mint, tip = "Click: what you have" },
     { key = "bank", label = "In the bank", glyph = "bank", color = PURPLE, tip = "Click: in the guild bank" },
-    { key = "craft", label = "Craftable", glyph = "crafting", color = C.blue, tip = "Click: someone in the guild can craft it" },
 }
 local GROUPS = {
     { key = "deliver", label = "You can deliver", color = C.mint },
     { key = "bank", label = "In the guild bank", color = PURPLE },
-    { key = "craft", label = "Craftable", color = C.blue },
     { key = "rest", label = "Other", color = C.muted },
 }
 local SORTS = { { key = "new", text = "Newest" }, { key = "price", text = "Price offer" }, { key = "qty", text = "Qty" }, { key = "name", text = "Name" } }
@@ -430,13 +403,6 @@ local function whisper(w, who)
     who = who or w.who
     if isDemo(w) then ns.print((L["Demo: would whisper %s."]):format(ns.displayName(who))) return end
     ns.Whisper(who)
-end
-local function order(w, s)
-    local e = s.recipe
-    if not (e and ns.Crafting) then return end
-    if isDemo(w) then ns.print(L["Demo: order would be sent."]) return end
-    ns.Crafting.NewOrder(e.name, e.prof, nil, w.qty or 1, L["for my wishlist"], e.id, e.itemID)
-    K.Toast(L["Order sent"], (w.qty or 1) .. "x " .. e.name, C.accent)
 end
 local function done(w)
     Store.Delete("wants", w.id)
@@ -1245,8 +1211,8 @@ local function vmWant(w)
     local mine = ns.isMe(w.who)
     local id = (w.itemID and w.itemID > 0) and w.itemID or nil
     local name = plain(w.link or w.name or "?")
-    local deliver = not mine and (s.have > 0 or s.iCanCraft)
-    local group = deliver and "deliver" or (s.bank > 0 and "bank") or (s.recipe and "craft") or "rest"
+    local deliver = not mine and (s.have > 0)
+    local group = deliver and "deliver" or (s.bank > 0 and "bank") or "rest"
     local color = (group == "deliver" and C.mint) or (group == "bank" and PURPLE) or (group == "craft" and C.blue) or (mine and C.amber) or C.muted
     local v = { key = "w:" .. tostring(w.id), w = w, id = id, name = name, qty = w.qty or 1, price = tonumber(w.price), mine = mine, group = group,
         color = color, hot = deliver, chips = {}, acts = {}, tip = {}, t = w.created or w.u or 0 }
@@ -1265,25 +1231,6 @@ local function vmWant(w)
         v.chips[#v.chips + 1] = { glyph = "bank", text = (L["Bank %d"]):format(s.bank), color = PURPLE,
             tip = { L["In the guild bank:"] .. " " .. s.bank, "|cff888888" .. L["Click: open guild bank"] .. "|r" }, fn = function() ns.ShowPage("bank") end }
     end
-    local firstOn
-    if s.iCanCraft then
-        v.chips[#v.chips + 1] = { glyph = "crafting", text = L["you can craft it"], color = C.blue, tip = { L["you can craft it"] } }
-    elseif s.crafters and #s.crafters > 0 then
-        local cls, tip, n = {}, { L["Craftable by:"] }, 0
-        for _, c in ipairs(s.crafters) do
-            if not ns.isMe(c.name) then
-                n = n + 1
-                if #cls < 4 then cls[#cls + 1] = { class = ns.Radar and ns.Radar.ClassOf and ns.Radar.ClassOf(c.name), on = c.online } end
-                if #tip <= 8 then tip[#tip + 1] = colored(c.name) .. "  " .. (c.online and (K.hex(C.mint) .. L["online"] .. "|r") or ("|cff888888" .. L["offline"] .. "|r")) end
-                if c.online and not firstOn then firstOn = c.name end
-            end
-        end
-        if n > 0 then
-            tip[#tip + 1] = "|cff777777" .. (firstOn and (L["Click: whisper %s"]):format(ns.displayName(firstOn)) or L["nobody online right now"]) .. "|r"
-            v.chips[#v.chips + 1] = { glyph = "crafting", text = L["Crafts:"], color = C.blue, classes = cls, more = n > 4 and (n - 4) or nil, tip = tip,
-                fn = firstOn and function() whisper(w, firstOn) end or nil }
-        end
-    end
     if s.price then
         v.chips[#v.chips + 1] = { text = L["AH"] .. " ~" .. plain(ns.Market.Format(s.price)), color = C.amber,
             tip = { L["Auction House"], "~" .. ns.Market.Format(s.price) .. " " .. L[" /each"], (L["total %s"]):format(ns.Market.Format(s.price * (w.qty or 1))) } }
@@ -1301,14 +1248,8 @@ local function vmWant(w)
     if (w.note or "") ~= "" then v.tip[#v.tip + 1] = "|cffc8c8cc" .. w.note .. "|r" end
     if v.price then v.tip[#v.tip + 1] = "|cffe8b44a" .. (L["pays %dg each"]):format(v.price) .. "|r" end
     -- main action depending on location
-    local others = 0
-    for _, c in ipairs(s.crafters or {}) do if not ns.isMe(c.name) then others = others + 1 end end
     if not mine and s.have > 0 then
         v.primary = { text = L["I have it!"], tip = (L["Tell %s: you have it"]):format(who), fn = function() offer(w) end }
-    elseif not mine and s.iCanCraft then
-        v.primary = { text = L["I can craft it"], tip = (L["Tell %s: you can craft it"]):format(who), fn = function() offer(w) end }
-    elseif mine and s.recipe and others > 0 and not s.iCanCraft then
-        v.primary = { text = L["Place order"], tip = L["Send a crafting order to the guild"], fn = function() order(w, s) end }
     elseif mine then
         v.primary = { text = L["Done"], tip = L["Tick off and remove the wish"], fn = function() done(w) end }
     end
@@ -1329,12 +1270,8 @@ local function vmWant(w)
         local m = {}
         if not mine then
             m[#m + 1] = { text = (L["Whisper: %s"]):format(who), fn = function() whisper(w) end }
-            m[#m + 1] = { text = L["I have it!"], disabled = not (s.have > 0 or s.iCanCraft), fn = function() offer(w) end }
+            m[#m + 1] = { text = L["I have it!"], disabled = not (s.have > 0), fn = function() offer(w) end }
         end
-        if s.recipe and others > 0 and not s.iCanCraft then
-            m[#m + 1] = { text = L["Place order"], fn = function() order(w, s) end }
-        end
-        if firstOn then m[#m + 1] = { text = (L["Whisper crafter: %s"]):format(ns.displayName(firstOn)), fn = function() whisper(w, firstOn) end } end
         m[#m + 1] = { text = L["Link item in chat"], fn = function() linkItem(w) end }
         if mine then m[#m + 1] = { text = L["Done"], fn = function() done(w) end } end
         if mine and ns.WishAlerts then for _, x in ipairs(ns.WishAlerts.MenuItems(w)) do m[#m + 1] = x end end
@@ -1346,15 +1283,14 @@ end
 
 -- data + counters + filters
 local function collect()
-    local all, counts = {}, { all = 0, deliver = 0, bank = 0, craft = 0, mine = 0 }
+    local all, counts = {}, { all = 0, deliver = 0, bank = 0, mine = 0 }
     for _, w in ipairs(Store.List("wants")) do
         local s = Wants.Sources(w)
         w._src = s
         local mine = ns.isMe(w.who)
         counts.all = counts.all + 1
-        if not mine and (s.have > 0 or s.iCanCraft) then counts.deliver = counts.deliver + 1 end
+        if not mine and (s.have > 0) then counts.deliver = counts.deliver + 1 end
         if s.bank > 0 then counts.bank = counts.bank + 1 end
-        if s.recipe then counts.craft = counts.craft + 1 end
         if mine then counts.mine = counts.mine + 1 end
         all[#all + 1] = w
     end
@@ -1364,7 +1300,6 @@ local function passes(v)
     local s = v.w._src
     if filter == "deliver" and v.group ~= "deliver" then return false end
     if filter == "bank" and not (s.bank > 0) then return false end
-    if filter == "craft" and not s.recipe then return false end
     if filter == "mine" and not v.mine then return false end
     if search ~= "" and not (v.search or ""):find(search, 1, true) then return false end
     return true
@@ -1701,7 +1636,6 @@ ns.RegisterPage({
                 p.empty:Set("bank", PURPLE, L["None of it is in the guild bank."], L["All wishes"], function() switchTo("all") end,
                     L["Guild bank"], function() ns.ShowPage("bank") end)
             else
-                p.empty:Set("crafting", C.blue, L["No recipe in the guild for any wish."], L["All wishes"], function() switchTo("all") end)
             end
         end
         -- sort button
@@ -1718,12 +1652,11 @@ ns.RegisterPage({
             local t = {}
             if s.have > 0 then t[#t + 1] = "|cff66db9e" .. (L["You have %d"]):format(s.have) .. "|r" end
             if s.bank > 0 then t[#t + 1] = "|cffb4a8ff" .. (L["In the guild bank: %d"]):format(s.bank) .. "|r" end
-            if s.crafters and #s.crafters > 0 then t[#t + 1] = "|cff6099ff" .. (L["%d in the guild can craft it"]):format(#s.crafters) .. "|r" end
             if s.price then t[#t + 1] = L["AH"] .. " ~" .. ns.Market.Format(s.price) .. L[" /each"] end
             f.info:SetText(#t > 0 and table.concat(t, "   ·   ") or ("|cff777777" .. L["Nobody in the guild has it right now – put it on the list!"] .. "|r"))
         else
             setAvatar(f.av, nil, C.dim, false)
-            f.info:SetText("|cff666666" .. L["Start typing – VPS Hub suggests items (bags, guild bank, recipes, dungeons, auction house)."] .. "|r")
+            f.info:SetText("|cff666666" .. L["Start typing – VPS Hub suggests items (bags, guild bank, dungeons, auction house)."] .. "|r")
         end
         p:Layout()
     end,

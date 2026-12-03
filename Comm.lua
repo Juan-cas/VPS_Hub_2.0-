@@ -428,9 +428,18 @@ local function profileCall(label, fn, ...)
     if ns.prof and ns.prof.detail then ns.prof.detail(label, debugprofilestop()-start) end
     return a, b
 end
+local retiredRecipeType = { RREQ = true, RDATA = true, RDONE = true }
 local function dispatchInner(sender, channel, payload)
     payload = profileCall("comm.unpack", unzip, payload)
     if not payload then ns.debug("Nachricht nicht entpackbar", sender) Comm.badMsg = Comm.badMsg + 1 return end
+    -- Compressed legacy envelopes expose their message type only after unpacking.
+    local outer, to, inner = payload:match("^(W)%^([^%^]*)%^([^%^]+)")
+    local message = outer and inner or payload:match("^([^%^]+)")
+    if retiredRecipeType[message] then return end
+    if message == "U" or message == "UB" then
+        local first = outer and (5 + #to + #inner) or (#message + 2)
+        if payload:sub(first, first + 6) == "orders^" then return end
+    end
     local fields = {}
     for f in (payload .. "^"):gmatch("([^%^]*)%^") do
         if #fields >= MAX_FIELDS then Comm.badMsg = Comm.badMsg + 1 return end
@@ -643,7 +652,6 @@ end
 local Store = {}
 ns.Store = Store
 local RETENTION = {
-    orders = 21 * 86400,
     events = 3 * 86400,     -- from event end
     signups = 30 * 86400,
     chronicle = 45 * 86400,
@@ -728,6 +736,7 @@ local function isOfficerName(name)
 end
 
 local function coll(name)
+    if name == "orders" then return {} end
     ns.db.store[name] = ns.db.store[name] or {}
     return ns.db.store[name]
 end
@@ -826,7 +835,7 @@ local function mayRelay(name, feature)
     return r
 end
 local OWNED = { posts = true, comments = true, likes = true, follows = true, rep = true, deaths = true,
-    profcd = true, trace = true, lfgreq = true, orders = true, dgjoin = true, lvotes = true, lballots = true,
+    profcd = true, trace = true, lfgreq = true, dgjoin = true, lvotes = true, lballots = true,
     rrating = true, wccontrib = true, meets = true, meetatt = true, absent = true, gpackhave = true }   -- 0.6.527
 -- Relayed records (sync): whoever is not the author may only pass on NEW, non-critical records.
 -- Changing/deleting others' records and everything in here only by officers (or the author).
@@ -893,6 +902,7 @@ end
 
 -- apply locally if newer
 local function merge(name, rec, fromNet, actor, relay, origin)
+    if name == "orders" then return false end
     local profile = fromNet and ns.prof
     local started = profile and debugprofilestop()
     local guild = fromNet and type(rec) == "table" and rec.gn and myGuild()
@@ -1086,7 +1096,7 @@ ns.Listen("STORE", function(name) if name == "guildcfg" then recheckSoon() end e
 -- create/change and send to the guild
 function Store.Put(name, rec)
     -- no guild data without a guild (otherwise an alt using the same account file would later distribute it to its guild)
-    if not IsInGuild() then return rec end
+    if not IsInGuild() or name == "orders" then return rec end
     if OFFICER_ONLY[name] and not amOfficer() then return rec end
     rec.gn = rec.gn or myGuild()
     local previous = coll(name)[rec.id]
@@ -1227,10 +1237,17 @@ Comm.On("UB2",function(sender,channel,token,seq,fp,name,...)
     local r=session(sender,token)
     if not r then return end
     local n=tonumber(seq)
-    if not n or n<1 or n%1~=0 or n>1000000 or not RETENTION[name] then r.bad=true return end
+    if not n or n<1 or n%1~=0 or n>1000000 or (not RETENTION[name] and name ~= "orders") then r.bad=true return end
     if checksum(name,seq,{...})~=fp then r.bad=true return end
     if n<=r.seq then return end
     if n~=r.seq+1 then r.bad=true end
+    -- A legacy peer includes retired batches in SYNCDONE. Verify the
+    -- checksum and sequence above, then advance over this batch without decoding it.
+    if name == "orders" then
+        if select("#", ...) == 0 then r.bad = true end
+        r.seq,r.progress=n,GetTime()
+        return
+    end
     -- An exception in a validator/listener must leave this request unverified.
     r.auditPeer = peer
     local ok,valid=pcall(applyBatch,sender,channel,"UB2",name,...)
@@ -1644,6 +1661,7 @@ end
 ns.Listen("LOGIN", function() ns.After(75, function() pcall(Comm.PullImportant) end) end)
 
 local function digestNow(name)
+    if name == "orders" then return 0, 0, nil end
     local n, top, rows = 0, 0, {}
     for _, r in pairs(coll(name)) do
         if type(r) == "table" and not r.demo and not tostring(r.id):find("demo-", 1, true) and ownGuild(r) then
@@ -1711,29 +1729,69 @@ end
 -- most DIG_SLICE_MS, paused while in combat or an instance. Several askers for one collection share a single run.
 local DIG_SLICE_MS = 2
 local digRuns = {}
-local function digestAsync(name, done)
+local function digestAsync(name, done, needsFingerprint)
+    if name == "orders" then return done(0, 0, nil) end
     local c, t = digCache[name], GetTime()
     if c and t - c.at < (c.dirty and DIG_BUSY or DIG_FRESH) then return done(c.n, c.top, c.fp) end
     local run = digRuns[name]
-    if run then run[#run + 1] = done return end
-    run = { done }
+    local waiter = { done = done, needsFingerprint = needsFingerprint }
+    if run then run[#run + 1] = waiter return end
+    run = { waiter }
     digRuns[name] = run
     local rev=revisions[name]
     local keys = {}
     local i, n, top, rows = 1, 0, 0, {}
+    local candidates = needsFingerprint and {} or nil
+    local function row(r)
+        rows[#rows + 1] = tostring(r.id) .. ":" .. ns.hash(Comm.encodeRecord(r))
+    end
+    local function notify(fp)
+        digRuns[name] = nil
+        for _, request in ipairs(run) do request.done(n, top, fp) end
+    end
     local clock = debugprofilestop
-    local function step()
-        if quietNow() then later(2, step, "Digest.step") return end
-        local t0, records = clock and clock(), coll(name)
+    local step
+    local function summarize()
+        if quietNow() then later(2, summarize, "Digest.summary") return end
+        local start, records = clock and clock(), coll(name)
         while i <= #keys do
             local r = records[keys[i]]
             i = i + 1
             if type(r) == "table" and not r.demo and not tostring(r.id):find("demo-", 1, true) and ownGuild(r) then
                 n = n + 1
                 top = math.max(top, tonumber(r.u) or 0)
-                rows[#rows + 1] = tostring(r.id) .. ":" .. ns.hash(Comm.encodeRecord(r))
+                candidates[n] = r
             end
-            if i%64==0 or (t0 and clock() - t0 >= allowance(DIG_SLICE_MS)) then later(0, step, "Digest.step") return end
+            if i % 64 == 0 or (start and clock() - start >= allowance(DIG_SLICE_MS)) then
+                later(0, summarize, "Digest.summary")
+                return
+            end
+        end
+        for _, request in ipairs(run) do
+            if not request.needsFingerprint or request.needsFingerprint(n, top) then
+                i = 1
+                later(0, step, "Digest.step")
+                return
+            end
+        end
+        if ns.prof then ns.prof.count("digest.fingerprintSkipped") end
+        notify(nil)
+    end
+    step = function()
+        if quietNow() then later(2, step, "Digest.step") return end
+        local t0, records = clock and clock(), coll(name)
+        local count = candidates and #candidates or #keys
+        while i <= count do
+            local r = candidates and candidates[i] or records[keys[i]]
+            i = i + 1
+            if candidates then
+                row(r)
+            elseif type(r) == "table" and not r.demo and not tostring(r.id):find("demo-", 1, true) and ownGuild(r) then
+                n = n + 1
+                top = math.max(top, tonumber(r.u) or 0)
+                row(r)
+            end
+            if i % 64 == 0 or (t0 and clock() - t0 >= allowance(DIG_SLICE_MS)) then later(0, step, "Digest.step") return end
         end
         -- Same djb2 modulo as Core.hash, including comma separators.
         local h,pos=5381,1
@@ -1749,8 +1807,7 @@ local function digestAsync(name, done)
             end
             local fp=("%08x"):format(h)
             digCache[name]={n=n,top=top,fp=fp,at=GetTime(),dirty=revisions[name]~=rev}
-            digRuns[name]=nil
-            for _,fn in ipairs(run) do fn(n,top,fp) end
+            notify(fp)
         end
         -- Bounded merge passes for large digests. Identical Lua string ordering.
         if #rows<=256 then table.sort(rows) later(0, finish, "Digest.finish") return end
@@ -1781,7 +1838,7 @@ local function digestAsync(name, done)
     end
     later(0,function()
         for k in pairs(coll(name)) do keys[#keys+1]=k end
-        later(0, step, "Digest.step")
+        later(0, candidates and summarize or step, candidates and "Digest.summary" or "Digest.step")
     end, "Digest.snapshot")
 end
 Comm.DigestAsync = digestAsync
@@ -1831,7 +1888,8 @@ Comm.On("DIG", function(sender, channel, d)
 
         n, top = tonumber(n), tonumber(top)
 
-        if RETENTION[name] and finite(n) and finite(top) and top <= ns.now() + 600 then
+        if RETENTION[name] and finite(n) and finite(top) and top <= ns.now() + 600
+            and GetTime() - (digAsked[name] or -999) > 300 then
 
             digestAsync(name, function(myN, myTop, myFingerprint)
 
@@ -1841,7 +1899,7 @@ Comm.On("DIG", function(sender, channel, d)
 
             local more = (not newer) and n > myN and top >= myTop
 
-            local different = fingerprint and fingerprint ~= "" and fingerprint ~= myFingerprint and n == myN and top == myTop
+            local different = myFingerprint and fingerprint and fingerprint ~= "" and fingerprint ~= myFingerprint and n == myN and top == myTop
             if (newer or more or different) and GetTime() - (digAsked[name] or -999) > 300 then
 
                 digAsked[name] = GetTime()
@@ -1860,6 +1918,8 @@ Comm.On("DIG", function(sender, channel, d)
 
             end
 
+            end, function(myN, myTop)
+                return fingerprint and fingerprint ~= "" and n == myN and top == myTop
             end)
 
         end

@@ -198,6 +198,14 @@ ns.On("EJ_LOOT_DATA_RECIEVED", function() ns.RefreshPage("dungeons") end)
 ------------------------------------------------------------------------
 -- Journal von Exehn (optional)
 ------------------------------------------------------------------------
+local journalAliases = {
+    ["Stratholme: Living"] = "Stratholme Main Gate",
+    ["Stratholme: Undead"] = "Stratholme Service Gate",
+}
+local function localizedName(english, fallback)
+    local label = L[english]
+    return label ~= english and label or fallback or english
+end
 local function journalList()
     local f = fdj()
     if not f then return nil end
@@ -210,17 +218,18 @@ local function journalList()
             local okN, name = pcall(f.LocalizeDungeonName or function(x) return x end, key)
             local okL, locText = pcall(f.LocalizeDungeonField or function(_, _, x) return x end, key, "location", d.location or "")
             -- Link journal keys with Oasis maps and the German/English zone names.
+            local canonical = journalAliases[key] or key
             local own
             for _, e in ipairs(ns.DungeonData or {}) do
-                if norm(key) == norm(e.name) or norm(key) == norm(e.key)
+                if norm(canonical) == norm(e.name) or norm(canonical) == norm(e.key)
                     or (okN and (norm(name) == norm(e.name) or norm(name) == norm(e.de))) then
                     own = e
                     break
                 end
             end
             out[#out + 1] = {
-                key = key, name = okN and name or key, level = d.level or "", lo = tonumber(lo), hi = tonumber(hi) or tonumber(lo),
-                dbKey = own and own.key, nameEN = own and own.name, nameDE = own and own.de,
+                key = key, name = localizedName(own and own.name or canonical, ns.lang ~= "en" and okN and name or nil), level = d.level or "", lo = tonumber(lo), hi = tonumber(hi) or tonumber(lo),
+                dbKey = own and own.key, nameEN = own and own.name or canonical, nameDE = own and own.de,
                 location = okL and locText or (d.location or ""), icon = d.icon, data = d, source = "journal",
             }
         end
@@ -231,15 +240,15 @@ end
 ------------------------------------------------------------------------
 -- Oasis' own dungeon database (Modules\Dungeons\DungeonData.lua, from public sources)
 ------------------------------------------------------------------------
-local vpsHubList
+local vpsHubList, listLanguage
 local function dataList()
-    if vpsHubList then return vpsHubList end
-    vpsHubList = {}
+    if vpsHubList and listLanguage == ns.lang then return vpsHubList end
+    vpsHubList, listLanguage = {}, ns.lang
     for _, e in ipairs(ns.DungeonData or {}) do
         local lo, hi = e.lo, e.hi or e.lo
         if e.status ~= "client" and lo then vpsHubList[#vpsHubList + 1] = {
             key = "db:" .. e.key, dbKey = e.key,
-            name = (ns.lang == "de" and e.de) or e.name, nameEN = e.name, nameDE = e.de,
+            name = localizedName(e.name, ns.lang == "de" and e.de or nil), nameEN = e.name, nameDE = e.de,
             lo = lo, hi = hi, level = lo and ((lo == hi) and tostring(lo) or (lo .. "-" .. hi)) or "",
             location = e.zone and L[e.zone] or "", faction = e.faction, icon = e.icon, data = e, source = "oasis",
             closed = e.status == "closed",
@@ -261,7 +270,7 @@ function Dungeons.List()
         out[#out + 1] = d
         for _, n in ipairs({ ... }) do if n then have[norm(n)] = true end end
     end
-    for _, d in ipairs(journalList() or {}) do add(d, d.name, d.key) end
+    for _, d in ipairs(journalList() or {}) do add(d, d.name, d.key, d.nameEN) end
     for _, d in ipairs(dataList()) do add(d, d.name, d.nameEN, d.nameDE) end
     for _, d in ipairs(scanEJ()) do add(d, d.name) end
     table.sort(out, function(a, b)
@@ -289,7 +298,7 @@ function Dungeons.Match(text)
     local raw = text:lower()
     local list = Dungeons.List()
     for _, d in ipairs(list) do
-        for _, n in ipairs({ d.name, d.nameEN, d.nameDE }) do
+        for _, n in ipairs({ d.name, d.nameEN, d.nameDE, d.nameEN and ((ns.LOCALES and ns.LOCALES.es or {})[d.nameEN]) }) do
             local nn = norm(n)
             if #nn > 3 and t:find(nn, 1, true) then return d end
         end
@@ -336,7 +345,7 @@ function Dungeons.KeyByZone(zone)
                 zoneKeys[norm("Blackfathom-Tiefe")] = d.key
                 zoneKeys[norm("Blackfathom-Tiefen")] = d.key
             end
-            for _, n in ipairs({ d.name, d.nameEN, d.nameDE }) do
+            for _, n in ipairs({ d.name, d.nameEN, d.nameDE, d.nameEN and ((ns.LOCALES and ns.LOCALES.es or {})[d.nameEN]) }) do
                 if n then
                     zoneKeys[norm(n)] = d.key
                     -- also without article ("Die Hoehlen des Wehklagens" = subzone "Hoehlen des Wehklagens")
@@ -353,7 +362,7 @@ function Dungeons.EncodeMyDungeonQuests()
     if not ns.Social then return "" end
     local byName = {}
     for _, d in ipairs(Dungeons.List()) do
-        for _, n in ipairs({ d.name, d.nameEN, d.nameDE }) do if n then byName[norm(n)] = d.key end end
+        for _, n in ipairs({ d.name, d.nameEN, d.nameDE, d.nameEN and ((ns.LOCALES and ns.LOCALES.es or {})[d.nameEN]) }) do if n then byName[norm(n)] = d.key end end
     end
     local groups = {}
     for _, q in ipairs(ns.Social.MyQuests()) do

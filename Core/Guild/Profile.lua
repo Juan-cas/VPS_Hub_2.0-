@@ -685,7 +685,7 @@ local function build()
     f.noteHit:SetScript("OnEnter", function(self) if f.noteFull and f.noteFull ~= "" then K.ShowTip(self, { L["Note"], f.noteFull }) end end)
     f.noteHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    -- Professions: rows with icon, round bar, tooltip (recipes), click -> crafting exchange
+    -- Professions: rows with icon, round bar, and profession tooltip
     f.profRows = {}
     for i = 1, 6 do
         local r = CreateFrame("Button", nil, profP)
@@ -706,14 +706,10 @@ local function build()
             if self.raw and ns.Radar.ProfTip then
                 ns.Radar.ProfTip(self, f.who, self.raw)
                 GameTooltip:AddLine(" ")
-                GameTooltip:AddLine(L["Click: search in the crafting exchange"], 0.53, 0.53, 0.53)
                 GameTooltip:Show()
             end
         end)
         r:SetScript("OnLeave", function(self) glass(self, { 1, 1, 1, 0.03 }, { 1, 1, 1, 0.08 }) GameTooltip:Hide() end)
-        r:SetScript("OnClick", function(self)
-            if self.prof and ns.Crafting and ns.Crafting.ShowItem and ns.PageDef("crafting") then ns.Crafting.ShowItem(self.prof) end
-        end)
         f.profRows[i] = r
     end
     f.noProfs = K.Text(profP, 12, C.dim)

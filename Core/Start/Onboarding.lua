@@ -12,7 +12,7 @@ local K, C = ns.K, ns.K.C
 local OB = {}
 ns.Onboarding = OB
 
-OB.CORE = { home = true, chat = true, radar = true, groups = true, social = true, raid = true, raidcheck = true, crafting = true, settings = true }
+OB.CORE = { home = true, chat = true, radar = true, groups = true, social = true, raid = true, raidcheck = true, settings = true }
 
 local function S() return ns.db.settings end
 local function navPages()

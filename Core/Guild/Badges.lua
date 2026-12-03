@@ -461,18 +461,6 @@ function Badges.UniqueHolders(checkpoint, wanted)
             if e and (e.ts or 0) > 0 then h["first" .. r.lvl] = e.name end
         end
     end
-    if not wanted or wanted.topcrafter then
-        stage = "Orders"
-        local done = {}
-        for _, o in ipairs(Store.List("orders", function(o) return o.status == "done" and o.worker end, checkpoint and tick)) do
-            local m = mainOf(o.worker)
-            done[m] = (done[m] or 0) + 1
-            tick()
-        end
-        local best, bestN = nil, 4
-        for m, n in pairs(done) do if n > bestN then best, bestN = m, n end end
-        h.topcrafter = best
-    end
     -- Chick: newest join in the last 30 days
     if not wanted or wanted.chick then
         stage = "Chronicle"
@@ -1819,7 +1807,7 @@ ns.On("PLAYER_UPDATE_RESTING", function()
     if IsResting and IsResting() then addThrottled("inns", 120) end
 end)
 
--- Own Oasis actions: polls, events, wanted, orders, tips, full group
+-- Own Oasis actions: polls, events, wishlist and full groups
 ns.Listen("STORE", function(coll, rec, old)
     if not rec or rec.del or rec.demo or tostring(rec.id):find("demo-", 1, true) then return end
     local mine = ns.isMe(rec.by or rec.who or rec.from or "")
@@ -1827,9 +1815,7 @@ ns.Listen("STORE", function(coll, rec, old)
         if coll == "polls" then Badges.Add("pollsCreated", 1)
         elseif coll == "events" then Badges.Add("eventsCreated", 1)
         elseif coll == "wants" then Badges.Add("wantsPosted", 1)
-        elseif coll == "orders" and ns.isMe(rec.from) then
-            Badges.Add("ordersPlaced", 1)
-            if rec.tip then Badges.Add("tips", 1) end
+
         end
     end
     if coll == "lfg" and old and old.open and not rec.open and ns.isMe(rec.who) and (rec.count or 0) >= (rec.size or 5) then
