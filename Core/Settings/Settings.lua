@@ -4053,12 +4053,12 @@ ns.RegisterPage({
     end,
 })
 -- These builders already provide their own scrolling and sub-tabs.
-local helpOrder = { "questset", "comfortset", "chatset", "macros", "talents", "recommendedaddons" }
+local helpOrder = { "questset", "comfortset", "chatset", "console", "macros", "talents" }
 local function helperExists(key)
     if HELP_TABS[key] then return BUILD[key] ~= nil end
     if key == "recommendedaddons" then return ns.PageVisible(key) end
     local def = ns.PageDef(key)
-    return (key == "macros" or key == "talents") and def and def.build ~= nil
+    return (key == "macros" or key == "talents" or key == "console") and def and def.build ~= nil
 end
 ns.RegisterPage({
     key = "gamehelp", title = "Gameplay helpers", order = 8.5,

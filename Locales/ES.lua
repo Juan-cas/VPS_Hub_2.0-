@@ -8431,6 +8431,41 @@ T["Macro created: %s"] = "Macro creada: %s"
 T["Could not create the macro"] = "No se pudo crear la macro"
 T["Create macro"] = "Crear macro"
 T["No macro templates for this class"] = "No hay macros para esta clase"
+if T["Guide"] == nil then T["Guide"] = "Guía" end
+if T["Short guides for every part of the add-on"] == nil then T["Short guides for every part of the add-on"] = "Guías breves de cada parte del addon" end
+if T["Open"] == nil then T["Open"] = "Abrir" end
+if T["Getting started"] == nil then T["Getting started"] = "Primeros pasos" end
+if T["Play together"] == nil then T["Play together"] = "Jugar juntos" end
+if T["Guild"] == nil then T["Guild"] = "Hermandad" end
+if T["Raid"] == nil then T["Raid"] = "Banda" end
+if T["Trade and gear"] == nil then T["Trade and gear"] = "Comercio y equipo" end
+if T["Me"] == nil then T["Me"] = "Yo" end
+if T["Tips"] == nil then T["Tips"] = "Consejos" end
+if T["Your start page: who is online, guild news and shortcuts. Open the hub with /vps or the minimap button."] == nil then T["Your start page: who is online, guild news and shortcuts. Open the hub with /vps or the minimap button."] = "Tu página de inicio: quién está conectado, noticias y accesos rápidos. Abre el hub con /vps o el botón del minimapa." end
+if T["Guild announcements and goals. Read it first when you log in."] == nil then T["Guild announcements and goals. Read it first when you log in."] = "Anuncios y objetivos de la hermandad. Léelo al conectarte." end
+if T["Choose which pop-ups and sounds you want. Everything starts off; turn on only what you need."] == nil then T["Choose which pop-ups and sounds you want. Everything starts off; turn on only what you need."] = "Elige qué avisos y sonidos quieres. Todo empieza apagado; activa solo lo que necesites." end
+if T["Guild events and raids. Sign up with one click and see who is coming."] == nil then T["Guild events and raids. Sign up with one click and see who is coming."] = "Eventos y bandas de la hermandad. Apúntate con un clic y mira quién viene." end
+if T["Pick a dungeon to see its loot, quests and who wants to go. Create a group from here."] == nil then T["Pick a dungeon to see its loot, quests and who wants to go. Create a group from here."] = "Elige una mazmorra para ver botín, misiones y quién quiere ir. Crea grupo desde aquí." end
+if T["Open group searches from guild members. Join one or post your own."] == nil then T["Open group searches from guild members. Join one or post your own."] = "Búsquedas de grupo de la hermandad. Únete a una o publica la tuya." end
+if T["Your current group: roles, levels and quest progress of everyone."] == nil then T["Your current group: roles, levels and quest progress of everyone."] = "Tu grupo actual: roles, niveles y progreso de misiones de todos." end
+if T["Guild members on the same quests as you, sorted by quest or by person. Whisper them to team up."] == nil then T["Guild members on the same quests as you, sorted by quest or by person. Whisper them to team up."] = "Miembros con tus mismas misiones, por misión o por persona. Susúrrales para agruparos." end
+if T["Quest items that guild members have spare or need. Ask for or offer them here."] == nil then T["Quest items that guild members have spare or need. Ask for or offer them here."] = "Objetos de misión que sobran o faltan en la hermandad. Pídelos u ofrécelos aquí." end
+if T["The whole guild: level, zone, rank and last online. Use the search and filters at the top."] == nil then T["The whole guild: level, zone, rank and last online. Use the search and filters at the top."] = "Toda la hermandad: nivel, zona, rango y última conexión. Usa la búsqueda y los filtros de arriba." end
+if T["Vote on guild decisions. Officers can create new polls."] == nil then T["Vote on guild decisions. Officers can create new polls."] = "Vota decisiones de la hermandad. Los oficiales pueden crear encuestas." end
+if T["Contents of the guild bank, searchable, without going to the bank."] == nil then T["Contents of the guild bank, searchable, without going to the bank."] = "Contenido del banco de hermandad, con búsqueda, sin ir al banco." end
+if T["Who is in the raid team, with class, role and attendance."] == nil then T["Who is in the raid team, with class, role and attendance."] = "Quién forma la banda, con clase, rol y asistencia." end
+if T["Damage and healing rankings from guild fights."] == nil then T["Damage and healing rankings from guild fights."] = "Rankings de daño y sanación de los combates de la hermandad." end
+if T["Short tactics for each boss, plus the raid night check, buffs and loot rules."] == nil then T["Short tactics for each boss, plus the raid night check, buffs and loot rules."] = "Tácticas breves de cada jefe, más la revisión de noche de banda, bufos y reglas de botín." end
+if T["Tools for raid leaders: planning, invites and loot."] == nil then T["Tools for raid leaders: planning, invites and loot."] = "Herramientas para líderes de banda: planificación, invitaciones y botín." end
+if T["Open the auction house and press 'Scan auction house' (once every 15 min). You get the best upgrade per gold for each slot, for your class and spec."] == nil then T["Open the auction house and press 'Scan auction house' (once every 15 min). You get the best upgrade per gold for each slot, for your class and spec."] = "Abre la casa de subastas y pulsa «Escanear subasta» (una vez cada 15 min). Verás la mejor mejora por oro de cada ranura para tu clase y especialización." end
+if T["Who in the guild can craft what. Search an item and ask the crafter directly."] == nil then T["Who in the guild can craft what. Search an item and ask the crafter directly."] = "Quién puede fabricar qué en la hermandad. Busca un objeto y pídeselo al artesano." end
+if T["Your character page: gear, achievements and what the guild sees about you."] == nil then T["Your character page: gear, achievements and what the guild sees about you."] = "Tu ficha de personaje: equipo, logros y lo que la hermandad ve de ti." end
+if T["Search the bags and banks of all your characters at once."] == nil then T["Search the bags and banks of all your characters at once."] = "Busca en las bolsas y bancos de todos tus personajes a la vez." end
+if T["Quest, vendor, repair and chat options, plus macros, talents, the game console and recommended add-ons."] == nil then T["Quest, vendor, repair and chat options, plus macros, talents, the game console and recommended add-ons."] = "Opciones de misiones, vendedor, reparación y chat, más macros, talentos, consola y addons recomendados." end
+if T["Commands"] == nil then T["Commands"] = "Comandos" end
+if T["/vps opens the hub. /vps perf 60 measures performance for 60 seconds if the game stutters."] == nil then T["/vps opens the hub. /vps perf 60 measures performance for 60 seconds if the game stutters."] = "/vps abre el hub. /vps perf 60 mide el rendimiento 60 segundos si el juego da tirones." end
+if T["Something is missing?"] == nil then T["Something is missing?"] = "¿Falta algo?" end
+if T["Some pages only show for officers, or need you to be in a guild or a group."] == nil then T["Some pages only show for officers, or need you to be in a guild or a group."] = "Algunas páginas solo aparecen a oficiales o requieren estar en hermandad o grupo." end
 T["Scanning the auction house..."] = "Escaneando la casa de subastas..."
 T["One algorithm everywhere: stat values from the WoW Forever gear guides, per spec and level, with hit cap and weapon speed."] = "Un solo algoritmo en todo el addon: valores de las guías de equipo de WoW Forever, por especialización y nivel, con límite de golpe y velocidad del arma."
 T["Gear guides"] = "Guías de equipo"
@@ -8836,3 +8871,10 @@ T["One addon to rule them all."] = "Un addon para gobernarlos a todos."
 T["An Oasis fork created by Messihas and Momon. We hope you enjoy it. The years go by, the DPS stays."] = "Un fork de Oasis creado por Messihas y Momon. Esperamos que lo disfrutes. Los años pasan, el DPS se mantiene."
 T["Begin"] = "Comenzar"
 end)
+if T["Start"] == nil then T["Start"] = "Inicio" end
+if T["My character"] == nil then T["My character"] = "Mi personaje" end
+if T["Dungeons & groups"] == nil then T["Dungeons & groups"] = "Mazmorras y grupos" end
+if T["Professions"] == nil then T["Professions"] = "Profesiones" end
+if T["Help & settings"] == nil then T["Help & settings"] = "Ayuda y ajustes" end
+if T["Modules"] == nil then T["Modules"] = "Módulos" end
+if T["Show or hide each part of VPS Hub"] == nil then T["Show or hide each part of VPS Hub"] = "Muestra u oculta cada parte de VPS Hub" end

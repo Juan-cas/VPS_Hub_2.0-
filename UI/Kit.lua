@@ -628,6 +628,8 @@ function K.Button(parent, text, w, h, style, onClick)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(w or 110, h or 24)
     b.style = style or "ghost"
+    soundified[b] = true
+    b:SetScript("PreClick", genericClick)   -- VPS perf: sound set here instead of the 2 s window scan
     local base = (style == "primary") and C.accent2 or C.raised
     b.bg = K.Fill(b, base)
     K.Border(b, style == "primary" and C.accent2 or C.line)

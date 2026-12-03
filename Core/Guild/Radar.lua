@@ -4067,7 +4067,12 @@ ns.Listen("LOGIN", function()
         Comm.Guild("HELLOREQ")
     end)
     ns.Every(300, function() Radar.SendHello() end)
-    ns.Every(20, function() Radar.RequestRoster() end)   -- 0.5.788: 20 s instead of 45 s (WoW allows every 10 s) - notice online changes faster
+    -- VPS perf: every 20 s while the hub is open, every 60 s while it is closed
+    local lastReq = 0
+    ns.Every(20, function()
+        local open = ns.mainShown
+        if open or GetTime() - lastReq >= 55 then lastReq = GetTime() Radar.RequestRoster() end
+    end)   -- 0.5.788: 20 s instead of 45 s (WoW allows every 10 s) - notice online changes faster
 end)
 ns.On("SKILL_LINES_CHANGED", function() ns.After(2, function() Radar.SendHello() end) end)
 ns.On("ZONE_CHANGED_NEW_AREA", function() ns.After(3, function() Radar.SendHello() end) end)
@@ -4126,7 +4131,8 @@ do
         end)
     end)
 end
-ns.Listen("MAIN_SHOWN", function() Radar.RequestRoster() end)
+ns.Listen("MAIN_SHOWN", function() ns.mainShown = true Radar.RequestRoster() end)
+ns.Listen("MAIN_HIDDEN", function() ns.mainShown = false end)
 
 -- Set filter from outside (e.g. overview -> "Inactive")
 function Radar.SetFilter(k)

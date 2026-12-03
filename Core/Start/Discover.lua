@@ -13,7 +13,7 @@ local D = {}
 ns.Discover = D
 
 -- always visible
-D.CORE = { home = true, radar = true, settings = true, discover = true, admin = true }
+D.CORE = { modules = true, notices = true, gamehelp = true, home = true, radar = true, settings = true, discover = true, admin = true }
 -- never hideable (no eye); chat and members can be hidden by the user
 D.LOCKED = { settings = true, admin = true, home = true }   -- 0.6.468: dashboard fixed again (once hidden it could not be brought back)   -- 0.5.550: dashboard and Discover can also be hidden
 -- Interests -> sections

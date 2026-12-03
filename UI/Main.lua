@@ -62,6 +62,8 @@ ICONS.talents = ICONS.stats or ICONS.badges
 ICONS.recommendedaddons = ICONS.home
 ICONS.notices = ICONS.settings
 ICONS.gamehelp = M .. "icons\\checklist"
+ICONS.guide = ICONS.gamehelp
+ICONS.uiscale = ICONS.settings or ICONS.gamehelp
 ICONS.cheapup = ICONS.trade
 ICONS.macros = ICONS.settings
 ICONS.utilities = ICONS.settings
@@ -73,7 +75,8 @@ ns.ICONS = ICONS
 -- register page: { key, title, sub, order, build(page), refresh(page), visible() }
 -- title/sub are language keys and are only translated on display
 -- VPS: pages retired from VPS Hub (kept registered so old links don't break, but never shown)
-ns.RETIRED_PAGES = { chat = true, community = true, deaths = true, rares = true, trade = true, wants = true }
+ns.RETIRED_PAGES = { chat = true, community = true, deaths = true, rares = true, trade = true, wants = true,
+    scout = true, camp = true, allies = true, chronicle = true, badges = true, utilities = true, recommendedaddons = true }   -- VPS: hidden, modules keep running
 function ns.RegisterPage(def)
     if ns.RETIRED_PAGES[def.key] then def.visible = function() return false end end
     if def.key == "macros" or def.key == "console" or def.key == "talents" then def.visible = function() return false end end   -- shown inside "utilities"
@@ -121,10 +124,10 @@ end
 local refreshAt, refreshCost = {}, {}
 local refreshBusy = {}
 function ns.RefreshPage(key, force)
-    if key == "macros" or key == "talents" or key == "recommendedaddons" then key = "gamehelp" end
-    if key and ns.UTIL_SUB and ns.UTIL_SUB[key] then key = "utilities" end   -- VPS: macros/console/talents live in one page
+    if key == "macros" or key == "talents" or key == "recommendedaddons" or key == "console" or key == "utilities" then key = "gamehelp" end   -- VPS: helpers live in one page
     if not main or not main:IsShown() then return end
     if key and current ~= key then return end
+    ns.SoundifySoon()
     local def = pages[current]
     if def and def.frame and def.refresh then
         local k = current
@@ -388,12 +391,14 @@ for hub, list in pairs(HUBS) do for _, k in ipairs(list) do HUB_OF[k] = hub end 
 local HUB_TABS_H = 38
 function ns.HubOf(key) return HUB_OF[key] end
 -- Sections only group navigation. Each destination retains its own page and any inner tabs.
-local SECTIONS = {
-    { key = "me", text = "Me", pages = { "insta", "bags", "badges", "utilities" } },
-    { key = "guild", text = "Guild", pages = { "radar", "chronicle", "polls", "bank" } },
-    { key = "play", text = "Play together", pages = { "social", "questitems", "allies", "scout", "camp" } },
-    { key = "raid", text = "Raid|navigation", pages = { "kader", "fight", "raidlead", "tactics" } },
-    { key = "trade", text = "VPS Crafting", pages = { "crafting" } },
+local SECTIONS = {   -- VPS: 7 areas by player activity, each = one sidebar entry + tabs on top (OneForAll-style)
+    { key = "start", text = "Start", pages = { "board", "home" } },
+    { key = "me", text = "My character", pages = { "insta", "cheapup", "bags" } },
+    { key = "play", text = "Dungeons & groups", pages = { "dungeons", "groups", "party", "social", "questitems" } },
+    { key = "raid", text = "Raid|navigation", pages = { "raid", "kader", "tactics", "fight", "raidlead" } },
+    { key = "guild", text = "Guild", pages = { "radar", "polls", "bank", "admin" } },
+    { key = "trade", text = "Professions", pages = { "crafting" } },
+    { key = "help", text = "Help & settings", pages = { "gamehelp", "notices", "modules", "uiscale" } },
 }
 local SECTION_BY_KEY, SECTION_OF = {}, {}
 for _, section in ipairs(SECTIONS) do
@@ -519,14 +524,15 @@ function ns.MarkSeen(key)
     if def and def.nav and def.nav.newTag then def.nav.newTag:Hide() end
 end
 function ns.PageDef(key) return pages[key] end
+function ns.SoundifySoon()
+    if ns.Debounce then ns.Debounce("vpsSoundify", 0.5, function() if main and main:IsShown() and K.SoundifyTree then K.SoundifyTree(main) end end) end
+end
 local function showPage(key)
-    if key == "macros" or key == "talents" or (key == "recommendedaddons" and ns.PageVisible(key)) then
+    ns.SoundifySoon()
+    if key == "utilities" then key = "console" end
+    if key == "macros" or key == "talents" or key == "console" or (key == "recommendedaddons" and ns.PageVisible(key)) then
         ns.gameHelpTab = key
         key = "gamehelp"
-    end
-    if ns.UTIL_SUB and ns.UTIL_SUB[key] then
-        if ns.db then ns.db.settings.utilTab = key end
-        key = "utilities"
     end
     if not sidebarNewKeys[key] and ns.MarkSeen then ns.MarkSeen(key) end
     -- without guild: start/dashboard -> own start screen, guild pages -> notice with "Find a guild"
@@ -624,10 +630,8 @@ local function buildMain()
     if ns.EscClose then ns.EscClose(main, function() return not ns.db.settings.escFocusOnly or ns.mainFocus ~= false end,
         function() if ns.Collapse then ns.Collapse() else main:Hide() end end) end   -- Esc closes like the X button (with animation)
     main:HookScript("OnShow", function() ns.mainFocus = true if ns.EscUpdate then ns.EscUpdate() end end)
-    -- click sounds: regularly retrofit newly built buttons (list rows ...) while Oasis is open
-    if C_Timer and C_Timer.NewTicker and not ns.sndTicker then
-        ns.sndTicker = C_Timer.NewTicker(2, function() if main and main:IsShown() and K.SoundifyTree then K.SoundifyTree(main) end end)
-    end
+    -- click sounds: VPS perf - no more 2 s ticker over the whole window. K.Button sets its sound itself;
+    -- other new buttons (list rows ...) get it once shortly after a page change or refresh (ns.SoundifySoon)
     main:SetMovable(true)
     main:SetClampedToScreen(true)
     -- Mac with notch: WoW puts the UI under the camera cutout -> allow pushing beyond the top edge
@@ -1615,19 +1619,14 @@ end
 
 -- navigation groups (collapsible, state is remembered)
 local NAV_GROUPS = {
-    { key = "board", text = "", pages = { "board" }, nohead = true },
-    { key = "eventnav", text = "", pages = { "raid" }, nohead = true },
-    { key = "top", text = "", pages = { "home" }, nohead = true },   -- dashboard: at the very top, without group heading
-    { key = "frequent", text = "Most used", pages = { "dungeons", "groups", "party" }, nohead = true },
-    { key = "cheapup", text = "", pages = { "cheapup" }, nohead = true },
-    { key = "guild", text = "Guild", pages = { "radar", "chronicle", "polls", "bank" } },
-    { key = "play", text = "Play together", pages = { "social", "questitems", "allies", "scout", "camp" } },
-    { key = "raid", text = "Raid|navigation", addon = "VPSHub_GroupsRaids", color = { 0.95, 0.5, 0.4 }, pages = { "kader", "fight", "raidlead", "tactics" } },
-    { key = "trade", text = "VPS Crafting", addon = "VPSHub_Trade", color = { 0.95, 0.78, 0.35 }, pages = { "crafting" } },   -- VPS: cheap upgrades in place of market + wishlist
-    { key = "me", text = "Me", pages = { "insta", "bags", "badges", "utilities", "recommendedaddons" } },
-    { key = "gamehelp", text = "", pages = { "gamehelp" }, nohead = true },
-    { key = "notices", text = "", pages = { "notices" }, nohead = true },
-    { key = "admin", text = "", pages = { "admin" }, nohead = true },
+    { key = "start", text = "Start", pages = { "board", "home" } },
+    { key = "me", text = "My character", pages = { "insta", "cheapup", "bags" } },
+    { key = "play", text = "Dungeons & groups", pages = { "dungeons", "groups", "party", "social", "questitems" } },
+    { key = "raid", text = "Raid|navigation", addon = "VPSHub_GroupsRaids", color = { 0.95, 0.5, 0.4 }, pages = { "raid", "kader", "tactics", "fight", "raidlead" } },
+    { key = "guild", text = "Guild", pages = { "radar", "polls", "bank", "admin" } },
+    { key = "trade", text = "Professions", addon = "VPSHub_Trade", color = { 0.95, 0.78, 0.35 }, pages = { "crafting" } },
+    { key = "help", text = "Help & settings", pages = { "gamehelp", "notices", "modules", "uiscale" } },
+    { key = "guidenav", text = "", pages = { "guide" }, nohead = true },   -- VPS: guide as its own sidebar entry
     { key = "dev", text = "Developer", pages = { "dev", "bugs" } },   -- only visible in developer mode
     { key = "convenience", text = "Convenience", addon = "VPSHub_Convenience", color = { 0.45, 0.75, 1 }, pages = {} },
 }
@@ -1832,7 +1831,7 @@ function ns.LayoutNav()
         local items = {}
         for _, k in ipairs(g.pages) do
             local d = pages[k]
-            if d and d.nav then inGroup[k] = true if ns.PageVisible(k) and not isFav[k] then items[#items + 1] = d end end
+            if d and d.nav and not inGroup[k] then inGroup[k] = true if ns.PageVisible(k) and not isFav[k] then items[#items + 1] = d end end
         end
         -- 0.6.599: add-on not loaded: its base pages (e.g. Groups) go to "Play together", no add-on heading
         local ML = ns.ModuleLoader
@@ -1846,7 +1845,7 @@ function ns.LayoutNav()
         else
             groups[#groups + 1] = { g = g, items = ordered(g.key, items) }
         end
-        if g.key == "frequent" then
+        if g.key == "start" then   -- VPS: favourites right after Start
             local favItems = {}
             for _, k in ipairs(S.navFav or {}) do
                 local d = pages[k]
@@ -2226,7 +2225,7 @@ function ns.OpenMain()
     if not main:IsShown() then main:Show() end
     if ns.VPSHubFront then ns.VPSHubFront() end
     if not current then
-        local start = ns.db.settings.startPage == "last" and ns.db.settings.lastPage or "home"
+        local start = ns.db.settings.startPage == "last" and ns.db.settings.lastPage or (ns.PageVisible("board") and "board" or "home")
         showPage(start or pageOrder[1].key)
     end
     if ns.Onboarding then ns.Onboarding.MaybeStart() end

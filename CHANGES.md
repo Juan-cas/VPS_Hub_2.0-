@@ -1,3 +1,22 @@
+# VPS Hub 2.4.0-beta.9 · cambios VPS (navegación, guía, interfaz y rendimiento)
+
+## Navegación
+- El lateral se organiza en 7 áreas por actividad (patrón de 3 niveles: área → pestañas arriba → vistas): Inicio, Mi personaje, Mazmorras y grupos, Banda, Hermandad, Profesiones, Ayuda y ajustes. Todas usan el mecanismo de secciones existente; ninguna página se movió ni se borró, los enlaces y avisos siguen funcionando.
+- Inicio abre primero el Tablón, con el Panel como segunda pestaña (sin hermandad abre el Panel).
+- Mejoras baratas pasa a Mi personaje; Mazmorras, Buscar grupo y Mi grupo se unen a Misiones juntos y Objetos de misión. Desaparece "Más usados"; Favoritos queda tras Inicio.
+- Páginas ocultas (siguen registradas para no romper enlaces; caen al inicio): Reclutamiento y reino, Fogata, Libro de jugadores, Crónica, Insignias, Guías y utilidades, Addons recomendados. Se quita la vista "Near you" de Misiones juntos.
+- La Consola pasa a Ayudas de juego.
+
+## Nuevas páginas
+- Guía (entrada propia en el lateral): guía de uso en español basada en la guía de Messihas, con tarjetas por área y botón "Abrir".
+- Módulos (Ayuda y ajustes): cada jugador muestra u oculta páginas como con Notificaciones; reutiliza la pestaña "Sidebar" existente (Discover). Apagar todas las páginas de un módulo evita cargarlo tras /reload.
+- Interfaz (Ayuda y ajustes): escala global 40–115 % (por debajo del mínimo de WoW), escala por elemento (barras, marcos, minimapa, chat, bolsas…), presets VPS y exportar/importar en texto. La escala global se aplica al soltar el deslizador (o con rueda / botones de 1 %); en combate se aplica al salir.
+
+## Rendimiento
+- Ya no se cargan Scout (Recruiting & realm), Campfire ni Utilities. Las referencias externas ya estaban protegidas (ns.Scout / ns.Camp).
+- Sin el recorrido de la ventana cada 2 s para el sonido de clic: K.Button pone su sonido al crearse y el resto se cubre con un único recorrido tras cambiar o refrescar página (ns.SoundifySoon).
+- Lista de hermandad: cada 20 s con el hub abierto y cada 60 s con el hub cerrado.
+
 # VPS Hub 2.4.0-beta.9
 
 - Eventos aparece en el lateral izquierdo justo debajo de Tablón de anuncios.
