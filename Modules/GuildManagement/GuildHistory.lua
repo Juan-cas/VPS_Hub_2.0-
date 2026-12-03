@@ -196,7 +196,7 @@ local function compare()
         end
     end
 end
-ns.Listen("ROSTER", function() pcall(compare) end, "Guild history")
+ns.Listen("ROSTER", function() ns.Debounce("guildHistory", 10, function() pcall(compare) end) end, "Guild history")
 
 ------------------------------------------------------------------------
 -- Evaluations

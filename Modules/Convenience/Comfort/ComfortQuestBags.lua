@@ -122,7 +122,7 @@ function QB.RefreshPlates()
         if u then pcall(QB.UpdatePlate, u) end
     end
 end
-ns.On("QUEST_LOG_UPDATE", function() if on("cfQuestPlates") then pcall(QB.RefreshPlates) end end)
+ns.On("QUEST_LOG_UPDATE", function() if on("cfQuestPlates") then ns.Debounce("questPlates", 0.3, function() pcall(QB.RefreshPlates) end) end end)
 
 ------------------------------------------------------------------------
 -- key "next quest enemy": a secure macro button, rewritten out of combat
@@ -147,7 +147,7 @@ function QB.UpdateTargetButton()
     end
     qbtn:SetAttribute("macrotext", on("cfQuestTarget") and QB.TargetMacro() or "")
 end
-ns.On("QUEST_LOG_UPDATE", function() objCache = nil pcall(QB.UpdateTargetButton) end)
+ns.On("QUEST_LOG_UPDATE", function() objCache = nil ns.Debounce("questTargetBtn", 0.5, function() pcall(QB.UpdateTargetButton) end) end)
 ns.On("PLAYER_REGEN_ENABLED", function() pcall(QB.UpdateTargetButton) end)
 _G["BINDING_NAME_CLICK VPSHubQuestTargetButton:LeftButton"] = L["Target the next quest enemy"]
 

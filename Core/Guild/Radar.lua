@@ -4067,7 +4067,9 @@ ns.Listen("LOGIN", function()
         Comm.Guild("HELLOREQ")
     end)
     ns.Every(300, function() Radar.SendHello() end)
-    ns.Every(20, function() Radar.RequestRoster() end)   -- 0.5.788: 20 s instead of 45 s (WoW allows every 10 s) - notice online changes faster
+    -- performance: 45 s instead of 20 s - every answer re-reads all members and wakes many modules;
+    -- logins/logouts still arrive on their own through GUILD_ROSTER_UPDATE
+    ns.Every(45, function() Radar.RequestRoster() end)
 end)
 ns.On("SKILL_LINES_CHANGED", function() ns.After(2, function() Radar.SendHello() end) end)
 ns.On("ZONE_CHANGED_NEW_AREA", function() ns.After(3, function() Radar.SendHello() end) end)

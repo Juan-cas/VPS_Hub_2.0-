@@ -795,10 +795,22 @@ function ns.After(sec, fn, label, ownProfile)
 end
 function ns.Every(sec, fn)
     local lbl = "Ticker " .. (caller() or "?")
-    return C_Timer.NewTicker(sec, function()
+    local function run()
         local ok, e = timed(fn, lbl)
         if not ok then ns.err("Ticker", e) end
+    end
+    sec = tonumber(sec) or 1
+    -- performance: jobs of 5 s or more start at a random offset, so the many 30/60 s jobs
+    -- created at login do not all run in the same frame (regular hitch every minute)
+    if sec < 5 then return C_Timer.NewTicker(sec, run) end
+    local h = {}
+    C_Timer.After(math.random() * sec, function()
+        if h.cancelled then return end
+        h.ticker = C_Timer.NewTicker(sec, run)
     end)
+    function h:Cancel() self.cancelled = true if self.ticker then self.ticker:Cancel() end end
+    function h:IsCancelled() return self.cancelled == true end
+    return h
 end
 -- Performance measurement (0.5.528): /vps leistung -> 60 s of CPU time per Oasis function (events, timers)
 do
