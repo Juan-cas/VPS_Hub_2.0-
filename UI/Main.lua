@@ -140,6 +140,7 @@ function ns.RefreshPage(key, force)
         end
         refreshAt[k] = now
         local t0 = debugprofilestop and debugprofilestop()
+        if ns.prof and ns.prof.activity then ns.prof.activity("pageRefreshes") end
         refreshBusy[k] = true
         local ok, e = pcall(def.refresh, def.frame)
         refreshBusy[k] = nil
@@ -374,7 +375,7 @@ local HUBS = {
     board = { "board", "goals" },
 }
 -- name of the navigation item or the first tab, if it should differ from the page title
-local HUB_NAV = { admin = "Administrator", raid = "Raid|navigation", raidlead = "Raid leadership", kader = "Raid roster|navigation", tactics = "Raid preparation", trade = "Market & wishes", crafting = "VPS Crafting" }
+local HUB_NAV = { admin = "Administrator", raid = "Events", raidlead = "Raid leadership", kader = "Raid roster|navigation", tactics = "Raid preparation", trade = "Market & wishes", crafting = "VPS Crafting" }
 local function navLabel(key)
     local label = L[key]
     return (label:gsub("|navigation$", ""))
@@ -391,7 +392,7 @@ local SECTIONS = {
     { key = "me", text = "Me", pages = { "insta", "bags", "badges", "utilities" } },
     { key = "guild", text = "Guild", pages = { "radar", "chronicle", "polls", "bank" } },
     { key = "play", text = "Play together", pages = { "social", "questitems", "allies", "scout", "camp" } },
-    { key = "raid", text = "Raid|navigation", pages = { "kader", "fight", "raid", "raidlead", "tactics" } },
+    { key = "raid", text = "Raid|navigation", pages = { "kader", "fight", "raidlead", "tactics" } },
     { key = "trade", text = "VPS Crafting", pages = { "crafting" } },
 }
 local SECTION_BY_KEY, SECTION_OF = {}, {}
@@ -1615,12 +1616,13 @@ end
 -- navigation groups (collapsible, state is remembered)
 local NAV_GROUPS = {
     { key = "board", text = "", pages = { "board" }, nohead = true },
+    { key = "eventnav", text = "", pages = { "raid" }, nohead = true },
     { key = "top", text = "", pages = { "home" }, nohead = true },   -- dashboard: at the very top, without group heading
     { key = "frequent", text = "Most used", pages = { "dungeons", "groups", "party" }, nohead = true },
     { key = "cheapup", text = "", pages = { "cheapup" }, nohead = true },
     { key = "guild", text = "Guild", pages = { "radar", "chronicle", "polls", "bank" } },
     { key = "play", text = "Play together", pages = { "social", "questitems", "allies", "scout", "camp" } },
-    { key = "raid", text = "Raid|navigation", addon = "VPSHub_GroupsRaids", color = { 0.95, 0.5, 0.4 }, pages = { "kader", "fight", "raid", "raidlead", "tactics" } },
+    { key = "raid", text = "Raid|navigation", addon = "VPSHub_GroupsRaids", color = { 0.95, 0.5, 0.4 }, pages = { "kader", "fight", "raidlead", "tactics" } },
     { key = "trade", text = "VPS Crafting", addon = "VPSHub_Trade", color = { 0.95, 0.78, 0.35 }, pages = { "crafting" } },   -- VPS: cheap upgrades in place of market + wishlist
     { key = "me", text = "Me", pages = { "insta", "bags", "badges", "utilities", "recommendedaddons" } },
     { key = "gamehelp", text = "", pages = { "gamehelp" }, nohead = true },
@@ -1700,6 +1702,7 @@ function ns.NavMenu(owner, def)
         { text = ic(fav and "star_on" or "star_off", 1, 0.82, 0.3) .. (fav and L["Remove from favourites"] or L["Add to favourites"]), fn = function() ns.NavSetFav(def.key, not fav) end },
         { text = ic(ICONS[def.key] or "home") .. L["Open"], fn = function() showPage(def.key) end },
     }
+    if def.key == "raid" then table.remove(items, 1) end
     if ns.AreaHasSettings and ns.OpenAreaSettings and ns.AreaHasSettings(def.key) then
         items[#items + 1] = {
             text = ic("settings") .. L["Settings of this area"],
@@ -1810,7 +1813,7 @@ function ns.LayoutNav()
     -- favorites (right-click) are in their own group at the very top and only there
     local isFav = {}
     for _, k in ipairs(S.navFav or {}) do
-        if k ~= "dungeons" and k ~= "groups" and k ~= "party" and k ~= "board" and k ~= "talents" then isFav[k] = true end
+        if k ~= "dungeons" and k ~= "groups" and k ~= "party" and k ~= "board" and k ~= "raid" and k ~= "talents" then isFav[k] = true end
     end
     -- own order per group (dragging); while dragging the provisional order applies
     local function ordered(gkey, items)
@@ -1863,8 +1866,8 @@ function ns.LayoutNav()
         for _, gr in ipairs(groups) do
             local keep = {}
             for _, d in ipairs(gr.items) do
-                local t = (L[d.title or ""] or ""):lower()
-                if t:find(q, 1, true) or (d.title or ""):lower():find(q, 1, true) or d.key:find(q, 1, true) then
+                local t = (navLabel(HUB_NAV[d.key] or d.title or "") or ""):lower()
+                if t:find(q, 1, true) or (L[d.title or ""] or ""):lower():find(q, 1, true) or (d.title or ""):lower():find(q, 1, true) or d.key:find(q, 1, true) then
                     keep[#keep + 1] = d
                     main.navFirst = main.navFirst or d.key
                 end

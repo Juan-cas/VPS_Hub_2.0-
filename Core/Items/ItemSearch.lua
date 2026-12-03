@@ -16,20 +16,29 @@ local collected = 0
 
 local NAMES_MAX = 2000   -- Keep the saved variables file small (the client delivers names again at any time)
 local namesCount
+local cachedDB, cachedNames, locale
+local exactCache, exactCount, generation = {}, 0, 0
+local function exactDirty()
+    generation = generation + 1
+end
 local function names()
     ns.db.itemNames = ns.db.itemNames or {}
-    local loc = GetLocale and GetLocale() or "deDE"
+    if not locale then locale = GetLocale and GetLocale() or "deDE" end
+    local loc = locale
+    if cachedDB == ns.db.itemNames and cachedNames == cachedDB[loc] then return cachedNames end
     -- don't carry other languages along
     for k in pairs(ns.db.itemNames) do if k ~= loc then ns.db.itemNames[k] = nil end end
     ns.db.itemNames[loc] = ns.db.itemNames[loc] or {}
-    return ns.db.itemNames[loc]
+    cachedDB, cachedNames = ns.db.itemNames, ns.db.itemNames[loc]
+    exactDirty()
+    return cachedNames
 end
 
 local function add(id, src)
     id = tonumber(id)
     if not id or id <= 0 then return end
     local e = ids[id]
-    if not e then e = {} ids[id] = e end
+    if not e then e = {} ids[id] = e exactDirty() end
     if src then e[src] = true end
 end
 
@@ -38,45 +47,60 @@ function IS.Name(id)
     local N = names()
     if N[id] then return N[id] end
     local n = C_Item and C_Item.GetItemNameByID and ns.safe(C_Item.GetItemNameByID(id))
-    if n and n ~= "" then N[id] = n return n end
+    if n and n ~= "" then N[id] = n exactDirty() return n end
     if not queued[id] then queued[id] = true queue[#queue + 1] = id end
     return nil
 end
 
-function IS.Collect()
+local function entries(source, checkpoint)
+    if not checkpoint then return pairs(source) end
+    local keys, i = {}, 0
+    for k in pairs(source) do keys[#keys + 1] = k end
+    return function()
+        repeat
+            i = i + 1
+            local key = keys[i]
+            if not key then return end
+            if source[key] ~= nil then return key, source[key] end
+        until false
+    end
+end
+function IS.Collect(checkpoint)
+    local function step() if checkpoint then checkpoint("ItemSearch.collect") end end
     -- own bags
     if C_Container and C_Container.GetContainerNumSlots then
         for bag = 0, (NUM_BAG_SLOTS or 4) do
             for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
                 add(ns.safe(C_Container.GetContainerItemID(bag, slot)), "bag")
+                step()
             end
         end
     end
     -- Guild bank
     if ns.GuildBank and ns.GuildBank.AllItems then
-        for _, e in ipairs(ns.GuildBank.AllItems()) do add(e.id, "bank") end
+        for _, e in ipairs(ns.GuildBank.AllItems()) do add(e.id, "bank") step() end
     end
     -- Guild recipes + materials
     if ns.Crafting then
-        for _, e in ipairs(ns.Crafting.Index()) do if e.itemID then add(e.itemID, "craft") end end
+        for _, e in ipairs(ns.Crafting.Index()) do if e.itemID then add(e.itemID, "craft") end step() end
     end
-    for _, r in pairs(ns.db.reagents or {}) do for item in tostring(r):gmatch("(%d+):") do add(item, "mat") end end
+    for _, r in entries(ns.db.reagents or {}, checkpoint) do for item in tostring(r):gmatch("(%d+):") do add(item, "mat") step() end end
     -- Wanted, loot
-    for _, w in ipairs(Store.List("wants")) do add(w.itemID) end
-    for _, x in ipairs(Store.List("loot")) do add(ns.itemID(x.item)) end
+    for _, w in ipairs(Store.List("wants", nil, checkpoint)) do add(w.itemID) step() end
+    for _, x in ipairs(Store.List("loot", nil, checkpoint)) do add(ns.itemID(x.item)) step() end
     -- Dungeon loot
     for _, d in ipairs(ns.DungeonData or {}) do
         for _, b in ipairs(d.bosses or {}) do
-            for _, it in ipairs(b.loot or {}) do add(it[1], "dungeon") end
+            for _, it in ipairs(b.loot or {}) do add(it[1], "dungeon") step() end
         end
     end
     -- Midas: everything scanned at the auction house
     local db = _G.MidasDB
-    for _, realm in pairs(db and db.realms or {}) do
-        if type(realm) == "table" then for k in pairs(realm) do add(k, "ah") end end
+    for _, realm in entries(db and db.realms or {}, checkpoint) do
+        if type(realm) == "table" then for k in entries(realm, checkpoint) do add(k, "ah") step() end end
     end
     -- already known names
-    for id in pairs(names()) do add(id) end
+    for id in entries(names(), checkpoint) do add(id) step() end
     collected = GetTime()
 end
 
@@ -87,10 +111,19 @@ loader:SetScript("OnUpdate", function(_, el)
     acc = acc + el
     if acc < 0.25 or #queue == 0 then return end
     acc = 0
+    local sent = 0
+    local started = ns.prof and debugprofilestop()
     for _ = 1, 40 do
         local id = table.remove(queue)
         if not id then break end
-        if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+        if C_Item and C_Item.RequestLoadItemDataByID then
+            pcall(C_Item.RequestLoadItemDataByID, id)
+            sent = sent + 1
+        end
+    end
+    if started and ns.prof then
+        if ns.prof.activity then ns.prof.activity("itemRequests", sent) end
+        if ns.prof.add then ns.prof.add(nil, "ItemSearch native load requests", debugprofilestop() - started) end
     end
 end)
 ns.On("GET_ITEM_INFO_RECEIVED", function(id, ok)
@@ -102,9 +135,10 @@ ns.On("GET_ITEM_INFO_RECEIVED", function(id, ok)
             if t[id] == nil then
                 if not namesCount then namesCount = 0 for _ in pairs(t) do namesCount = namesCount + 1 end end
                 -- Upper limit: too big -> start over (the client delivers names again at any time)
-                if namesCount >= NAMES_MAX then wipe(t) namesCount = 0 end
+                if namesCount >= NAMES_MAX then wipe(t) namesCount = 0 exactDirty() end
                 namesCount = namesCount + 1
             end
+            if t[id] ~= n then exactDirty() end
             t[id] = n
         end
     end
@@ -140,14 +174,34 @@ function IS.Find(q, max)
     return res
 end
 -- exact name -> ID (for input without a link)
-function IS.ExactID(text)
+function IS.ExactID(text, checkpoint)
     local q = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
     if q == "" then return nil end
-    if GetTime() - collected > 60 then IS.Collect() end
-    for id in pairs(ids) do
-        local n = IS.Name(id)
-        if n and n:lower() == q then return id, n end
+    if GetTime() - collected > 60 then IS.Collect(checkpoint) end
+    names()
+    local entry = exactCache[q]
+    if entry and entry.generation == generation then
+        if ns.prof and ns.prof.count then ns.prof.count("itemSearch.exactHit") end
+        return entry.id, entry.name
     end
+    local began = generation
+    local missing, match, display
+    for id in entries(ids, checkpoint) do
+        if checkpoint then checkpoint("ItemSearch.exactName") end
+        local n = IS.Name(id)
+        if n and n:lower() == q then match, display = id, n break end
+        if not n then missing = true end
+    end
+    -- If earlier rows were unresolved, a later item-data event could change
+    -- which of several IDs sharing a name wins. Do not retain the result.
+    if not missing and began == generation then
+        if not entry then
+            exactCount = exactCount + 1
+            if exactCount > 256 then exactCache, exactCount = {}, 1 end
+        end
+        exactCache[q] = { generation = generation, id = match, name = display }
+    end
+    return match, display
 end
 function IS.Link(id)
     local _, link = C_Item.GetItemInfo(id)

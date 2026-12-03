@@ -124,11 +124,11 @@ local GUILD_XP = {
 }
 Rank.GUILD_XP = GUILD_XP
 -- Total XP from the (account-wide) counters
-local function total(useMult, guildOnly)
+local LOG_2 = math.log(2)
+local function total(useMult, guildOnly, snapshot)
     local B = ns.Badges
     if not (B and B.accountStats and B.LIST) then return 0 end
-    local ok, s = pcall(B.accountStats)
-    if not ok or type(s) ~= "table" then return 0 end
+    local s = snapshot.stats
     -- first start with the protection: take over the current state
     if not ns.db.xpBase then
         ns.db.xpBase = {}
@@ -146,7 +146,7 @@ local function total(useMult, guildOnly)
         if v > 0 and b.stat ~= "level" then
             local w = (guildOnly and (GUILD_XP[b.stat] or 0) or (WEIGHT[b.cat] or 1)) * ((useMult and STAT_MULT[b.stat]) or 1)
             if w > 0 then
-                xp = xp + 100 * w * (math.log(1 + v / t1) / math.log(2))
+                xp = xp + 100 * w * (math.log(1 + v / t1) / LOG_2)
                 for i, need in ipairs(b.tiers or {}) do if v >= need then xp = xp + TIER_BONUS[i] end end
             end
         end
@@ -154,8 +154,12 @@ local function total(useMult, guildOnly)
     -- Guild titles currently held
     if B.UniqueHolders then
         local me = ns.Alts and ns.Alts.MyMain() or ns.me()
-        local ok2, h = pcall(B.UniqueHolders)
-        if ok2 and type(h) == "table" then
+        if snapshot.holders == nil then
+            local ok, holders = pcall(B.UniqueHolders, nil, TITLE_XP)
+            snapshot.holders = ok and type(holders) == "table" and holders or false
+        end
+        local h = snapshot.holders
+        if h then
             -- only titles that cannot be farmed by spamming (no jumps/chat/hugs)
             for id, holder in pairs(h) do
                 if TITLE_XP[id] and (holder == me or ns.isMe(holder)) then xp = xp + TITLE_BONUS end
@@ -164,10 +168,18 @@ local function total(useMult, guildOnly)
     end
     return math.floor(xp + (ns.db.rankBonus or 0))
 end
-function Rank.Total()
+function Rank.Total(stats, holders)
+    local badges = ns.Badges
+    if not (badges and badges.accountStats and badges.LIST) then return 0 end
+    if not stats then
+        local ok, result = pcall(badges.accountStats)
+        if not ok or type(result) ~= "table" then return 0 end
+        stats = result
+    end
+    local snapshot = { stats = stats, holders = holders }
     -- one-time switch: keep current state (compensated in rankBonus), slower from now on
     if not ns.db.xpV2 and ns.Badges and ns.Badges.accountStats then
-        local old, new = total(false), total(true)
+        local old, new = total(false, false, snapshot), total(true, false, snapshot)
         if old > 0 then
             ns.db.rankBonus = (ns.db.rankBonus or 0) + math.max(0, old - new)
             ns.db.xpV2 = true
@@ -175,20 +187,20 @@ function Rank.Total()
     end
     -- V3: only shared/guild-serving activity counts; keep current state (no rank is lost)
     if ns.db.xpV2 and not ns.db.xpV3 and ns.Badges and ns.Badges.accountStats then
-        local old, new = total(true, false), total(true, true)
+        local old, new = total(true, false, snapshot), total(true, true, snapshot)
         if old > 0 then
             ns.db.rankBonus = (ns.db.rankBonus or 0) + math.max(0, old - new)
             ns.db.xpV3 = true
         end
     end
-    if ns.db.xpV3 then return total(true, true) end
-    return total(ns.db.xpV2 and true or false)
+    if ns.db.xpV3 then return total(true, true, snapshot) end
+    return total(ns.db.xpV2 and true or false, false, snapshot)
 end
 
 -- 0.6.436: rank reset (developers only, one-time): current state is subtracted as a base -> back to rank 1
 local rawTotal = Rank.Total
-function Rank.Total()
-    local t = rawTotal() or 0
+function Rank.Total(stats, holders)
+    local t = rawTotal(stats, holders) or 0
     if not ns.db.rankResetV1 and ns.IsDev and ns.IsDev() then
         ns.db.rankResetV1 = true
         ns.db.rankBase = t
@@ -292,11 +304,11 @@ end
 Rank.Float = floatText
 
 local pending, flushAt = 0, nil
-function Rank.Update(silent, noDouble)
+function Rank.Update(silent, noDouble, stats, holders)
     if not ns.db then return end
     ns.db.rank = ns.db.rank or {}
     local R = ns.db.rank
-    local xp = Rank.Total()
+    local xp = Rank.Total(stats, holders)
     local old = R.xp
     -- XP weekend: new XP counts double (stored as bonus)
     if old and not silent and not noDouble and xp > old and ns.Rewards and ns.Rewards.DoubleUntil() then
@@ -352,6 +364,31 @@ function Rank.Update(silent, noDouble)
     ns.RefreshPage("home")
 end
 
+local function evaluatePhase(label, fn, ...)
+    if not (ns.prof and ns.prof.detail) then return fn(...) end
+    local start = debugprofilestop()
+    local result = fn(...)
+    if ns.prof then ns.prof.detail(label, debugprofilestop() - start) end
+    return result
+end
+function Rank.RunEvaluation(silent, noDouble, checkTasks, finished)
+    ns.RunWork("Rank.evaluate", function(checkpoint)
+        local badges = ns.Badges
+        local holders = badges and badges.UniqueHolders(checkpoint, TITLE_XP)
+        if badges and not holders then
+            if ns.prof and ns.prof.count then ns.prof.count("work.cancel Rank.evaluate: guild changed") end
+            if finished then finished() end
+            return
+        end
+        local stats = badges and evaluatePhase("Rank.stats", badges.accountStats)
+        evaluatePhase("Rank.XP and level", Rank.Update, silent, noDouble, stats, holders)
+        if checkTasks and ns.Rewards then
+            evaluatePhase("Rewards.weekly", ns.Rewards.CheckTasks, stats)
+        end
+        if finished then finished() end
+    end, finished)
+end
+
 -- recalculate after every counter increase (batched)
 local queued
 local function queue()
@@ -359,12 +396,10 @@ local function queue()
     queued = true
     -- Performance (0.6.481): up to 17 ms per recalculation - less often (batched 5 s) and never in combat
     local function run()
-        if ns.inCombat and ns.inCombat() then ns.After(3, run) return end
-        queued = false
-        pcall(Rank.Update)
-        if ns.Rewards then pcall(ns.Rewards.CheckTasks) end
+        if ns.inCombat and ns.inCombat() then ns.After(3, run, "Rank: wait for combat to end") return end
+        Rank.RunEvaluation(false, false, true, function() queued = false end)
     end
-    ns.After(5, run)
+    ns.After(5, run, "Rank: coalesced XP and weekly tasks")
 end
 ns.Listen("LOGIN", function()
     ns.After(15, function()
@@ -378,8 +413,8 @@ ns.Listen("LOGIN", function()
             end
         end
         -- first start: silently take over current state (no fireworks for old deeds)
-        pcall(Rank.Update, ns.db.rank == nil or ns.db.rank.xp == nil)
-    end)
+        Rank.RunEvaluation(ns.db.rank == nil or ns.db.rank.xp == nil, false, false)
+    end, "Rank: login initialization")
     ns.Every(60, queue)
 end)
 

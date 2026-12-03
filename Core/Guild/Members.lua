@@ -48,7 +48,8 @@ local function sample()
         end
     end
 end
-ns.Listen("ROSTER", function() pcall(sample) end)
+ns.Listen("ROSTER_SAMPLE", function() pcall(sample) end)
+ns.Listen("ROSTER", function(sampled) if not sampled then pcall(sample) end end, "Activity sample fallback")
 
 -- clear out old days
 local function prune()
@@ -318,10 +319,15 @@ StaticPopupDialogs.VPSHUB_OFFICER_NOTE = {
     end,
     OnAccept = function(self, data)
         local eb = self.editBox or self.EditBox
-        if not (eb and data and data.index) then return end
-        if C_GuildInfo and C_GuildInfo.SetNote then
+        if not (eb and data and data.index and Members.CanEditOfficerNote()) then return end
+        if data.guid and C_GuildInfo and C_GuildInfo.SetNote then
             pcall(C_GuildInfo.SetNote, data.guid, eb:GetText(), false)
         elseif GuildRosterSetOfficerNote then
+            local liveName = ns.safe((GetGuildRosterInfo(data.index)))
+            if not liveName or ns.fullName(liveName) ~= data.name then
+                ns.print(L["Guild roster changed."])
+                return
+            end
             pcall(GuildRosterSetOfficerNote, data.index, eb:GetText())
         end
         ns.After(1, function() if ns.Radar then ns.Radar.RequestRoster() end end)
@@ -330,7 +336,7 @@ StaticPopupDialogs.VPSHUB_OFFICER_NOTE = {
 function Members.EditOfficerNote(m)
     if not (m and m.index) then return end
     StaticPopup_Show("VPSHUB_OFFICER_NOTE", (L["Officer note for %s"]):format(ns.displayName(m.name)), nil,
-        { index = m.index, guid = m.guid, note = m.onote or "" })
+        { index = m.index, name = m.name, guid = m.guid, note = m.onote or "" })
 end
 
 ------------------------------------------------------------------------
@@ -340,9 +346,6 @@ function Members.ShowMenu(owner, m)
     if not m then return end
     local me = ns.isMe(m.name)
     local I = ns.MEDIA .. "icons\\"
-    -- Map: find position via the first name (Forever double names: sender "Lena", guild roster
-    -- "Lena Berg"), otherwise at least the zone from the guild roster
-    local canMap = ns.Map and ns.Map.ShowMember and (me or (ns.Map.PosOf and ns.Map.PosOf(m.name)) or (m.online and (m.zone or "") ~= ""))
     local items = {
         { text = L["Show profile"], icon = I .. "profile", fn = function() if ns.Profile then ns.Profile.Show(m.name) end end },
         { text = L["View talents"], icon = I .. "stats", fn = function() if ns.Talents then ns.Talents.Show(m.name) end end },
@@ -350,9 +353,6 @@ function Members.ShowMenu(owner, m)
         { text = L["Invite to group"], icon = I .. "groups", disabled = me or not m.online, fn = function()
             if m.demo then ns.print(L["(Demo) Invite sent to "] .. ns.displayName(m.name)) return end
             if C_PartyInfo and C_PartyInfo.InviteUnit then C_PartyInfo.InviteUnit(ns.ChatName(m.name)) elseif InviteUnit then InviteUnit(ns.ChatName(m.name)) end
-        end },
-        { text = L["Show on map"], icon = I .. "map", disabled = not canMap, fn = function()
-            if not ns.Map.ShowMember(m.name, m.zone) then ns.print(L["Position and zone unknown."]) end
         end },
     }
     -- 0.6.469: say thanks and become a mentor (Community module)

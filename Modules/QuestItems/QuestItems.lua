@@ -52,13 +52,14 @@ end
 QI.ParseObjective = parseObjective
 
 -- bags: name -> { id, n } (for name resolution and stock), plus quest info per slot
-local function scanBags()
+local function scanBags(checkpoint)
     local byName, slots = {}, {}
     local CC = C_Container
     if not (api(CC, "GetContainerNumSlots") and api(CC, "GetContainerItemInfo")) then return byName, slots end
     for bag = 0, (NUM_BAG_SLOTS or 4) do
         local ok, n = pcall(CC.GetContainerNumSlots, bag)
         for slot = 1, (ok and n or 0) do
+            if checkpoint then checkpoint() end
             local ok2, info = pcall(CC.GetContainerItemInfo, bag, slot)
             local id = ok2 and type(info) == "table" and ns.safe(info.itemID)
             if id then
@@ -122,12 +123,15 @@ local function nameCache()
 end
 -- item ID for a name: quest log link > bags > own memo > Oasis item search
 local noID = {}   -- 0.5.726: don't search names without a hit again for 10 min (the item search was the expensive part: up to 80 ms per pass)
-local function resolve(name, req, bags)
+local function resolve(name, req, bags, checkpoint)
     local k = low(name)
     local id = (req and req[k]) or (bags and bags[k] and bags[k].id) or nameCache()[k]
     if not id and ns.ItemSearch and ns.ItemSearch.ExactID and not (noID[k] and GetTime() - noID[k] < 600) then
-        local ok, r = pcall(ns.ItemSearch.ExactID, name)
-        if ok then id = r end
+        if checkpoint then id = ns.ItemSearch.ExactID(name, checkpoint)
+        else
+            local ok, r = pcall(ns.ItemSearch.ExactID, name)
+            if ok then id = r end
+        end
         if not id then noID[k] = GetTime() end
     end
     if id then nameCache()[k] = id end
@@ -135,14 +139,15 @@ local function resolve(name, req, bags)
 end
 
 -- own quests: { id, title, lvl, done, push, needs = { {id, name, have, need, done} } }
-function QI.MyQuests(bags)
+function QI.MyQuests(bags, checkpoint)
     local out = {}
     local Q = C_QuestLog
     if not (api(Q, "GetNumQuestLogEntries") and api(Q, "GetInfo")) then return out, false end
-    bags = bags or scanBags()
+    bags = bags or scanBags(checkpoint)
     local okN, num = pcall(Q.GetNumQuestLogEntries)
     local zone                       -- quest log header (zone) for grouping on the page
     for i = 1, (okN and tonumber(num) or 0) do
+        if checkpoint then checkpoint("QuestItems.logEntry") end
         local ok, info = pcall(Q.GetInfo, i)
         if ok and type(info) == "table" and info.isHeader then zone = ns.safe(info.title) end
         local qid = ok and type(info) == "table" and not info.isHeader and not info.isHidden and tonumber(ns.safe(info.questID))
@@ -160,6 +165,7 @@ function QI.MyQuests(bags)
             end
             local req
             for _, ob in ipairs(objs or {}) do
+                if checkpoint then checkpoint("QuestItems.objective") end
                 if type(ob) == "table" and ns.safe(ob.type) == "item" then
                     local name, a, b = parseObjective(ob.text)
                     if name then
@@ -168,7 +174,7 @@ function QI.MyQuests(bags)
                         if not req and not ((bags and bags[lk] and bags[lk].id) or nameCache()[lk]) then req = requiredLinks(qid, i) end
                         local have = tonumber(ns.safe(ob.numFulfilled)) or a or 0
                         local need = tonumber(ns.safe(ob.numRequired)) or b or 1
-                        q.needs[#q.needs + 1] = { id = resolve(name, req, bags), name = name, have = have, need = need,
+                        q.needs[#q.needs + 1] = { id = resolve(name, req, bags, checkpoint), name = name, have = have, need = need,
                             done = ns.safe(ob.finished) == true or have >= need }
                     end
                 end
@@ -187,7 +193,7 @@ local function itemQuestMemo()
 end
 
 -- leftover quest items in the bags: { id, name, n, qid, why = "d" (quest done) | "x" (more than needed) | "o" (no active quest) }
-function QI.MySpare(quests, bags, slots)
+function QI.MySpare(quests, bags, slots, checkpoint)
     local out, seen = {}, {}
     local needBy = {}
     for _, q in ipairs(quests) do
@@ -197,6 +203,7 @@ function QI.MySpare(quests, bags, slots)
         end
     end
     for _, s in ipairs(slots or {}) do
+        if checkpoint then checkpoint("QuestItems.spare") end
         local key = s.id .. ":" .. (s.qid or 0)
         if not seen[key] then
             seen[key] = true
@@ -236,7 +243,7 @@ local function split(s)
     return out
 end
 
-function QI.Snapshot(bags, slots, quests, ok)
+function QI.Snapshot(bags, slots, quests, ok, checkpoint)
     if not bags then bags, slots = scanBags() end
     if not quests then quests, ok = QI.MyQuests(bags) end
     local needs, push, titles, tset = {}, {}, {}, {}
@@ -250,10 +257,11 @@ function QI.Snapshot(bags, slots, quests, ok)
         end
     end
     local spare = {}
-    for _, s in ipairs(QI.MySpare(quests, bags, slots)) do
+    for _, s in ipairs(QI.MySpare(quests, bags, slots, checkpoint)) do
+        if checkpoint then checkpoint("QuestItems.titles") end
         spare[#spare + 1] = s
         if s.qid then
-            local t = C_QuestLog and api(C_QuestLog, "GetTitleForQuestID") and ns.safe(select(2, pcall(C_QuestLog.GetTitleForQuestID, s.qid)))
+            local t = not tset[s.qid] and C_QuestLog and api(C_QuestLog, "GetTitleForQuestID") and ns.safe(select(2, pcall(C_QuestLog.GetTitleForQuestID, s.qid)))
             if t and not tset[s.qid] then tset[s.qid] = true titles[#titles + 1] = { id = s.qid, title = t } end
         end
     end
@@ -291,31 +299,31 @@ local function publishSnapshot(force, rec)
 end
 -- scan across three frames: bags, quest log and evaluation get separate script time budgets.
 local scanPending, pendingForce
+local questRevision = 0
 sendNow = function(force)
     if not ns.loggedIn or not IsInGuild() or S().qiShare == false then return end
     pendingForce = pendingForce or force
     if scanPending then return end
     scanPending = true
-    ns.After(0, function()
-        local okB, bags, slots = pcall(scanBags)
-        if not okB then scanPending = nil ns.err("Questitems Taschen", bags) return end
-        ns.After(0, function()
-            local okQ, quests, complete = pcall(QI.MyQuests, bags)
-            if not okQ then scanPending = nil ns.err("Questitems Quests", quests) return end
-            ns.After(0, function()
-                local okS, rec = pcall(QI.Snapshot, bags, slots, quests, complete)
-                local wanted = pendingForce
-                scanPending, pendingForce = nil, nil
-                if okS and complete then publishSnapshot(wanted, rec)
-                elseif not okS then ns.err("Questitems Auswertung", rec) end
-            end)
-        end)
-    end)
+    local revision = questRevision
+    ns.RunWork("QuestItems.share", function(checkpoint)
+        local bags, slots = scanBags(checkpoint)
+        local quests, complete = QI.MyQuests(bags, checkpoint)
+        local rec = complete and QI.Snapshot(bags, slots, quests, complete, checkpoint)
+        local wanted = pendingForce
+        scanPending, pendingForce = nil, nil
+        if revision ~= questRevision then
+            sendNow(wanted)
+        elseif complete and ns.loggedIn and IsInGuild() and S().qiShare ~= false then
+            publishSnapshot(wanted, rec)
+        end
+    end, function() scanPending, pendingForce = nil, nil end)
 end
 QI.Send = sendNow
 
 local pend
 local function changed()
+    questRevision = questRevision + 1
     if pend then return end
     pend = true
     ns.After(8, function()
@@ -402,10 +410,12 @@ local function questTitle(qid, titles)
 end
 QI.QuestTitle = questTitle
 
-local function others()
+local function others(checkpoint)
     local out = {}
-    for _, r in ipairs(Store.List(COLL)) do
-        if r.who and not ns.isMe(r.who) and r.id ~= myKey() and (demoOn() or not r.demo) then out[#out + 1] = r end
+    local ownKey, demo = myKey(), demoOn()
+    for _, r in ipairs(Store.List(COLL, nil, checkpoint)) do
+        if r.who and not ns.isMe(r.who) and r.id ~= ownKey and (demo or not r.demo) then out[#out + 1] = r end
+        if checkpoint then checkpoint() end
     end
     return out
 end
@@ -442,9 +452,25 @@ local function profileQuests(name)
 end
 
 -- help for me: for each of my open item goals the players who have it left over / also collect it; shareable quests
-function QI.HelpForMe(quests)
+function QI.HelpForMe(quests, checkpoint, needsOnly)
     local rows = {}
-    local list = others()
+    local list = others(checkpoint)
+    local index = {}
+    if needsOnly then
+        for _, record in ipairs(list) do
+            local byID, byName, noID = {}, {}, {}
+            for position, item in ipairs(parseRec(record).spare) do
+                local entry = { item = item, position = position }
+                local name = low(item.name)
+                byName[name] = byName[name] or entry
+                if item.id then byID[item.id] = byID[item.id] or entry
+                else noID[name] = noID[name] or entry end
+                if checkpoint then checkpoint("QuestItems.index") end
+            end
+            index[record] = { byID, byName, noID, online(record.who) }
+            if checkpoint then checkpoint("QuestItems.index") end
+        end
+    end
     local mine = {}
     for _, q in ipairs(quests) do mine[q.id] = true end
     for _, q in ipairs(quests) do
@@ -452,14 +478,27 @@ function QI.HelpForMe(quests)
             if not nd.done then
                 local row = { kind = "need", q = q, nd = nd, givers = {}, farmers = {} }
                 for _, r in ipairs(list) do
-                    local p = parseRec(r)
-                    for _, s in ipairs(p.spare) do
-                        if sameItem(s, nd) then row.givers[#row.givers + 1] = { who = r.who, n = s.n, why = s.why, on = online(r.who), demo = r.demo } break end
-                    end
-                    for _, o in ipairs(p.needs) do
-                        if sameItem(o, nd) then
-                            row.farmers[#row.farmers + 1] = { who = r.who, have = o.have, need = o.need, same = o.qid == q.id, on = online(r.who), demo = r.demo }
-                            break
+                    if checkpoint then checkpoint() end
+                    if needsOnly then
+                        local keys = index[r]
+                        local name = low(nd.name)
+                        local x = nd.id and keys[1][nd.id] or nil
+                        local y = nd.id and keys[3][name] or (not nd.id and keys[2][name] or nil)
+                        if not x or (y and y.position < x.position) then x = y end
+                        if x then
+                            local item = x.item
+                            row.givers[#row.givers + 1] = { who = r.who, n = item.n, why = item.why, on = keys[4], demo = r.demo }
+                        end
+                    else
+                        local p = parseRec(r)
+                        for _, s in ipairs(p.spare) do
+                            if sameItem(s, nd) then row.givers[#row.givers + 1] = { who = r.who, n = s.n, why = s.why, on = online(r.who), demo = r.demo } break end
+                        end
+                        for _, o in ipairs(p.needs) do
+                            if sameItem(o, nd) then
+                                row.farmers[#row.farmers + 1] = { who = r.who, have = o.have, need = o.need, same = o.qid == q.id, on = online(r.who), demo = r.demo }
+                                break
+                            end
                         end
                     end
                 end
@@ -470,6 +509,7 @@ function QI.HelpForMe(quests)
             end
         end
     end
+    if needsOnly then return rows end
     -- quests someone (online) can share with me
     for _, r in ipairs(list) do
         if online(r.who) then
@@ -585,16 +625,19 @@ end
 ------------------------------------------------------------------------
 -- notice when someone can help me (throttled)
 ------------------------------------------------------------------------
-local function checkToast()
+local function checkToast(checkpoint)
     if S().qiToast == false or ns.demoLoading or not ns.loggedIn then return end
     local now = GetTime()
     if now - toastAt < TOAST_GAP then return end
-    local ok, quests = pcall(QI.MyQuests)
-    if not ok then return end
-    for _, row in ipairs(QI.HelpForMe(quests)) do
+    local revision = questRevision
+    local quests, complete = QI.MyQuests(nil, checkpoint)
+    if not complete or revision ~= questRevision then return end
+    local rows = QI.HelpForMe(quests, checkpoint, true)
+    if revision ~= questRevision or S().qiToast == false or ns.inCombat() then return end
+    for _, row in ipairs(rows) do
         if row.kind == "need" then
             local g = row.givers[1]
-            if g and g.on then
+            if g and g.on and online(g.who) then
                 local key = Comm.whoKey(g.who) .. ":" .. low(row.nd.name)
                 if not toastKeys[key] or now - toastKeys[key] > TOAST_KEY_GAP then
                     toastKeys[key], toastAt = now, now
@@ -615,10 +658,12 @@ ns.Listen("STORE", function(name)
     toastPend = true
     -- 0.5.724: collect longer (login sync delivers many entries at once) and never in combat - the first pass cost up to 56 ms in one go
     ns.After(20, function()
-        toastPend = nil
-        if ns.inCombat() then return end
-        checkToast()
-    end)
+        if ns.inCombat() then toastPend = nil return end
+        ns.RunWork("QuestItems.helpNotice", function(checkpoint)
+            checkToast(checkpoint)
+            toastPend = nil
+        end, function() toastPend = nil end)
+    end, "QuestItems: coalesced guild help")
 end)
 
 ------------------------------------------------------------------------

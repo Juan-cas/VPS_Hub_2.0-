@@ -941,7 +941,7 @@ if ns.Listen then
             if lv then lastLevel[m.name] = lv end
         end
         primed = true
-    end)
+    end, "Queued greetings")
 end
 
 ------------------------------------------------------------------------
@@ -986,7 +986,7 @@ if ns.On then
         if not (CanGuildInvite and CanGuildInvite()) then return end   -- officers/recruiters only
         local key = short(who):lower()
         pending[key] = true
-        if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() elseif GuildRoster then GuildRoster() end
+        ns.RequestGuildRoster()
         -- random wait so several officers don't all greet; whoever greets first cancels the rest
         ns.After(6 + math.random() * 8, function()
             if not pending[key] then return end

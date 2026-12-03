@@ -1,154 +1,12 @@
 -- Modified by Messihas and Momon for VPS Hub on 2026-11-30; see CHANGES.md. Upstream: OASIS 0.6.715.
 -- Modified for VPS Hub, an independent fork of OASIS 0.6.715 (2026-11-30).
--- Oasis module 7: guild map (dots on the world map) + live radar
-local ADDON, ns = ...
-local L = ns.L
-local K, C, Comm, Store = ns.K, ns.K.C, ns.Comm, ns.Store
--- Security on receive (other players' addon messages may be manipulated):
--- Sanitize strings, limit numbers, check names, throttle floods
-local SEC = {}
-do
-    local function cut(s, max)
-        if not max or #s <= max then return s end
-        return (s:sub(1, max):gsub("[\192-\255][\128-\191]*$", ""))
-    end
-    -- Escape sequences (|c |r |n |H |T |K |A ...) and control characters neutralized; links: valid item/spell links stay
-    function SEC.Text(s, max, links)
-        if s == nil then return "" end
-        s = tostring(s):gsub("[%z\1-\31\127]", " ")
-        local keep
-        if links then
-            keep = {}
-            s = s:gsub("(|c([^|]-)|H(%a+):([^|]*)|h(%[[^|%]]*%])|h|r)", function(all, col, kind, data)
-                if #keep < 8 and (kind == "item" or kind == "spell") and data:match("^[%d:%-]+$")
-                    and (col:match("^%x%x%x%x%x%x%x%x$") or col:match("^n[%w_]+:$")) then
-                    keep[#keep + 1] = all
-                    return "\1" .. #keep .. "\2"
-                end
-            end)
-        end
-        s = cut((s:gsub("|", "/")), max)
-        if keep then s = s:gsub("\1%d*$", ""):gsub("\1(%d+)\2", function(i) return keep[tonumber(i)] or "" end) end
-        return s
-    end
-    function SEC.Link(s)
-        if type(s) ~= "string" or #s > 300 then return nil end
-        local col = s:match("^|c([^|]-)|Hitem:[%d:%-]+|h%[[^|%]]*%]|h|r$")
-        if not col or not (col:match("^%x%x%x%x%x%x%x%x$") or col:match("^n[%w_]+:$")) then return nil end
-        return s
-    end
-    function SEC.Num(v, lo, hi, int)
-        v = tonumber(v)
-        if not v or v ~= v or v < lo or v > hi then return nil end
-        if int then v = math.floor(v) end
-        return v
-    end
-    function SEC.Name(s)
-        if type(s) ~= "string" or s == "" or #s > 64 or s:find("[|%c]") then return nil end
-        return s
-    end
-    local last, lastN = {}, 0
-    function SEC.Rate(key, sec)
-        local now = GetTime()
-        local t = last[key]
-        if t and now - t < sec then return false end
-        if not t then lastN = lastN + 1 if lastN > 500 then last, lastN = {}, 0 end end
-        last[key] = now
-        return true
-    end
-end
-
+local _, ns = ...
+local L, K = ns.L, ns.K
+local C = K.C
 local Map = {}
--- The map integration only shows campfires and explicit quest targets.
-Map.campfiresOnly = true
 ns.Map = Map
--- [name] = { mapID, x, y, t }. Sent under "Firstname-Realm", the guild roster (Forever) lists
--- "Firstname Lastname-Realm" -> lookup works under both names
-Map.pos = setmetatable({}, { __index = function(t, k)
-    local a = ns.Radar and ns.Radar.AliasOf and ns.Radar.AliasOf(k)
-    if a and a ~= k then return rawget(t, a) end
-end })
-local EXPIRE = 150
+local fires = {}
 
-------------------------------------------------------------------------
--- Layer detection
-------------------------------------------------------------------------
--- Layer: contained in the GUID of NPCs (Creature-0-Server-Instance-ZONE-...); learned when targeting
-Map.myLayer = nil
-local function learnLayer(unit)
-    if not UnitExists(unit) or UnitIsPlayer(unit) then return end
-    local guid = ns.safe(UnitGUID(unit))
-    if not guid then return end
-    -- 0.6.695: the layer is the SERVER part (measured on live Forever by LayerSwap, 9 Nov 2026) - the
-    -- zone part differs between two players on one layer. Own summons/totems carry their maker's place.
-    if UnitPlayerControlled and ns.safe(UnitPlayerControlled(unit)) == true then return end
-    local typ, _, server, _, zone = strsplit("-", guid)
-    if (typ == "Creature" or typ == "Vehicle") and tonumber(server) and tonumber(server) > 0 and tonumber(zone) then
-        Map.myLayerFull = server .. "-" .. zone   -- LayerSwap's id format ("6843-8")
-        if Map.myLayer ~= server then Map.myLayer = server Map.dirty = true end
-    end
-end
-ns.On("PLAYER_TARGET_CHANGED", function() pcall(learnLayer, "target") end)
-ns.On("UPDATE_MOUSEOVER_UNIT", function() pcall(learnLayer, "mouseover") end)
-ns.On("NAME_PLATE_UNIT_ADDED", function(u) if u then pcall(learnLayer, u) end end)
-ns.On("ZONE_CHANGED_NEW_AREA", function() Map.myLayer = nil Map.myLayerFull = nil end)
--- same layer as me? true / false / nil (unknown)
--- Tooltip line "Layer 1234 (like you / other layer)" - nil if the layer is unknown
-function Map.LayerLine(p)
-    if not (p and p.layer) then return nil end
-    local t = (L["Layer %s"]):format(tostring(p.layer))
-    if Map.myLayer then
-        t = t .. (p.layer == Map.myLayer and ("  |cff66db9e" .. L["(same as you)"] .. "|r") or ("  |cffe8b44a" .. L["(different layer)"] .. "|r"))
-    end
-    return "|cffaaaaaa" .. t .. "|r"
-end
-function Map.SameLayer(name)
-    local p = Map.pos[name]
-    if not (p and p.layer and Map.myLayer) then return nil end
-    return p.layer == Map.myLayer
-end
--- Unique roster mapping instead of comparing first name and full name.
-local function memberKey(name)
-    if not name then return end
-    local full = ns.fullName(name)
-    local member = ns.Radar and ns.Radar.byName and ns.Radar.byName[full]
-    return member and member.name or full
-end
-
--- displayed position (gliding between two reports); without glide data the reported spot
-function Map.Glide(p, now)
-    if not p.fx then return p.x, p.y end
-    local q = ((now or GetTime()) - p.gt0) / p.gdur
-    if q >= 1 then p.fx = nil return p.x, p.y end
-    if q < 0 then q = 0 end
-    return p.fx + (p.x - p.fx) * q, p.fy + (p.y - p.fy) * q
-end
-function Map.Gliding()
-    for _, p in pairs(Map.pos) do if p.fx then return true end end
-    return false
-end
-
-function Map.Active()
-    local out, newest, now = {}, {}, GetTime()
-    for name, p in pairs(Map.pos) do
-        if now - p.t < EXPIRE then
-            local key = memberKey(name)
-            local previous = newest[key]
-            if not previous or p.t > previous.p.t or (p.t == previous.p.t and name < previous.name) then
-                newest[key] = { name = name, p = p }
-            end
-        else
-            Map.pos[name] = nil
-        end
-    end
-    for _, entry in pairs(newest) do out[#out + 1] = entry end
-    table.sort(out, function(a, b) return a.name < b.name end)
-    return out
-end
-
-------------------------------------------------------------------------
--- Convert coordinates between maps
-------------------------------------------------------------------------
 local cache = {}
 -- Fallback via map rectangles (works in Classic even where world coordinates are missing):
 -- convert the position to the shared continent first, then to the target map
@@ -223,56 +81,6 @@ function Map.ShowOnWorldMap(mapID)
     end
 end
 
--- Show a member on the world map: exact position (if they have Oasis and share it) or at least the zone
-local zoneCache = {}
-local function mapIDForZone(zone)
-    if not zone or zone == "" or not (C_Map and C_Map.GetMapChildrenInfo) then return nil end
-    if zoneCache[zone] ~= nil then return zoneCache[zone] or nil end
-    local found = false
-    -- Azeroth, Kalimdor, Eastern Kingdoms, Outland, Northrend
-    for _, root in ipairs({ 947, 1414, 1415, 1945, 113, 12, 13 }) do
-        local ok, kids = pcall(C_Map.GetMapChildrenInfo, root, nil, true)
-        if ok and type(kids) == "table" then
-            for _, k in ipairs(kids) do
-                if ns.safe(k.name) == zone then found = k.mapID break end
-            end
-        end
-        if found then break end
-    end
-    zoneCache[zone] = found
-    return found or nil
-end
-function Map.PosOf(name, alias)
-    local best, now = nil, GetTime()
-    for n, p in pairs(Map.pos) do
-        if now - p.t < EXPIRE and (ns.SameName(n, name) or (alias and ns.SameName(n, alias)))
-            and (not best or p.t > best.t) then best = p end
-    end
-    return best
-end
-function Map.ShowMember(name, zone, alias)
-    if ns.isMe(name) then
-        local id = C_Map.GetBestMapForUnit and ns.safe(C_Map.GetBestMapForUnit("player"))
-        if id then Map.ShowOnWorldMap(id) return true end
-    end
-    local p = Map.PosOf(name, alias)
-    if p then
-        Map.Flash(name)
-        Map.ShowOnWorldMap(p.mapID)
-        return true
-    end
-    local id = mapIDForZone(zone)
-    if id then
-        Map.ShowOnWorldMap(id)
-        K.Toast(ns.displayName(name), L["Exact position unknown - showing the zone."] .. "  (" .. zone .. ")", C.muted)
-        return true
-    end
-    return false
-end
-
-------------------------------------------------------------------------
--- World map dots
-------------------------------------------------------------------------
 local pins, pinPool = {}, {}
 local provider
 
@@ -292,26 +100,13 @@ local function newPin(canvas)
     p.dot:SetTexture(ns.MEDIA .. "dot")
     p.dot:SetSize(20, 20)
     p.dot:SetPoint("CENTER")
-    -- Oasis logo on the dot (members only)
-    p.logo = p:CreateTexture(nil, "OVERLAY", nil, 2)
-    p.logo:SetTexture(ns.MEDIA .. "logo64")
-    p.logo:SetSize(12, 12)
-    p.logo:SetPoint("CENTER", 0, 0)
-    p.logo:Hide()
-    -- Guilds without an Oasis logo: initials of the guild name
-    p.mono = K.Title(p, 9, C.text, "CENTER")
-    p.mono:SetPoint("CENTER", 0, 0)
-    p.mono:SetShadowOffset(1, -1)
-    p.mono:Hide()
     p.label = K.Text(p, 11, C.text, "CENTER")
     p.label:SetPoint("TOP", p, "BOTTOM", 0, 2)
     p:EnableMouse(true)
     p:SetScript("OnEnter", function(self)
-        if self.hoverLabel then self.label:SetAlpha(1) end
         if self.tip then K.ShowTip(self, self.tip, "ANCHOR_RIGHT") end
     end)
     p:SetScript("OnLeave", function(self)
-        if self.hoverLabel then self.label:SetAlpha(0) end
         GameTooltip:Hide()
     end)
     return p
@@ -320,7 +115,6 @@ end
 local function acquire(canvas)
     local p = table.remove(pinPool) or newPin(canvas)
     p:SetParent(canvas)
-    p.hoverLabel = nil
     p.label:SetAlpha(1)
     p.glow:SetVertexColor(0, 0, 0)
     p.glow:SetAlpha(0.7)
@@ -328,256 +122,16 @@ local function acquire(canvas)
     -- Turn off the target pulse of an earlier use
     p:SetScript("OnUpdate", nil)
     if p.pulse then p.pulse:Hide() end
-    -- previously used as a member dot: restore the default look
-    if p.isMemberStyle then
-        p.isMemberStyle = nil
-        p.ring:SetTexture(ns.MEDIA .. "ring")
-        p.ring:ClearAllPoints()
-        p.ring:SetAllPoints()
-        p.dot:SetSize(20, 20)
-        p:SetSize(26, 26)
-        p.glow:SetSize(26, 26)
-        p.glow:SetDrawLayer("BACKGROUND")
-    end
-    p.logo:Hide()
-    p.mono:Hide()
     pins[#pins + 1] = p
     return p
 end
 local function releaseAll()
     for _, p in ipairs(pins) do
+        p:SetScript("OnUpdate", nil)
         p:Hide()
         pinPool[#pinPool + 1] = p
     end
     wipe(pins)
-end
-
--- Guild mark on the member dot: Oasis logo or initials of the guild name
--- (depending on what the guild leadership set as logo)
-local function initials(text)
-    local out = {}
-    for word in tostring(text or ""):gmatch("%S+") do
-        local ch = word:match("^[%z\1-\127\194-\244][\128-\191]*")
-        if ch and not ch:match("^%p$") then out[#out + 1] = ch end
-        if #out >= 2 then break end
-    end
-    return table.concat(out)
-end
--- Class of a map dot: guild roster, otherwise Oasis profile (safe for names with accents/realm)
-function Map.ClassOf(e)
-    local c = ns.Radar and ns.Radar.ClassOf and ns.Radar.ClassOf(e.name)
-    if c then return c end
-    local pr = ns.db.members and (ns.db.members[e.name] or (ns.Radar.AliasOf and ns.db.members[ns.Radar.AliasOf(e.name) or ""]))
-    if pr and pr.class and pr.class ~= "" then return pr.class end
-    return e.p and e.p.class
-end
-function Map.ApplyGuildMark(pin)
-    local mode = ns.Admin and ns.Admin.LogoMode and ns.Admin.LogoMode() or "oasis"
-    if mode == "oasis" then
-        pin.logo:Show()
-        pin.mono:Hide()
-    else
-        local t = initials(ns.Admin.BrandText())
-        if t == "" then t = "?" end
-        pin.mono:SetText(t)
-        pin.mono:Show()
-        pin.logo:Hide()
-    end
-end
-
-------------------------------------------------------------------------
--- Heatmap: where does the guild hang out? Every minute: my position + all shared guild positions,
--- in a 40x40 grid per map. Capitals count only 1/5 (people stand around there a lot anyway).
-------------------------------------------------------------------------
-local HEAT_N = 40
-local CAPITAL = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
-local function heatAdd(mapID, x, y)
-    if Map.campfiresOnly then return end
-    if not mapID or not x or not y or x <= 0 or y <= 0 or x >= 1 or y >= 1 then return end
-    ns.db.heat = ns.db.heat or {}
-    local h = ns.db.heat[mapID] or {}
-    ns.db.heat[mapID] = h
-    local cell = math.floor(y * HEAT_N) * HEAT_N + math.floor(x * HEAT_N)
-    h[cell] = (h[cell] or 0) + (CAPITAL[mapID] and 0.2 or 1)
-end
-local function heatTick()
-    -- only collect if the heatmap is on (default off) - otherwise the saved variables file grows for nothing
-    if not ns.db or not ns.db.settings.mapHeat then return end
-    if not ns.inInstance() then
-        local mapID, x, y = ns.MyMapPosition()
-        heatAdd(mapID, x, y)
-    end
-    for _, e in ipairs(Map.Active()) do
-        if not ns.isMe(e.name) then heatAdd(e.p.mapID, e.p.x, e.p.y) end
-    end
-end
--- slowly forget older values: 3 % per day
-local function heatDecay()
-    ns.db.heat = ns.db.heat or {}
-    local day = math.floor(ns.now() / 86400)
-    local last = ns.db.heatDay or day
-    local f = 0.97 ^ math.max(0, day - last)
-    if f < 1 then
-        for _, h in pairs(ns.db.heat) do
-            for c, v in pairs(h) do
-                v = v * f
-                if v < 0.05 then h[c] = nil else h[c] = v end
-            end
-        end
-    end
-    ns.db.heatDay = day
-end
-ns.Listen("LOGIN", function()
-    if Map.campfiresOnly then return end
-    -- Heatmap is off by default (once also for everyone who already had it on)
-    if not ns.db.settings.heatOffV2 then ns.db.settings.heatOffV2 = true ns.db.settings.mapHeat = false end
-    -- 0.5.568: heatmap off -> don't keep collected cells in memory any longer
-    if not ns.db.settings.mapHeat then ns.db.heat, ns.db.heatDay = nil, nil end
-    -- Level ranges off by default (once also for everyone who already had them on)
-    if not ns.db.settings.levelsOffV2 then ns.db.settings.levelsOffV2 = true ns.db.settings.mapLevels = false end
-    heatDecay()
-    C_Timer.NewTicker(60, function() pcall(heatTick) end)
-end)
-Map.HeatAdd = heatAdd
-
-local heatTex = {}
--- Heat gradient: dark orange -> yellow -> red (no more rainbow colors)
-local function heatColor(q)
-    -- clearly visible on the light map: orange -> red -> dark red
-    if q < 0.5 then local t = q / 0.5 return 1, 0.55 - 0.3 * t, 0.1 end
-    local t = (q - 0.5) / 0.5
-    return 1 - 0.3 * t, 0.25 - 0.2 * t, 0.1
-end
--- Blur the grid (5x5 Gaussian) so single points become connected areas
-local KERNEL = { [0] = 1, [1] = 0.6, [2] = 0.22 }
-local function smooth(h)
-    local out = {}
-    for c, v in pairs(h) do
-        local cx, cy = c % HEAT_N, math.floor(c / HEAT_N)
-        for dy = -2, 2 do
-            for dx = -2, 2 do
-                local x, y = cx + dx, cy + dy
-                if x >= 0 and y >= 0 and x < HEAT_N and y < HEAT_N then
-                    local k = KERNEL[math.abs(dx)] * KERNEL[math.abs(dy)]
-                    local i = y * HEAT_N + x
-                    out[i] = (out[i] or 0) + v * k
-                end
-            end
-        end
-    end
-    return out
-end
-local function heatTexture(canvas, i)
-    local t = heatTex[i]
-    if not t then
-        t = canvas:CreateTexture(nil, "OVERLAY", nil, 1)
-        t:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
-        t:SetBlendMode("BLEND")
-        heatTex[i] = t
-    elseif t:GetParent() ~= canvas then
-        t:SetParent(canvas)
-    end
-    return t
-end
-function Map.DrawHeat(canvas, mapID)
-    for _, t in ipairs(heatTex) do t:Hide() end
-    if not ns.db.settings.mapHeat or not mapID then return end
-    local raw = ns.db.heat and ns.db.heat[mapID]
-    if not raw then return end
-    local h = smooth(raw)
-    local max = 0
-    for _, v in pairs(h) do if v > max then max = v end end
-    if max <= 0 then return end
-    local cw, ch = canvas:GetWidth(), canvas:GetHeight()
-    local sw, sh = cw / HEAT_N, ch / HEAT_N
-    local i = 0
-    for c, v in pairs(h) do
-        local q = math.sqrt(v / max)
-        if i > 1800 then break end   -- Upper limit so the map stays smooth
-        if q > 0.12 then   -- leave out very faint edges
-            local r, g, b = heatColor(q)
-            local x, y = ((c % HEAT_N) + 0.5) * sw, -((math.floor(c / HEAT_N)) + 0.5) * sh
-            -- three soft layers per cell (large + pale, medium, small + strong) = blurry blob
-            for layer = 1, 3 do
-                i = i + 1
-                local t = heatTexture(canvas, i)
-                local size = ({ 3.2, 2.2, 1.3 })[layer]
-                local alpha = ({ 0.10, 0.14, 0.22 })[layer] * (0.35 + q)
-                t:SetVertexColor(r, g, b, alpha)
-                t:SetSize(sw * size, sh * size)
-                t:ClearAllPoints()
-                t:SetPoint("CENTER", canvas, "TOPLEFT", x, y)
-                t:Show()
-            end
-        end
-    end
-end
-
--- Level ranges of the zones (Classic state) - small and subtle in the zone center on the continent map
-local ZONE_LVL = {
-    [1411] = { 1, 10 }, [1412] = { 1, 10 }, [1413] = { 10, 25 }, [1438] = { 1, 10 }, [1439] = { 10, 20 }, [1440] = { 18, 30 },
-    [1441] = { 25, 35 }, [1442] = { 15, 27 }, [1443] = { 30, 40 }, [1444] = { 40, 50 }, [1445] = { 35, 45 }, [1446] = { 40, 50 },
-    [1447] = { 45, 55 }, [1448] = { 48, 55 }, [1449] = { 48, 55 }, [1450] = { 55, 60 }, [1451] = { 55, 60 }, [1452] = { 55, 60 },
-    [1416] = { 30, 40 }, [1417] = { 30, 40 }, [1418] = { 35, 45 }, [1419] = { 45, 55 }, [1420] = { 1, 10 }, [1421] = { 10, 20 },
-    [1422] = { 51, 58 }, [1423] = { 53, 60 }, [1424] = { 20, 30 }, [1425] = { 40, 50 }, [1426] = { 1, 10 }, [1427] = { 43, 50 },
-    [1428] = { 50, 58 }, [1429] = { 1, 10 }, [1430] = { 55, 60 }, [1431] = { 18, 30 }, [1432] = { 10, 20 }, [1433] = { 15, 25 },
-    [1434] = { 30, 45 }, [1435] = { 35, 45 }, [1436] = { 10, 20 }, [1437] = { 20, 30 },
-}
--- new WoW Forever zones (map number looked up by name): Flusslande/Riverglades 35-45, Hyjal 60, Zephras 1-12
-local ZONE_BY_NAME = {
-    { names = { "flusslande", "riverglades", "dieflusslande" }, lv = { 35, 45 } },
-    { names = { "hyjal", "berghyjal", "mounthyjal" }, lv = { 60, 60 } },
-    { names = { "zephras", "zephrasisle", "inselzephras", "zephrasinsel" }, lv = { 1, 12 } },
-}
-local zoneNamesDone = false
-local function findNamedZones()
-    if zoneNamesDone or not (C_Map and C_Map.GetMapInfo) then return end
-    zoneNamesDone = true
-    local want = {}
-    for _, z in ipairs(ZONE_BY_NAME) do for _, n in ipairs(z.names) do want[n] = z.lv end end
-    for id = 1, 3000 do
-        local ok, info = pcall(C_Map.GetMapInfo, id)
-        if ok and info and info.name and info.mapType == 3 then
-            local n = info.name:lower():gsub("[%p%s]", "")
-            if want[n] and not ZONE_LVL[id] then ZONE_LVL[id] = want[n] end
-        end
-    end
-end
-function Map.ZoneLevelRange(id) findNamedZones() return ZONE_LVL[id] end
-local zoneLabels = {}
-function Map.DrawZoneLevels(canvas, mapID)
-    for _, t in ipairs(zoneLabels) do t:Hide() end
-    if not ns.db.settings.mapLevels or not (C_Map and C_Map.GetMapRectOnMap) then return end
-    if mapID ~= 1414 and mapID ~= 1415 then return end
-    findNamedZones()
-    local cw, ch = canvas:GetWidth(), canvas:GetHeight()
-    local me = ns.safe(UnitLevel("player")) or 1
-    local i = 0
-    for zone, lv in pairs(ZONE_LVL) do
-        local ok, minX, maxX, minY, maxY = pcall(C_Map.GetMapRectOnMap, zone, mapID)
-        if ok and minX and maxX and maxX > minX then
-            i = i + 1
-            local t = zoneLabels[i]
-            if not t then
-                t = canvas:CreateFontString(nil, "OVERLAY")
-                if K.SetFontSafe then K.SetFontSafe(t, K.FONT_HEAD or K.FONT, 13, "OUTLINE", K.FONT) else t:SetFont(K.FONT, 13, "OUTLINE") end
-                zoneLabels[i] = t
-            elseif t:GetParent() ~= canvas then
-                t:SetParent(canvas)
-            end
-            -- too easy green, fitting yellow, a bit too high orange, much too high red
-            local c
-            if me > lv[2] then c = { 0.4, 0.9, 0.5 }
-            elseif me >= lv[1] then c = { 1, 0.85, 0.3 }
-            elseif me >= lv[1] - 5 then c = { 1, 0.55, 0.2 }
-            else c = { 1, 0.3, 0.25 } end
-            t:SetTextColor(c[1], c[2], c[3], 0.75)
-            t:SetText(lv[1] .. "-" .. lv[2])
-            t:ClearAllPoints()
-            t:SetPoint("CENTER", canvas, "TOPLEFT", (minX + maxX) / 2 * cw, -((minY + maxY) / 2 + 0.025) * ch)
-            t:Show()
-        end
-    end
 end
 
 function Map.UpdateWorldPins()
@@ -586,10 +140,6 @@ function Map.UpdateWorldPins()
     local mapID = WorldMapFrame:GetMapID()
     if not mapID then return end
     local canvas = WorldMapFrame:GetCanvas()
-    if not Map.campfiresOnly then
-        pcall(Map.DrawHeat, canvas, mapID)
-        pcall(Map.DrawZoneLevels, canvas, mapID)
-    end
     local cw, ch = canvas:GetWidth(), canvas:GetHeight()
     local cscale = WorldMapFrame.GetCanvasScale and WorldMapFrame:GetCanvasScale() or 1
     local s = 1 / math.max(cscale, 0.01)
@@ -605,95 +155,8 @@ function Map.UpdateWorldPins()
     end
     -- Group positions belong to Blizzard, regardless of the map type.
     -- Also compare GUID: Forever returns different name forms.
-    if not Map.campfiresOnly then
-        local groupNames, groupGUIDs = {}, {}
-        local prefix, count = IsInRaid() and "raid" or "party", IsInRaid() and 40 or 4
-        for i = 0, count do
-            local unit = i == 0 and "player" or (prefix .. i)
-            if UnitExists(unit) then
-                local name, realm = ns.safeAll(ns.UnitName(unit))
-                if name then
-                    local full = realm and realm ~= "" and (name .. "-" .. realm) or name
-                    groupNames[memberKey(full)] = true
-                end
-                local guid = UnitGUID and ns.safe(UnitGUID(unit))
-                if guid then groupGUIDs[guid] = true end
-            end
-        end
-        groupNames[memberKey(ns.me())] = true
-        -- Members
-        for _, e in ipairs(Map.Active()) do
-            local gx, gy = Map.Glide(e.p)
-            local x, y = translate(e.p.mapID, gx, gy, mapID)
-            -- whoever is in my group already has Blizzard's dot: then only name + layer (no second dot)
-            local sh = ns.short(e.name)
-            local member = ns.Radar and ns.Radar.byName and ns.Radar.byName[memberKey(e.name)]
-            local inGroup = groupNames[memberKey(e.name)] == true
-                or (member and member.guid and groupGUIDs[member.guid] == true)
-            -- Don't draw an old Oasis position next to the current Blizzard group dot.
-            if x and not inGroup and not ns.isMe(e.name) then
-                local pin = acquire(canvas)
-                local r, g, b = ns.classColor(Map.ClassOf(e))
-                -- like Blizzard's group dots: small round dot in class color with dark border
-                pin.ring:SetTexture(ns.MEDIA .. "dot")
-                pin.ring:SetVertexColor(0, 0, 0, 1)
-                pin.ring:ClearAllPoints()
-                pin.ring:SetPoint("CENTER")
-                pin.ring:SetSize(24, 24)
-                -- light inner border so light class colors are also clearly visible on the map
-                pin.glow:SetTexture(ns.MEDIA .. "dot")
-                pin.glow:ClearAllPoints()
-                pin.glow:SetPoint("CENTER")
-                pin.glow:SetSize(21, 21)
-                pin.glow:SetVertexColor(1, 1, 1)
-                pin.glow:SetAlpha(0.9)
-                pin.glow:SetDrawLayer("ARTWORK", 1)
-                pin.dot:SetTexture(ns.MEDIA .. "dot")
-                pin.dot:SetVertexColor(r, g, b)
-                pin.dot:SetSize(18, 18)   -- large class color area, only a thin light border
-                pin:SetSize(24, 24)   -- all member dots the same size, name directly below
-                pin.isMemberStyle = true
-                -- Members: class color only (no guild logo on it)
-                pin.logo:Hide()
-                pin.mono:Hide()
-                local lay = Map.SameLayer(e.name)
-                local layTxt = lay == true and ("\n|cff66db9e" .. L["same layer"] .. "|r") or (lay == false and ("\n|cffd9786b" .. L["other layer"] .. "|r") or "")
-                -- Name white, only on hover over the dot (group members without their own dot: always)
-                pin.label:SetText(ns.db.settings.mapNames and (ns.displayName(e.name) .. layTxt) or "")
-                pin.hoverLabel = not inGroup
-                pin.label:SetAlpha(inGroup and 1 or 0)
-                pin.ring:SetShown(not inGroup)
-                pin.glow:SetShown(not inGroup)
-                pin.dot:SetShown(not inGroup)
-                -- "Auf der Karte zeigen": circle pulses for a few seconds in the accent color
-                if Map.IsFlash(e.name) then
-                    pin.ring:Show() pin.glow:Show() pin.dot:Show()
-                    pin:SetScript("OnUpdate", function(self)
-                        local left = (Map.flashUntil or 0) - GetTime()
-                        if left <= 0 then
-                            self:SetScript("OnUpdate", nil)
-                            self.ring:SetSize(19, 19) self.ring:SetVertexColor(0, 0, 0, 1)
-                            return
-                        end
-                        local q = 0.5 + 0.5 * math.sin(GetTime() * 9)
-                        self.ring:SetSize(19 + q * 14, 19 + q * 14)
-                        self.ring:SetVertexColor(C.accent[1], C.accent[2], C.accent[3], 0.35 + 0.55 * q)
-                    end)
-                    pin:SetFrameLevel(ns.MapPinLevel(canvas, 2600, 9100))
-                else
-                    pin:SetScript("OnUpdate", nil)
-                end
-                local m = ns.Radar.byName[e.name]
-                pin.tip = { ns.Radar.Colored(e.name) .. (m and (L["  |cffaaaaaaLevel "] .. m.level .. "|r") or ""),
-                    Map.MapName(e.p.mapID) .. (L["  %.1f, %.1f"]):format(e.p.x * 100, e.p.y * 100) }
-                pin.tip[#pin.tip + 1] = Map.LayerLine(e.p)
-                place(pin, x, y)
-            end
-        end
-    end
-    -- Campfires (0.6.499: only with toggle "Lagerfeuer auf der Karte", default off)
     if ns.Camp and ns.db.settings.mapCamp == true then
-        for _, f in ipairs(ns.Camp.ActiveFires()) do
+        for _, f in ipairs(fires) do
             local x, y = translate(f.mapID, (f.x or 0) / 10000, (f.y or 0) / 10000, mapID)
             if x then
                 local pin = acquire(canvas)
@@ -708,27 +171,8 @@ function Map.UpdateWorldPins()
             end
         end
     end
-    if not Map.campfiresOnly then
-        -- Death locations of the last 14 days
-        if ns.Deaths and ns.db.settings.mapDeaths then
-            for _, d in ipairs(ns.Deaths.MapPins()) do
-                local x, y = translate(d.mapID, (d.x or 0) / 10000, (d.y or 0) / 10000, mapID)
-                if x then
-                    local pin = acquire(canvas)
-                    pin.dot:SetTexture("Interface\\TargetingFrame\\UI-TargetingFrame-Skull")
-                    pin.dot:SetVertexColor(1, 1, 1)
-                    pin.ring:SetVertexColor(0.08, 0.07, 0.11)
-                    pin.label:SetText("")
-                    pin.tip = { ns.Radar.Colored(d.who) .. " |cff888888" .. (d.lvl or "?") .. "|r", ns.ago(d.ts) .. (((d.killer or "") ~= "") and ("  ·  " .. d.killer) or "") }
-                    place(pin, x, y)
-                    pin:SetAlpha(0.85)
-                end
-            end
-        end
-    end
-    -- Quest target (quest giver from the dungeon page)
-    local tg = Map.FollowTarget()
-    if tg and not tg.member then
+    local tg = Map.target
+    if tg then
         local x, y = translate(tg.mapID, tg.x, tg.y, mapID)
         if x then
             local pin = acquire(canvas)
@@ -736,7 +180,7 @@ function Map.UpdateWorldPins()
             pin.dot:SetVertexColor(1, 1, 1)
             pin.ring:SetVertexColor(C.amber[1], C.amber[2], C.amber[3])
             -- Target is a member: their dot already shows the name -> no second label
-            pin.label:SetText(tg.member and "" or (tg.label or ""))
+            pin.label:SetText((tg.label or ""))
             pin.tip = { "|cffffd24a" .. (tg.label or "") .. "|r", tg.sub or "", L["|cff777777Disappears once you get there|r"] }
             place(pin, x, y)
             pin:SetAlpha(1)
@@ -755,6 +199,7 @@ function Map.UpdateWorldPins()
                 if t > 8 then
                     self.pulse:SetSize(26, 26)
                     self.pulse:SetVertexColor(1, 0.2, 0.15, 0.35)
+                    self:SetScript("OnUpdate", nil)
                     return
                 end
                 local ph = (t * 1.6) % 1                  -- Wave from the inside out
@@ -770,30 +215,10 @@ end
 -- Set / remove quest target (world map and minimap)
 ------------------------------------------------------------------------
 -- Let a member's dot blink briefly (moves along because it is their own dot)
-function Map.Flash(name, secs)
-    Map.flashName, Map.flashUntil = name, GetTime() + (secs or 4)
-    Map.dirty = true
-    if WorldMapFrame and WorldMapFrame:IsShown() then Map.UpdateWorldPins() end
-end
-function Map.IsFlash(n)
-    local f = Map.flashName
-    if not f or GetTime() > (Map.flashUntil or 0) then return false end
-    return ns.SameName(n, f)
-end
--- Target on a member: position always from their current location
-function Map.FollowTarget()
-    local tg = Map.target
-    if tg and tg.member then
-        local p = Map.PosOf(tg.member)
-        if p then tg.mapID, tg.x, tg.y = p.mapID, p.x, p.y end
-    end
-    return tg
-end
 function Map.SetTarget(t)
     if not t or not t.mapID or not t.x then return end
     Map.target = t
     Map.targetAt = GetTime()
-    Map.dirty = true
     Map.ShowOnWorldMap(t.mapID)
     Map.UpdateWorldPins()
     if Map.UpdateMinimap then Map.UpdateMinimap() end
@@ -803,7 +228,6 @@ end
 function Map.ClearTarget()
     Map.target = nil
     if ns.Compat and ns.Compat.TomTomClear then pcall(ns.Compat.TomTomClear) end
-    Map.dirty = true
     if Map.UpdateMinimap then Map.UpdateMinimap() end
     if WorldMapFrame and WorldMapFrame:IsShown() then Map.UpdateWorldPins() end
 end
@@ -816,10 +240,10 @@ local function setupWorldMap()
     provider = true
     local function upd() local ok, e = pcall(Map.UpdateWorldPins) if not ok then ns.err("World map", e) end end
     if WorldMapFrame.OnMapChanged then hooksecurefunc(WorldMapFrame, "OnMapChanged", upd) end
-    if not Map.campfiresOnly and WorldMapFrame.OnCanvasScaleChanged then hooksecurefunc(WorldMapFrame, "OnCanvasScaleChanged", upd) end
+    if WorldMapFrame.OnCanvasScaleChanged then hooksecurefunc(WorldMapFrame, "OnCanvasScaleChanged", upd) end
     if WorldMapFrame.RefreshAllDataProviders then hooksecurefunc(WorldMapFrame, "RefreshAllDataProviders", upd) end
-    WorldMapFrame:HookScript("OnShow", function() Map.UpdateWorldPins() Map.ShowMapBar() end)
-    WorldMapFrame:HookScript("OnHide", function() if Map.bar then Map.bar:Hide() end end)
+    WorldMapFrame:HookScript("OnShow", function() Map.Refresh() end)
+    WorldMapFrame:HookScript("OnHide", releaseAll)
 end
 
 -- Frame level for Oasis pins on the world map canvas. OpenMap draws its stitched map art above the
@@ -835,238 +259,6 @@ function ns.MapPinLevel(canvas, add, cap)
     return lvl
 end
 
--- Oasis bar under the world map: share position, names, minimap dots, heatmap
-function Map.ShowMapBar()
-    if Map.campfiresOnly then return end
-    if not WorldMapFrame or not WorldMapFrame:IsShown() then return end
-    if not Map.bar then
-        -- 0.5.965: bar with small slide toggles, everything in ONE row. When it gets tight, it contracts
-        -- (smaller font, tighter spacing, buttons on the right as icon only); only if that isn't enough either does it wrap.
-        local b = CreateFrame("Frame", "VPSHubMapBar", UIParent)
-        b:SetHeight(34)
-        b:SetFrameStrata(WorldMapFrame:GetFrameStrata() or "HIGH")
-        K.Fill(b, { 0.035, 0.035, 0.045, 0.96 })
-        K.Border(b, { 1, 1, 1, 0.08 })
-        b.sheen = b:CreateTexture(nil, "BORDER")
-        b.sheen:SetPoint("TOPLEFT", 1, -1)
-        b.sheen:SetPoint("TOPRIGHT", -1, -1)
-        b.sheen:SetHeight(16)
-        if not K.Gradient(b.sheen, "VERTICAL", { 1, 1, 1, 0 }, { 1, 1, 1, 0.035 }) then b.sheen:Hide() end
-        b.logo = b:CreateTexture(nil, "ARTWORK")
-        b.logo:SetTexture(ns.MEDIA .. "logo64")
-        b.logo:SetSize(18, 18)
-        b.logo:SetPoint("TOPLEFT", 12, -8)
-        b.boxes, b.seps = {}, {}
-        -- { toggle, text, after, group, tooltip }  (heatmap, share position and minimap dots are only in the settings now)
-        -- 0.6.624: only what is shared with the guild (level ranges, reveal and the route are personal - in the settings)
-        local upd = function() Map.UpdateWorldPins() if Map.UpdateMinimap then Map.UpdateMinimap() end end
-        local defs = {
-            { "shareMap", "Share my position", upd, 1, "Guild members see you on their map and minimap" },
-            { "mapNames", "Names", upd, 1, "Names next to guild member dots" },
-            { "mapDeaths", "Death spots", upd, 2, "Where guild members died" },
-            { "mapDanger", "Danger zones", upd, 2, "Red where several guild members died (7 days)" },
-            { "mapCamp", "Campfires", upd, 2, "Guild campfires" },
-            { "mapTrailsGuild", "Guild trails", upd, 2, "Where guild members walked in the last minutes" },
-            { "mapGather", "Herbs & ore", function() Map.UpdateWorldPins() if ns.Gather then pcall(ns.Gather.DrawWorld) end end, 3, "Herbs, ore and fishing spots you and the guild have found" },
-        }
-        local SW_W, SW_H, KNOB = 22, 12, 8
-        -- danger zones, guild trails and gathering nodes live in Oasis Convenience - no toggles without it
-        local needConv = { mapGather = true, mapDanger = true, mapTrailsGuild = true }
-        for _, d in ipairs(defs) do
-          if not (needConv[d[1]] and not ns.Gather) then
-            local t = CreateFrame("Button", nil, b)
-            t:SetHeight(26)
-            t.hl = t:CreateTexture(nil, "HIGHLIGHT")
-            t.hl:SetAllPoints()
-            t.hl:SetColorTexture(1, 1, 1, 0.04)
-            -- small slide toggle: track + round knob (right = on)
-            t.pill = K.Pill(t, SW_W, SW_H)
-            t.pill:SetPoint("LEFT", 4, 0)
-            t.knob = K.KnobCircle(t.pill, KNOB)
-            t.lbl = K.Text(t, 12, C.text)
-            t.lbl:SetPoint("LEFT", t.pill, "RIGHT", 6, 1)
-            t.lbl:SetText(L[d[2]])
-            t.key, t.after, t.group, t.tip, t.title = d[1], d[3], d[4], d[5], d[2]
-            function t:Fit() self:SetWidth(4 + SW_W + 6 + math.ceil(self.lbl:GetStringWidth() or 40) + 4) end
-            t:Fit()
-            function t:Update()
-                local on = ns.db.settings[self.key] and true or false
-                self.on = on
-                local c = on and C.text or C.dim
-                self.lbl:SetTextColor(c[1], c[2], c[3])
-                local pc = on and C.accent or { 0.22, 0.22, 0.25 }
-                self.pill:SetColor(pc[1], pc[2], pc[3], 1)
-                local kc = on and 1 or 0.62
-                self.knob:SetVertexColor(kc, kc, kc + (on and 0 or 0.04), 1)
-                self.knob:ClearAllPoints()
-                self.knob:SetPoint("CENTER", self.pill, "LEFT", on and (SW_W - SW_H / 2) or (SW_H / 2), 0)
-            end
-            t:SetScript("OnEnter", function(self)
-                if not self.on then self.lbl:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
-                K.ShowTip(self, { L[self.title] .. "  " .. (self.on and ("|cff66db9e" .. L["on"] .. "|r") or ("|cff888888" .. L["off"] .. "|r")), L[self.tip] })
-            end)
-            t:SetScript("OnLeave", function(self) self:Update() GameTooltip:Hide() end)
-            t:SetScript("OnClick", function(self)
-                ns.db.settings[self.key] = not ns.db.settings[self.key]
-                self:Update()
-                pcall(self.after)
-                if self:IsMouseOver() then self:GetScript("OnEnter")(self) end
-            end)
-            b.boxes[#b.boxes + 1] = t
-          end
-        end
-        for i = 1, 2 do
-            local sp = b:CreateTexture(nil, "ARTWORK")
-            sp:SetColorTexture(1, 1, 1, 0.10)
-            sp:SetSize(1, 14)
-            b.seps[i] = sp
-        end
-        -- Buttons on the right: icon + text (only the icon when space is tight), bright on hover
-        local function action(text, icon, onClick, tip)
-            local g = CreateFrame("Button", nil, b)
-            g:SetHeight(26)
-            g.hl = g:CreateTexture(nil, "HIGHLIGHT")
-            g.hl:SetAllPoints()
-            g.hl:SetColorTexture(1, 1, 1, 0.04)
-            g.ic = g:CreateTexture(nil, "ARTWORK")
-            g.ic:SetTexture(ns.MEDIA .. "icons\\" .. icon)
-            g.ic:SetSize(14, 14)
-            g.ic:SetPoint("LEFT", 8, 0)
-            g.ic:SetVertexColor(C.muted[1], C.muted[2], C.muted[3])
-            g.lbl = K.Text(g, 12, C.muted)
-            g.lbl:SetPoint("LEFT", g.ic, "RIGHT", 6, 1)
-            g.lbl:SetText(L[text])
-            g.title = text
-            function g:Fit(labels)
-                self.lbl:SetShown(labels)
-                self:SetWidth(labels and (math.ceil(self.lbl:GetStringWidth() or 40) + 36) or 30)
-            end
-            g:Fit(true)
-            g:SetScript("OnEnter", function(self)
-                self.lbl:SetTextColor(C.text[1], C.text[2], C.text[3])
-                self.ic:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
-                K.ShowTip(self, tip and tip() or { L[self.title] })
-            end)
-            g:SetScript("OnLeave", function(self)
-                self.lbl:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
-                self.ic:SetVertexColor(C.muted[1], C.muted[2], C.muted[3])
-                GameTooltip:Hide()
-            end)
-            g:SetScript("OnClick", onClick)
-            return g
-        end
-        b.gear = action("Settings", "settings", function() if ns.OpenAreaSettings then ns.OpenAreaSettings("map") end end,
-            function() return { L["Map settings"], L["Size, opacity and more for all icons on the map and minimap"] } end)
-        b.marker = action("Marker", "pin", function(self)
-            if ns.MapExtras and ns.MapExtras.MenuItems then K.ShowMenu(self, ns.MapExtras.MenuItems(), L["Place marker"]) end
-        end, function() return { L["Place marker"], L["Meeting point, caution or note: pick a kind, then click the map"] } end)
-        b.layer = action("Layer", "map", function(self)
-            -- 0.6.710: a window with buttons (Convenience); the plain menu only without it
-            if ns.MapExtras and ns.MapExtras.OpenLayerPanel then ns.MapExtras.OpenLayerPanel()
-            elseif ns.MapExtras and ns.MapExtras.LayerMenuItems then K.ShowMenu(self, ns.MapExtras.LayerMenuItems(), L["Switch layer"]) end
-        end, function() return { L["Switch layer"] } end)
-        b.asep = b:CreateTexture(nil, "ARTWORK")
-        b.asep:SetColorTexture(1, 1, 1, 0.10)
-        b.asep:SetSize(1, 14)
-        -- Levels from airy to tight: { font size, spacing between groups, buttons with text }
-        local STEPS = { { 12, 18, true }, { 11, 14, true }, { 11, 12, false }, { 10, 8, false } }
-        function b:Layout()
-            local w = self:GetWidth() or 0
-            local LEFT, ROW = 38, 28
-            local actions = { self.layer, self.marker, self.gear }
-            local GAP, actionsW, need
-            for _, st in ipairs(STEPS) do
-                for _, t in ipairs(self.boxes) do K.SetFontSafe(t.lbl, K.FONT, st[1], "", K.FONT) t:Fit() end
-                for _, g in ipairs(actions) do K.SetFontSafe(g.lbl, K.FONT, st[1], "", K.FONT) g:Fit(st[3]) end
-                GAP, actionsW, need = st[2], 10, LEFT
-                for _, g in ipairs(actions) do actionsW = actionsW + g:GetWidth() end
-                local prev
-                for _, t in ipairs(self.boxes) do
-                    need = need + t:GetWidth() + ((prev and prev.group ~= t.group) and GAP or 0)
-                    prev = t
-                end
-                if w < 300 or need + actionsW + 14 <= w then break end
-            end
-            local x, row, sepN, prev = LEFT, 0, 0, nil
-            for _, s in ipairs(self.seps) do s:Hide() end
-            for _, t in ipairs(self.boxes) do
-                local newGroup = prev and prev.group ~= t.group
-                -- the first row shares the space with the buttons on the right; wrap only if even the tightest level doesn't fit
-                local limit = w - 8 - (row == 0 and actionsW + 16 or 0)
-                if w > 300 and x > LEFT and x + (newGroup and GAP or 0) + t:GetWidth() > limit then
-                    row, x, newGroup = row + 1, LEFT, false
-                end
-                if newGroup then
-                    sepN = sepN + 1
-                    local s = self.seps[sepN]
-                    if s then
-                        s:ClearAllPoints()
-                        s:SetPoint("TOPLEFT", self, "TOPLEFT", x + math.floor(GAP / 2), -10 - row * ROW)
-                        s:Show()
-                    end
-                    x = x + GAP
-                end
-                t:ClearAllPoints()
-                t:SetPoint("TOPLEFT", x, -4 - row * ROW)
-                x = x + t:GetWidth()
-                prev = t
-            end
-            self.gear:ClearAllPoints()
-            self.gear:SetPoint("TOPRIGHT", -6, -4)
-            self.marker:ClearAllPoints()
-            self.marker:SetPoint("RIGHT", self.gear, "LEFT", 0, 0)
-            self.layer:ClearAllPoints()
-            self.layer:SetPoint("RIGHT", self.marker, "LEFT", 0, 0)
-            self.asep:ClearAllPoints()
-            self.asep:SetPoint("RIGHT", self.layer, "LEFT", -6, 0)
-            self:SetHeight(6 + (row + 1) * ROW)
-        end
-        Map.bar = b
-    end
-    local b = Map.bar
-    -- Width = the map area only (not the quest log side panel). Below the map when there is room on screen,
-    -- otherwise (maximised / map at the bottom edge) inside the map at its bottom edge, above the map layers.
-    local host = WorldMapFrame.ScrollContainer or WorldMapFrame
-    b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", host, "BOTTOMLEFT", 0, -2)
-    b:SetPoint("TOPRIGHT", host, "BOTTOMRIGHT", 0, -2)
-    for _, t in ipairs(b.boxes) do t:Update() end
-    if b.Layout then b:Layout() end
-    local maxed = WorldMapFrame.IsMaximized and WorldMapFrame:IsMaximized()
-    -- 0.6.694: room measured below the map area itself (map add-ons like OpenMap have their own full screen
-    -- mode where the map area reaches the screen edge while WorldMapFrame reports no maximise)
-    local bottom = host:GetBottom()
-    local sb, su = host:GetEffectiveScale() or 1, UIParent:GetEffectiveScale() or 1
-    local room = bottom and (bottom * sb / su) or 0
-    b.inside = maxed or room < (b:GetHeight() or 34) + 4
-    if b.inside then
-        b:ClearAllPoints()
-        b:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", 0, 0)
-        b:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", 0, 0)
-    end
-    -- 0.6.694: the bar follows the map's layer every time (OpenMap raises the map in full screen; the bar,
-    -- an own frame on UIParent, stayed below it and was gone). Above the map pins, below OpenMap's menus.
-    -- full screen hides UIParent: the bar belongs to the map so it stays visible there
-    if b:GetParent() ~= WorldMapFrame then b:SetParent(WorldMapFrame) end
-    b:SetFrameStrata(WorldMapFrame:GetFrameStrata() or "HIGH")
-    b:SetFrameLevel(math.min(9850, math.max(WorldMapFrame:GetFrameLevel() or 0, host:GetFrameLevel() or 0) + 9050))
-    b:Show()
-    if not Map.barHooked then
-        Map.barHooked = true
-        local relayout = function() C_Timer.After(0, function() if WorldMapFrame:IsShown() then Map.ShowMapBar() end end) end
-        if WorldMapFrame.Maximize then hooksecurefunc(WorldMapFrame, "Maximize", relayout) end
-        if WorldMapFrame.Minimize then hooksecurefunc(WorldMapFrame, "Minimize", relayout) end
-        if WorldMapFrame.SetQuestLogPanelShown then hooksecurefunc(WorldMapFrame, "SetQuestLogPanelShown", relayout) end
-        WorldMapFrame:HookScript("OnSizeChanged", relayout)
-        if host ~= WorldMapFrame and host.HookScript then host:HookScript("OnSizeChanged", relayout) end
-        if hooksecurefunc and WorldMapFrame.SetFrameStrata then hooksecurefunc(WorldMapFrame, "SetFrameStrata", relayout) end
-    end
-end
-
-------------------------------------------------------------------------
--- Minimap dots (integrated into the existing minimap)
-------------------------------------------------------------------------
--- Minimap diameter in meters per zoom level (like HereBeDragons)
 local MINIMAP_SIZE = {
     indoor = { [0] = 300, 240, 180, 120, 80, 50 },
     outdoor = { [0] = 466 + 2 / 3, 400, 333 + 1 / 3, 266 + 2 / 6, 200, 133 + 1 / 3 },
@@ -1091,32 +283,13 @@ local function cachedTranslate(rec, src, x, y, dst)
 end
 -- who is in my group (Blizzard shows them itself) - recomputed only on group change
 local inGroup, groupDirty = {}, true
-ns.On("GROUP_ROSTER_UPDATE", function() groupDirty = true end)
-local function isGrouped(name)
-    if groupDirty then
-        groupDirty = false
-        wipe(inGroup)
-        local n = GetNumGroupMembers and GetNumGroupMembers() or 0
-        local pre = IsInRaid() and "raid" or "party"
-        for i = 1, n do
-            local un = ns.safe(ns.UnitName(pre .. i))
-            if un then inGroup[ns.NameKey(un)] = true end
-        end
-    end
-    return inGroup[ns.NameKey(name)] == true
-end
--- Build the tooltip only on hover (previously a new table per tick and dot)
 local function pinTip(p)
-    if p.kind == "m" then
-        local m = ns.Radar.byName[p.who]
-        return { ns.Radar.Colored(p.who) .. (m and (L["  |cffaaaaaaLevel "] .. m.level .. "|r") or ""), p.dist .. L[" yd away"], L["|cffff1200VPS Hub|r"] }
-    elseif p.kind == "f" then
+    if p.kind == "f" then
         return { L["|cffff3fbfCampfire|r by "] .. ns.Radar.Colored(p.who), p.dist .. L[" yd away"] }
     elseif p.kind == "t" then
         return { "|cffffd24a" .. (p.label or "") .. "|r", p.dist .. L[" yd away"] }
     end
 end
-Map.PinTip = pinTip
 local function setDot(p, tex, r, g, b)
     if p.tex ~= tex then p.dot:SetTexture(tex) p.tex = tex end
     p.dot:SetVertexColor(r, g, b)
@@ -1149,9 +322,9 @@ local function mmPin(i)
     return p
 end
 
-function Map.UpdateMinimap()
+local function drawMinimap()
     mmUsed = 0
-    if Minimap and (ns.db.settings.minimapDots or Map.campfiresOnly) and not ns.inInstance() then
+    if Minimap and (Map.target or #fires > 0) and Minimap:IsShown() and not ns.inInstance() then
         local myMap, mx, my = ns.MyMapPosition()
         local w, h
         if myMap then w, h = C_Map.GetMapWorldSize(myMap) end
@@ -1187,23 +360,8 @@ function Map.UpdateMinimap()
                 return p, dist
             end
 
-            local now = GetTime()
-            for name, pos in pairs(Map.pos) do
-                -- Blizzard already shows group members on the minimap -> no second dot
-                if now - pos.t < EXPIRE and not isGrouped(name) then
-                    local gx, gy = Map.Glide(pos, now)
-                    local x, y = cachedTranslate(pos, pos.mapID, gx, gy, myMap)
-                    if x then
-                        local p = place(x, y)
-                        p.kind, p.who = "m", name
-                        local r, g, b = ns.classColor((ns.Radar and ns.Radar.ClassOf and ns.Radar.ClassOf(name)) or pos.class)
-                        setDot(p, ns.MEDIA .. "dot", r, g, b)
-                        p.ring:SetVertexColor(0.08, 0.07, 0.11)
-                    end
-                end
-            end
             if ns.Camp then
-                for _, f in ipairs(Map.FiresCached and Map.FiresCached() or {}) do
+                for _, f in ipairs(fires) do
                     local x, y = cachedTranslate(f, f.mapID, (f.x or 0) / 10000, (f.y or 0) / 10000, myMap)
                     if x then
                         local p = place(x, y)
@@ -1214,22 +372,17 @@ function Map.UpdateMinimap()
                 end
             end
             -- Quest target: always show, at the edge when far away; remove on arrival
-            local tg = Map.FollowTarget()
+            local tg = Map.target
             if tg then
                 local x, y = translate(tg.mapID, tg.x, tg.y, myMap)
                 if x then
                     local p, dist = place(x, y)
                     p.kind, p.label = "t", tg.label
-                    if tg.member then
-                        local r, g, b = ns.classColor(ns.Radar and ns.Radar.ClassOf(tg.member))
-                        setDot(p, ns.MEDIA .. "dot", r or 1, g or 1, b or 1)
-                    else
-                        setDot(p, "Interface\\GossipFrame\\AvailableQuestIcon", 1, 1, 1)
-                    end
+                    setDot(p, "Interface\\GossipFrame\\AvailableQuestIcon", 1, 1, 1)
                     p.ring:SetVertexColor(C.amber[1], C.amber[2], C.amber[3])
                     if dist < 12 then
                         K.Toast(L["Target reached"], tg.label or "", C.mint)
-                        Map.target = nil
+                        ns.After(0, function() if Map.target == tg then Map.ClearTarget() end end)
                     end
                 end
             end
@@ -1238,152 +391,53 @@ function Map.UpdateMinimap()
     for i = mmUsed + 1, #mmPins do mmPins[i]:Hide() end
 end
 
-------------------------------------------------------------------------
--- Page: list by zone (with distance + direction), zones, settings
-------------------------------------------------------------------------
-local NEAR = 500   -- Meters for "near you"
-local search, openZones = "", {}
-local atan2 = math.atan2 or math.atan
 
--- Distance (meters) and direction (radians, 0 = north, clockwise) to a position
-function Map.Distance(p)
-    local myMap, mx, my = ns.MyMapPosition()
-    if not myMap then return nil end
-    local x, y = translate(p.mapID, p.x, p.y, myMap)
-    if not x then return nil end
-    local w, h = C_Map.GetMapWorldSize(myMap)
-    if not w or w <= 0 then return nil end
-    local dx, dy = (x - mx) * w, (y - my) * h
-    return math.sqrt(dx * dx + dy * dy), atan2(dx, -dy)
-end
-
-local function fmtDist(d)
-    if d >= 1000 then return ("%.1f km"):format(d / 1000):gsub("%.", ",") end
-    return math.floor(d / 10 + 0.5) * 10 .. " m"
-end
-
-local function whisper(name) ns.Whisper(name) end
-local function invite(name)
-    if C_PartyInfo and C_PartyInfo.InviteUnit then pcall(C_PartyInfo.InviteUnit, ns.ChatName(name)) elseif InviteUnit then pcall(InviteUnit, ns.ChatName(name)) end
-end
-
-local function rowMenu(self, e)
-    K.ShowMenu(self, {
-        { text = L["Show on world map"], func = function() Map.ShowOnWorldMap(e.p.mapID) end },
-        { text = L["Set as target (minimap arrow)"], func = function()
-            Map.SetTarget({ mapID = e.p.mapID, x = e.p.x, y = e.p.y, label = ns.displayName(e.name), member = e.name })
-        end },
-        { text = L["Whisper"], func = function() whisper(e.name) end },
-        { text = L["Invite to group"], func = function() invite(e.name) end },
-    }, ns.displayName(e.name))
-end
-
-local function panel(parent, title)
-    local f = K.Panel(parent, C.panel)
-    f.head = K.GameHead(f, title, C.accent)
-    f.head:SetPoint("TOPLEFT", 12, -12)
-    f.head:SetPoint("RIGHT", f, "RIGHT", -12, 0)
-    return f
-end
-
--- Data for the list: grouped by zone, own zone first, inside by distance/name
-local function buildRows()
-    local myMap = C_Map.GetBestMapForUnit("player")
-    local groups, order = {}, {}
-    for _, e in ipairs(Map.Active()) do
-        local ok = search == "" or ns.short(e.name):lower():find(search, 1, true) or Map.MapName(e.p.mapID):lower():find(search, 1, true)
-        if ok then
-            e.dist, e.dir = Map.Distance(e.p)
-            local g = groups[e.p.mapID]
-            if not g then
-                g = { mapID = e.p.mapID, name = Map.MapName(e.p.mapID), list = {}, mine = e.p.mapID == myMap }
-                groups[e.p.mapID] = g
-                order[#order + 1] = g
-            end
-            g.list[#g.list + 1] = e
-        end
+-- Only poll position while there is something to place on the minimap.
+local ticker, refreshPending, expiry = nil, false, nil
+local function refresh()
+    refreshPending = false
+    if expiry then expiry:Cancel() expiry = nil end
+    fires = ns.Camp and ns.db.settings.mapCamp == true and ns.Camp.ActiveFires() or {}
+    local nextExpiry
+    for _, fire in ipairs(fires) do
+        if fire.exp and (not nextExpiry or fire.exp < nextExpiry) then nextExpiry = fire.exp end
     end
-    table.sort(order, function(a, b)
-        if a.mine ~= b.mine then return a.mine end
-        if #a.list ~= #b.list then return #a.list > #b.list end
-        return a.name < b.name
-    end)
-    local rows = {}
-    for _, g in ipairs(order) do
-        table.sort(g.list, function(a, b)
-            if a.dist and b.dist then return a.dist < b.dist end
-            if a.dist or b.dist then return a.dist ~= nil end
-            return a.name < b.name
-        end)
-        local closed = openZones[g.mapID] == false
-        rows[#rows + 1] = { header = true, g = g, closed = closed }
-        if not closed then for _, e in ipairs(g.list) do rows[#rows + 1] = e end end
+    if nextExpiry then
+        local delay = math.max(1, nextExpiry - ns.now())
+        if WorldMapFrame and WorldMapFrame:IsShown() then delay = math.min(delay, 60) end
+        expiry = C_Timer.NewTimer(delay, refresh)
     end
-    return rows, order
+    Map.UpdateWorldPins()
+    Map.UpdateMinimap()
 end
-
-------------------------------------------------------------------------
--- Start
-------------------------------------------------------------------------
+function Map.Refresh()
+    if refreshPending then return end
+    refreshPending = true
+    ns.After(0, refresh)
+end
+function Map.UpdateMinimap()
+    drawMinimap()
+    local active = Minimap and Minimap:IsShown() and not ns.inInstance() and (Map.target or #fires > 0)
+    if active and not ticker then
+        ticker = C_Timer.NewTicker(0.25, Map.UpdateMinimap)
+    elseif not active and ticker then
+        ticker:Cancel()
+        ticker = nil
+    end
+end
 ns.Listen("LOGIN", function()
     setupWorldMap()
-    C_Timer.NewTicker(1, function()
-        if Map.dirty and WorldMapFrame and WorldMapFrame:IsShown() then
-            Map.dirty = false
-            local ok, e = pcall(Map.UpdateWorldPins)
-            if not ok then ns.err("Kartenpunkte", e) end
-        end
-    end)
-    -- Keep the minimap updated smoothly (movement/rotation), but only if there is something to show
-    -- check "are there campfires right now?" only on change or every 30 s instead of 10x per second
-    local hasFires = false
-    local fires = {}
-    local function checkFires()
-        fires = (ns.Camp and ns.db.settings.mapCamp == true) and ns.Camp.ActiveFires() or {}
-        hasFires = fires[1] ~= nil
+    if Minimap then
+        Minimap:HookScript("OnShow", Map.Refresh)
+        Minimap:HookScript("OnHide", Map.UpdateMinimap)
     end
-    function Map.FiresCached() return fires end
-    ns.Listen("STORE", function(coll) if coll == "campfires" then checkFires() end end)
-    ns.Every(30, checkFires)
-    checkFires()
-    local mmTick = 0
-    -- 0.5.929: 20x instead of 4x per second - guild dots, campfires and target visibly lagged while walking
-    C_Timer.NewTicker(0.05, function()
-        -- 0.5.722: delete expired positions regularly, otherwise next(Map.pos) stays true forever and the ticker always works
-        mmTick = mmTick + 1
-        if mmTick % 100 == 0 and next(Map.pos) then
-            local now = GetTime()
-            for n, p in pairs(Map.pos) do if now - p.t >= EXPIRE then Map.pos[n] = nil end end
-        end
-        if mmTick % 4 == 0 and WorldMapFrame and WorldMapFrame:IsShown() and Map.Gliding() then
-            local ok2, e2 = pcall(Map.UpdateWorldPins)
-            if not ok2 then ns.err("Kartenpunkte", e2) end
-        end
-        if mmUsed == 0 and not next(Map.pos) and not Map.target and not hasFires then return end
-        -- Performance (0.6.479): full 20x per second only when I move or turn or zoom the minimap -
-        -- standing still, 2 updates per second suffice (new guild positions come at most every 2.5 s anyway)
-        if mmTick % 10 ~= 0 then
-            local px, py
-            if C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
-                local okm, mid = pcall(C_Map.GetBestMapForUnit, "player")
-                -- 0.6.684: pcall on its own line - after "and" only its first result survived, so pos was always nil
-                local okp, pos
-                if okm and mid then okp, pos = pcall(C_Map.GetPlayerMapPosition, mid, "player") end
-                if okp and pos and pos.GetXY then px, py = pos:GetXY() end
-            end
-            local fa = GetPlayerFacing and ns.safe(GetPlayerFacing()) or 0
-            local zm = Minimap and Minimap.GetZoom and Minimap:GetZoom() or 0
-            if px and Map.mmLast and Map.mmLast[1] == px and Map.mmLast[2] == py and Map.mmLast[3] == fa and Map.mmLast[4] == zm then return end
-            Map.mmLast = { px, py, fa, zm }
-        end
-        local P = ns.prof
-        local t0 = P and debugprofilestop()
-        local ok, e = pcall(Map.UpdateMinimap)
-        if P then P.add(Map.UpdateMinimap, "Minimap dots", debugprofilestop() - t0) end
-        if not ok then ns.err("Minimap", e) end
-    end)
+    Map.Refresh()
 end)
+ns.On("PLAYER_ENTERING_WORLD", Map.Refresh)
+ns.On("ZONE_CHANGED_NEW_AREA", Map.Refresh)
 ns.On("ADDON_LOADED", function(name)
     if name == "Blizzard_WorldMap" then setupWorldMap() end
 end)
-ns.Listen("STORE", function(coll) if coll == "campfires" then Map.dirty = true end end)
+ns.Listen("STORE", function(collection)
+    if collection == "campfires" then Map.Refresh() end
+end)

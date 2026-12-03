@@ -27,25 +27,20 @@ local compact
 local function S() return ns.db.settings end
 -- 0.6.596: settings that belong to an optional add-on are only shown while that add-on is loaded
 local NEEDS = {
-    whisperForward = "VPSHub_Convenience", shareNodes = "VPSHub_Convenience", mmCoords = "VPSHub_Convenience", layerAsk = "VPSHub_Convenience",
+    whisperForward = "VPSHub_Convenience", mmCoords = "VPSHub_Convenience", layerAsk = "VPSHub_Convenience",
     mapDungeons = "VPSHub_Convenience", mapDanger = "VPSHub_Convenience", mapPoi = "VPSHub_Convenience", mapQuestGivers = "VPSHub_Convenience",
     mapTrails = "VPSHub_Convenience", mapTrailsGuild = "VPSHub_Convenience", trailSession = "VPSHub_Convenience",
     shareTrace = "VPSHub_GroupsRaids", shareInstPos = "VPSHub_GroupsRaids", shareCombat = "VPSHub_GroupsRaids",
     wrShare = "VPSHub_GroupsRaids", lkShare = "VPSHub_GroupsRaids",
     shareTrade = "VPSHub_Trade", wantsBagHint = "VPSHub_Trade", tipReagent = "VPSHub_Trade",
 }
-local NEEDS_PREFIX = { { "gather", "VPSHub_Convenience" }, { "glimmer", "VPSHub_Convenience" } }
 function ns.SettingAvailable(key)
     if type(key) ~= "string" then return true end
     local addon = NEEDS[key]
-    if not addon then
-        for _, pf in ipairs(NEEDS_PREFIX) do if key:sub(1, #pf[1]) == pf[1] then addon = pf[2] break end end
-    end
     if not addon then return true end
     -- 0.6.606: the Comfort add-on shows all of its settings on its own sidebar pages
-    if addon == "VPSHub_Convenience" and ns.ConvenienceOwnPages and key ~= "shareNodes" then return false end
+    if addon == "VPSHub_Convenience" and ns.ConvenienceOwnPages then return false end
     -- 0.6.602: gathering settings live on the comfort settings page
-    if ns.GatherSettingsPage and (key:sub(1, 6) == "gather" or key:sub(1, 7) == "glimmer") then return false end
     local ML = ns.ModuleLoader
     if not (ML and ML.PartLoaded) then return true end
     return ML.PartLoaded(addon) and true or false
@@ -669,9 +664,7 @@ ns.SettingsAppendCard = appendCard
 ns.AddPageSettings("map", function(det, y)
     det.t, det.refreshers = det.t or {}, det.refreshers or {}
     local function upd() if ns.Map then ns.Map.UpdateWorldPins() end end
-    local function gupd() if ns.Gather then if ns.Gather.Refresh then ns.Gather.Refresh() else pcall(ns.Gather.DrawWorld) pcall(ns.Gather.DrawMinimap) end end end
     local function symUpd()
-        if ns.Gather and ns.Gather.Refresh then ns.Gather.Refresh() end
         if ns.Map then pcall(ns.Map.UpdateMinimap) pcall(ns.Map.UpdateWorldPins) end
     end
     local function xupd() symUpd() if ns.MapExtras then ns.MapExtras.Redraw() end end
@@ -713,31 +706,17 @@ ns.AddPageSettings("map", function(det, y)
         { "Death locations on the world map", "mapDeaths", "Guild skulls as an extra map layer", upd },
         { "Group searches at the dungeon entrance", "lfgPins", "Players looking for a group appear at the dungeon entrance", symUpd },
         { "Markers and notes", "mapMarkers", "Meeting points, warnings and notes on the world map and minimap", xupd, true },
-        { "Campfires on the map", "mapCamp", "Guild campfires on the world map and minimap", function() if ns.Map then pcall(ns.Map.UpdateWorldPins) pcall(ns.Map.UpdateMinimap) end end },
+        { "Campfires on the map", "mapCamp", "Guild campfires on the world map and minimap", function() if ns.Map then ns.Map.Refresh() end end },
         { "Targets also as TomTom waypoint", "tomtom", "Only with TomTom installed: VPS Hub targets also get a TomTom arrow", nil, true },
         { "Route targets with Shortest Path", "spfRoute", "Only with Shortest Path Forever installed: it plans the whole way (flights, boats, portals) to every VPS Hub target", nil, true },
     })
 
-    -- 0.6.595: gathering map lives in Oasis - Convenience: without that add-on the section is not shown at all
-    -- 0.6.690: its switches live only on the gathering tab (the old copy here was never shown)
-    if ns.Gather and ns.GatherSettingsPage then
-        head("Guild gathering map")
-        local go = K.Button(det, L["Gathering settings"], 300, 24, nil, function() ns.OpenSettingsTab(ns.GatherSettingsPage) end)
-        go:SetPoint("TOPLEFT", X, y)
-        y = y - 36
-    end
-
     head("Adjust icons")
     local function pct(v) return math.floor(v * 100 + 0.5) .. "%" end
     local SYM = {   -- { text, key, from, to, step, default, format }
-        { "Gathering nodes minimap: size", "gatherMiniScale", 0.6, 2, 0.05, 1 },
-        { "Gathering nodes minimap: opacity", "gatherMiniAlpha", 0.2, 1, 0.05, 1 },
-        { "Gathering nodes world map: size", "gatherWorldScale", 0.6, 2.5, 0.05, 1 },
-        { "Gathering nodes world map: opacity", "gatherWorldAlpha", 0.2, 1, 0.05, 1 },
         { "Guild dots minimap: size", "mmDotScale", 0.6, 2, 0.05, 1 },
         { "Guild dots minimap: opacity", "mmDotAlpha", 0.2, 1, 0.05, 1 },
         { "World map dots: size", "mapPinScale", 0.6, 2, 0.05, 1 },
-        { "Only show nodes from", "gatherMinCount", 1, 10, 1, 1, function(v) return (L["%d finds"]):format(v) end },
     }
     local syms = avail(SYM)
     for i, d in ipairs(syms) do
@@ -751,7 +730,6 @@ ns.AddPageSettings("map", function(det, y)
     end
     local reset = K.Button(det, L["Reset icons"], 226, 24, nil, function()
         for _, d in ipairs(SYM) do S()[d[2]] = nil end
-        S().gatherRingOff, S().gatherHide = nil, nil
         symUpd()
         for _, fn in ipairs(det.refreshers) do pcall(fn) end
         for _, t in ipairs(det.t) do if t.Refresh then pcall(t.Refresh, t) end end
@@ -759,16 +737,6 @@ ns.AddPageSettings("map", function(det, y)
     reset:SetPoint("TOPLEFT", X, y)
     y = y - 40
 
-    head("Send")
-    rowLabel(det, L["Send position every"], X, y)
-    det.mapInterval = K.Slider(det, det.tileW and math.min(160, det.tileW - 190) or 160, 5, 30, 1, function() return S().mapInterval or 8 end,
-        function(v) S().mapInterval = v if ns.Map then ns.Map.nextSend = nil end end,
-        function(v) return (L["%d sec"]):format(v) end)
-    det.mapInterval:SetPoint("TOPLEFT", X + 170, y + 2)
-    table.insert(det.refreshers, function() det.mapInterval:Refresh() end)
-    y = y - 30
-    note(det, L["Sending less often = less traffic, but the guild sees you move less smoothly."], X, y, det.tileW or 600, C.dim)
-    y = y - 22
     return y - 10
 end)
 
@@ -2097,7 +2065,7 @@ ns.Listen("DB_READY", function()
     -- once: privacy-friendly defaults for existing users too
     if not s.priv617 then
         s.priv617 = true
-        s.shareMap, s.shareRep, s.rareShare, s.cpRareShare = false, false, false, false
+        s.shareRep, s.rareShare, s.cpRareShare = false, false, false
         if s.vpsHubNet ~= true then s.vpsHubNet = nil end
     end
     -- 0.5.674: always send whisper reactions (toggle removed) - turn back on once
@@ -3021,7 +2989,7 @@ for _, entry in ipairs({
 end
 local HELP_TABS = { questset = true, comfortset = true, chatset = true }
 local HIDDEN_TABS = {
-    lists = true, pages = true, share = true, mapset = true, gatherset = true, worldmapset = true, modules = true, sidebar = true,
+    lists = true, pages = true, share = true, mapset = true, worldmapset = true, modules = true, sidebar = true,
     guildtools = true, socialtools = true, personaltools = true,
     questset = true, comfortset = true, chatset = true,
 }   -- 0.6.659: share options live with their topics   -- still reachable (old links), but without its own tab
@@ -3049,7 +3017,7 @@ end
 local function tabTop(g) return page and page.contentTop or -194 end
 local function setTab(key)
     if not page then return end
-    if key == "lists" or key == "mapset" or key == "gatherset" or key == "worldmapset" then key = "general" elseif key == "pages" then key = "guildtools" end   -- old links to "Listen & Karte"
+    if key == "lists" or key == "mapset" or key == "worldmapset" then key = "general" elseif key == "pages" then key = "guildtools" end   -- old links to "Listen & Karte"
     if not BUILD[key] or key == "modules" or key == "sidebar" then key = "general" end
     page.tab = key
     local g = groupOf(key)
@@ -3465,7 +3433,6 @@ local MAP_EL = {
     { key = "mapTrailsGuild", trail = { 112, -140, 170, -104 }, guild = true },
     { key = "mapCamp", icon = "Interface\\Icons\\Spell_Fire_Fire", x = 196, y = -76 },
     { key = "mapReveal", reveal = true },
-    { key = "minimapDots", mini = "dots" },
     { key = "mmCoords", mini = "coords" },
 }
 local PREVIEW_MAP = 1426   -- Dun Morogh
@@ -3649,11 +3616,9 @@ local function buildMapTab(f)
     f.onTileChange = function() f.mpv:Update() end
     local c, y = wideCard(f, 0, "map", L["Guild on the map"], L["What you share and what you see of the guild"])
     y = toggleList(f, {
-        { "Share position on the world map", "shareMap", "Guild map and minimap dots for others. Default: off", function() if ns.Radar and ns.Radar.SendHello then pcall(ns.Radar.SendHello) end end },
         { "Share where you died", "shareDeaths", "Skulls on the guild map (90 days)", nil, true },
         { "Announce campfires automatically", "campAuto", "When you light one, VPSHub shows the guild where it burns", nil, true },
         { "Names on the world map", "mapNames", nil, updPins },
-        { "Guild dots on the minimap", "minimapDots", nil, function() if ns.Map then ns.Map.UpdateMinimap() end end },
         { "Heatmap on the world map", "mapHeat", "Where the guild has been", updPins },
         { "Skulls on the map", "deathPins", "Where guild members died" },
     }, y)
@@ -3664,7 +3629,7 @@ local function buildMapTab(f)
         if ok and type(ny) == "number" then y = ny elseif not ok then ns.err(L["Setup"] .. " settings/mapset", ny) end
     end
     c:SetHeight(-y + 4)
-    local rb = resetButton(f, y - 16, function() if ns.Map then pcall(ns.Map.UpdateWorldPins) pcall(ns.Map.UpdateMinimap) end if ns.Gather and ns.Gather.Refresh then pcall(ns.Gather.Refresh) end f.mpv:Update() end)
+    local rb = resetButton(f, y - 16, function() if ns.Map then pcall(ns.Map.UpdateWorldPins) pcall(ns.Map.UpdateMinimap) end f.mpv:Update() end)
     if rb and rb.SetPoint then rb:ClearAllPoints() rb:SetPoint("TOPLEFT", 370, y - 16) end
 end
 local function refreshMapTab(f)

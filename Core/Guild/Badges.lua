@@ -343,7 +343,7 @@ function Badges.Add(stat, n)
     if not ns.char then return end
     ns.char.stats = ns.char.stats or {}
     ns.char.stats[stat] = (ns.char.stats[stat] or 0) + (n or 1)
-    Badges.Check()
+    Badges.QueueCheck(stat)
 end
 
 local function accountStats(view)
@@ -406,8 +406,8 @@ local function tierFor(b, v)
 end
 
 -- own tiered badges: { [id] = tier }
-function Badges.Mine(view)
-    local s = accountStats(view)
+function Badges.Mine(view, stats)
+    local s = stats or accountStats(view)
     local out = {}
     for _, b in ipairs(Badges.LIST) do
         local t = tierFor(b, s[b.stat])
@@ -433,86 +433,139 @@ end
 -- Unique titles from the guild's shared data
 ------------------------------------------------------------------------
 local holdersCache, holdersAt
-function Badges.UniqueHolders()
+function Badges.UniqueHolders(checkpoint, wanted)
     -- 0.5.572: called per list row -> cache for 3 s
     if holdersCache and GetTime() - holdersAt < 3 then return holdersCache end
     local h = {}
-    holdersCache, holdersAt = h, GetTime()
+    local began = GetTime()
+    local guild = Store.MyGuild()
+    local cachedMain = {}
+    local function mainOf(name)
+        if not name then return nil end
+        if cachedMain[name] == nil then cachedMain[name] = ns.Alts and ns.Alts.Main(name) or name end
+        return cachedMain[name]
+    end
+    local function section(label, fn)
+        local elapsed = ns.prof and debugprofilestop()
+        local result = fn()
+        -- With a checkpoint the scheduler measures each resume, not elapsed wall time.
+        if elapsed and not checkpoint and ns.prof.detail then ns.prof.detail(label, debugprofilestop() - elapsed) end
+        return result
+    end
+    local stage = "Race"
+    local function tick() if checkpoint then checkpoint("Titles." .. stage) end end
     if ns.Radar and ns.Radar.Race then
-        for _, r in ipairs(ns.Radar.Race()) do
+        for _, r in ipairs(section("Titles.race", function() return ns.Radar.Race(checkpoint and tick, true) end)) do
             -- only award if it is known who was first (not for levels reached "before Oasis")
             local e = r.list[1]
             if e and (e.ts or 0) > 0 then h["first" .. r.lvl] = e.name end
         end
     end
-    local done = {}
-    for _, o in ipairs(Store.List("orders", function(o) return o.status == "done" and o.worker end)) do
-        local m = ns.Alts and ns.Alts.Main(o.worker) or o.worker
-        done[m] = (done[m] or 0) + 1
-    end
-    local best, bestN = nil, 4
-    for m, n in pairs(done) do if n > bestN then best, bestN = m, n end end
-    h.topcrafter = best
-    -- Chick: newest join in the last 30 days
-    local newest, newestT = nil, ns.now() - 30 * 86400
-    for _, e in ipairs(Store.List("chronicle", function(e) return e.kind == "guild" and ns.IsJoinTk(e.tk) end)) do
-        if (e.ts or 0) > newestT then newest, newestT = e.who, e.ts end
-    end
-    h.chick = newest and (ns.Alts and ns.Alts.Main(newest) or newest) or nil
-    -- Todesmagnet: meiste Tode in 30 Tagen (mind. 3)
-    local cut, deaths = ns.now() - 30 * 86400, {}
-    for _, d in ipairs(Store.List("deaths", function(d) return (d.ts or 0) > cut end)) do
-        local m = ns.Alts and ns.Alts.Main(d.who) or d.who
-        deaths[m] = (deaths[m] or 0) + 1
-    end
-    local rb, rn = nil, 2
-    for m, n in pairs(deaths) do if n > rn then rb, rn = m, n end end
-    h.reaper = rb
-    -- Lucky child: most epic loot (at least 2)
-    local epics = {}
-    for _, x in ipairs(Store.List("loot", function(x) return (x.quality or 0) >= 4 end)) do
-        local m = ns.Alts and ns.Alts.Main(x.who) or x.who
-        epics[m] = (epics[m] or 0) + 1
-    end
-    local lb, ln = nil, 1
-    for m, n in pairs(epics) do if n > ln then lb, ln = m, n end end
-    h.luckychild = lb
-    -- Top dog: highest level, only if alone at the top
-    local top, topLvl, tie = nil, 19, false
-    for _, m in ipairs(ns.Radar and ns.Radar.roster or {}) do
-        local lv = m.level or 0
-        if lv > topLvl then top, topLvl, tie = m.name, lv, false elseif lv == topLvl and top then tie = true end
-    end
-    h.platzhirsch = (top and not tie) and (ns.Alts and ns.Alts.Main(top) or top) or nil
-    h.goldweek = ns.Trade and ns.Trade.GoldmakerOfWeek() or nil
-    -- Loot goblin: most loot (green and up) in 30 days, at least 5 items
-    local cut30, loots = ns.now() - 30 * 86400, {}
-    for _, x in ipairs(Store.List("loot", function(x) return (x.ts or x.u or 0) > cut30 and (x.quality or 2) >= 2 end)) do
-        if x.who then
-            local m = ns.Alts and ns.Alts.Main(x.who) or x.who
-            loots[m] = (loots[m] or 0) + 1
+    if not wanted or wanted.topcrafter then
+        stage = "Orders"
+        local done = {}
+        for _, o in ipairs(Store.List("orders", function(o) return o.status == "done" and o.worker end, checkpoint and tick)) do
+            local m = mainOf(o.worker)
+            done[m] = (done[m] or 0) + 1
+            tick()
         end
+        local best, bestN = nil, 4
+        for m, n in pairs(done) do if n > bestN then best, bestN = m, n end end
+        h.topcrafter = best
     end
-    local gb, gn = nil, 4
-    for m, n in pairs(loots) do if n > gn then gb, gn = m, n end end
-    h.lootgoblin = gb
+    -- Chick: newest join in the last 30 days
+    if not wanted or wanted.chick then
+        stage = "Chronicle"
+        local newest, newestT = nil, ns.now() - 30 * 86400
+        for _, e in ipairs(Store.List("chronicle", function(e) return e.kind == "guild" and ns.IsJoinTk(e.tk) end, checkpoint and tick)) do
+            if (e.ts or 0) > newestT then newest, newestT = e.who, e.ts end
+            tick()
+        end
+        h.chick = newest and (mainOf(newest)) or nil
+    end
+    -- Todesmagnet: meiste Tode in 30 Tagen (mind. 3)
+    if not wanted or wanted.reaper then
+        stage = "Deaths"
+        local cut, deaths = ns.now() - 30 * 86400, {}
+        for _, d in ipairs(Store.List("deaths", function(d) return (d.ts or 0) > cut end, checkpoint and tick)) do
+            local m = mainOf(d.who)
+            deaths[m] = (deaths[m] or 0) + 1
+            tick()
+        end
+        local rb, rn = nil, 2
+        for m, n in pairs(deaths) do if n > rn then rb, rn = m, n end end
+        h.reaper = rb
+    end
+    -- Lucky child: most epic loot (at least 2)
+    if not wanted or wanted.luckychild then
+        stage = "EpicLoot"
+        local epics = {}
+        for _, x in ipairs(Store.List("loot", function(x) return (x.quality or 0) >= 4 end, checkpoint and tick)) do
+            local m = mainOf(x.who)
+            epics[m] = (epics[m] or 0) + 1
+            tick()
+        end
+        local lb, ln = nil, 1
+        for m, n in pairs(epics) do if n > ln then lb, ln = m, n end end
+        h.luckychild = lb
+    end
+    -- Top dog: highest level, only if alone at the top
+    if not wanted or wanted.platzhirsch then
+        stage = "RosterLevels"
+        local top, topLvl, tie = nil, 19, false
+        for _, m in ipairs(ns.Radar and ns.Radar.roster or {}) do
+            local lv = m.level or 0
+            tick()
+            if lv > topLvl then top, topLvl, tie = m.name, lv, false elseif lv == topLvl and top then tie = true end
+        end
+        h.platzhirsch = (top and not tie) and (mainOf(top)) or nil
+    end
+    if not wanted or wanted.goldweek then
+        stage = "TradeRanking"
+        h.goldweek = ns.Trade and ns.Trade.GoldmakerOfWeek(checkpoint and tick) or nil
+        tick()
+    end
+    -- Loot goblin: most loot (green and up) in 30 days, at least 5 items
+    if not wanted or wanted.lootgoblin then
+        stage = "RecentLoot"
+        local cut30, loots = ns.now() - 30 * 86400, {}
+        for _, x in ipairs(Store.List("loot", function(x) return (x.ts or x.u or 0) > cut30 and (x.quality or 2) >= 2 end, checkpoint and tick)) do
+            if x.who then
+                local m = mainOf(x.who)
+                loots[m] = (loots[m] or 0) + 1
+            tick()
+            end
+        end
+        local gb, gn = nil, 4
+        for m, n in pairs(loots) do if n > gn then gb, gn = m, n end end
+        h.lootgoblin = gb
+    end
     -- Deathroll season: winner of the previous month
     -- Titles from shared counters (profile field "st")
+    stage = "SharedCounters"
     local mineS = accountStats()
+    local profiles = {}
+    for name, profile in pairs(ns.db.members) do
+        if not ns.isMe(name) then profiles[#profiles+1] = {name, profile.st} end
+    end
+    local decoded = {}
     for _, b in ipairs(Badges.UNIQUE) do
-        if b.shared then
+        if b.shared and (not wanted or wanted[b.id]) then
             local bestName, bestV = nil, (b.min or 1) - 1
             local meMain = ns.Alts and ns.Alts.MyMain() or ns.me()
             if (mineS[b.shared] or 0) > bestV then bestName, bestV = meMain, mineS[b.shared] end
-            for name, pr in pairs(ns.db.members) do
-                if not ns.isMe(name) then
-                    local v = Badges.DecodeShared(pr.st)[b.shared] or 0
-                    if v > bestV then bestName, bestV = (ns.Alts and ns.Alts.Main(name) or name), v end
-                end
+            for _, profile in ipairs(profiles) do
+                    local name, raw = profile[1], profile[2] or ""
+                    if not decoded[raw] then decoded[raw] = Badges.DecodeShared(raw) end
+                    local v = decoded[raw][b.shared] or 0
+                    if v > bestV then bestName, bestV = (mainOf(name)), v end
+                    tick()
             end
             h[b.id] = bestName
         end
     end
+    if Store.MyGuild() ~= guild then return nil end
+    if not wanted and (not holdersAt or holdersAt <= began) then holdersCache, holdersAt = h, began end
     return h
 end
 
@@ -602,13 +655,21 @@ function Badges.Announce(id, tier)
     local name = (Badges.Label(id, tier) or L[b.name]):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     ns.OfferChat(L["Show in guild chat?"], (L["earned a badge: %s"]):format(name), "GUILD")
 end
-function Badges.Check()
+function Badges.Check(stats, dirty, holders)
     if checking or not ns.db then return end
     checking = true
     ns.db.badgeSeen = ns.db.badgeSeen or {}
     local seen = ns.db.badgeSeen
     local changed = false
-    local mine = Badges.Mine()
+    local mine
+    if dirty then
+        mine = {}
+        for _, b in ipairs(Badges.LIST) do
+            if dirty[b.stat] then mine[b.id] = tierFor(b, stats[b.stat]) end
+        end
+    else
+        mine = Badges.Mine(false, stats)
+    end
     for id, tier in pairs(mine) do
         if (seen[id] or 0) < tier then
             if seen[id] ~= nil or tier > 0 then
@@ -627,7 +688,7 @@ function Badges.Check()
         end
     end
     local me = ns.Alts and ns.Alts.MyMain() or ns.me()
-    for id, holder in pairs(Badges.UniqueHolders()) do
+    for id, holder in pairs(dirty and {} or holders or Badges.UniqueHolders()) do
         local key = "u:" .. id
         if (holder == me or holder == ns.me()) and not seen[key] then
             seen[key] = true
@@ -647,6 +708,43 @@ function Badges.Check()
 end
 
 ------------------------------------------------------------------------
+-- Counters are saved immediately. Only the affected tiers are evaluated here.
+local derived = { playMin = "playHours", goldCopper = "goldLooted",
+    repairCopper = "repairGold", bankCopper = "bankGold" }
+local pendingStats
+function Badges.QueueCheck(stat)
+    local pending = pendingStats
+    if not pending then
+        pending = {}
+        pendingStats = pending
+        ns.WorkLater(0, function()
+            pendingStats = nil
+            Badges.Check(accountStats(), pending)
+        end)
+    end
+    pending[stat] = true
+    if derived[stat] then pending[derived[stat]] = true end
+end
+local fullPending, silentPending
+local function fullCheck(silent)
+    silentPending = silentPending or silent
+    if fullPending then return end
+    fullPending = true
+    ns.RunWork("Badges.full", function(checkpoint)
+        local holders = Badges.UniqueHolders(checkpoint)
+        if not holders then
+            fullPending, silentPending = nil, nil
+            if ns.prof and ns.prof.count then ns.prof.count("work.cancel Badges.full: guild changed") end
+            return
+        end
+        local silentNow = silentPending
+        fullPending, silentPending = nil, nil
+        if silentNow then Badges.initialized = false end
+        Badges.Check(accountStats(), nil, holders)
+        if silentNow then Badges.initialized = true end
+    end, function() fullPending, silentPending = nil, nil end)
+end
+
 -- Display: round icon with ring in tier color
 ------------------------------------------------------------------------
 function Badges.Emblem(parent, size)
@@ -1300,13 +1398,13 @@ local function minuteTick()
     local D = ns.db.badgeDays
     local day, hour = date("%Y-%m-%d"), tonumber(date("%H"))
     D.online = D.online or {}
-    if not D.online[day] then D.online[day] = true Badges.Check() end
+    if not D.online[day] then D.online[day] = true Badges.QueueCheck("daysOnline") Badges.QueueCheck("bestStreak") end
     if hour >= 1 and hour < 5 then
         D.night = D.night or {}
-        if not D.night[day] then D.night[day] = true Badges.Check() end
+        if not D.night[day] then D.night[day] = true Badges.QueueCheck("nightDays") end
     elseif hour >= 5 and hour < 8 then
         D.early = D.early or {}
-        if not D.early[day] then D.early[day] = true Badges.Check() end
+        if not D.early[day] then D.early[day] = true Badges.QueueCheck("earlyDays") end
     end
 end
 
@@ -1519,12 +1617,12 @@ local lastRun = {}
 local function zoneCheck()
     local S = sets()
     local zone = ns.safe(GetRealZoneText())
-    if zone and zone ~= "" and not S.zones[zone] then S.zones[zone] = true Badges.Check() end
+    if zone and zone ~= "" and not S.zones[zone] then S.zones[zone] = true Badges.QueueCheck("zones") end
     local inInst, kind = IsInInstance()
     if inInst and (kind == "party" or kind == "raid") then
         local name = ns.safe(GetInstanceInfo())
         if name and name ~= "" then
-            if not S.dungeons[name] then S.dungeons[name] = true Badges.Check() end
+            if not S.dungeons[name] then S.dungeons[name] = true Badges.QueueCheck("dungeonsSeen") end
             if guildInGroup() >= 2 and (not lastRun[name] or GetTime() - lastRun[name] > 7200) then
                 lastRun[name] = GetTime()
                 Badges.Add("dungeonRuns", 1)
@@ -1652,7 +1750,7 @@ if hooksecurefunc then
     end
     if DepositGuildBankMoney then
         hooksecurefunc("DepositGuildBankMoney", function(copper)
-            if copper and copper > 0 then addQuiet("bankCopper", copper) Badges.Check() end
+            if copper and copper > 0 then addQuiet("bankCopper", copper) Badges.QueueCheck("bankGold") end
         end)
     end
     if JumpOrAscendStart then
@@ -1751,7 +1849,7 @@ local function minuteExtra()
         local D = ns.db.badgeDays
         D.weekend = D.weekend or {}
         local day = date("%Y-%m-%d")
-        if not D.weekend[day] then D.weekend[day] = true Badges.Check() end
+        if not D.weekend[day] then D.weekend[day] = true Badges.QueueCheck("weekendDays") end
     end
 end
 ns.Listen("LOGIN", function()
@@ -1915,14 +2013,12 @@ ns.Listen("LOGIN", function()
     ns.After(20, function()
         snapshot()
         -- first time: catch up silently (no flood of notices for old stuff)
-        Badges.initialized = false
-        Badges.Check()
-        Badges.initialized = true
+        fullCheck(true)
     end)
-    ns.Every(90, function() snapshot() Badges.Check() end)
+    ns.Every(90, function() snapshot() fullCheck() end)
 end)
-ns.Listen("LEVEL_UP", function() snapshot() Badges.Check() end)
-ns.On("SKILL_LINES_CHANGED", function() ns.After(2, function() snapshot() Badges.Check() end) end)
+ns.Listen("LEVEL_UP", function() snapshot() fullCheck() end)
+ns.On("SKILL_LINES_CHANGED", function() ns.After(2, function() snapshot() fullCheck() end) end)
 ns.Listen("PROFILE", function() ns.RefreshPage("badges") end)
 
 -- Activity for the weekly ranking (group minutes)

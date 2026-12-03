@@ -1,3 +1,46 @@
+# VPS Hub 2.4.0-beta.9
+
+- Eventos aparece en el lateral izquierdo justo debajo de Tablón de anuncios.
+- Events now appears directly below Notice board in the sidebar.
+- Reuse stable exact item-name results and the active locale name table.
+- Reuse validated guild reply routing and short-lived send formatting storage.
+- Keep the twelve worst frames with timing, activity and heap markers.
+
+# VPS Hub 2.4.0-beta.8
+
+- Exact duplicate records avoid re-encoding after the existing validation. Separate measurements for merge and its listeners.
+- Related profile requests share a recent encoded snapshot. Milestone caches ignore profile changes unrelated to milestones.
+- Capture samples include Lua heap, receive traffic, native item loading and frame boundary timing.
+- Optional /vps lowperf on for smaller secondary work slices.
+
+# VPS Hub 2.4.0-beta.7
+
+- GearMatch scores background offers and builds share records over multiple turns.
+- Quest item sharing slices exact-name searches and spare-item preparation.
+- Requested profile replies are staged. Milestone winners reuse a short-lived cache.
+- Added bounded sync-session telemetry and slow frame history.
+
+# VPS Hub 2.4.0-beta.6
+
+- Milestone titles select the leader without sorting the full standings. Guild title scans yield between records.
+- Quest item notices index offers once and skip unused farmer matching.
+- Scheduler profiling separates queue overhead and named jobs. Blizzard probes are manual. Alt login uses profession data directly.
+
+# VPS Hub 2.4.0-beta.5
+
+- Rank evaluates only the titles that award XP, and calculates them over multiple scheduler turns.
+- Badge counters update immediately and tier evaluation is coalesced by affected statistic.
+- Quest item sharing and help notices yield between batches.
+- Expanded revision diagnostics and named timers.
+
+# VPS Hub 2.4.0-beta.4
+
+Incremental guild snapshots, shared roster lookups and expanded performance diagnostics.
+
+# VPS Hub 2.4.0-beta.3
+
+Removed guild position tracking and gathering map remnants. Campfire and waypoint updates run only while needed. Roster consumers refresh on changes and rank migrations reuse one statistics snapshot.
+
 # VPS Hub 2.4.0-beta.2 (2026-12-02)
 
 Verified sync sessions, queue failure propagation and send-time officer checks in Comm.lua. Version bump in Core.lua and VPSHub.toc.

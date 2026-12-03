@@ -371,10 +371,22 @@ function Trade.ProfileFields(p)
     end
 end
 -- leaderboard: everyone who shares and reported within the last 8 days
-function Trade.Ranking()
+function Trade.Ranking(checkpoint)
     local out, seenMain = {}, {}
-    for name, p in pairs(ns.db.members) do
-        if type(p) == "table" and type(p.gw) == "number" and ns.now() - (p.gwt or 0) < 8 * 86400 then
+    local profiles = ns.db.members
+    local iter, state, first = pairs(profiles)
+    if checkpoint then
+        local names, index = {}, 0
+        for name in pairs(profiles) do names[#names + 1] = name end
+        iter, state, first = function()
+            index = index + 1
+            local name = names[index]
+            if name then return name, profiles[name] end
+        end, nil, nil
+    end
+    local now = ns.now()
+    for name, p in iter, state, first do
+        if type(p) == "table" and type(p.gw) == "number" and now - (p.gwt or 0) < 8 * 86400 then
             local main = ns.Alts and ns.Alts.Main(name) or name
             local cur = seenMain[main]
             if not cur then
@@ -385,12 +397,13 @@ function Trade.Ranking()
             cur.net = cur.net + p.gw
             cur.sold = cur.sold + (p.gws or 0)
         end
+        if checkpoint then checkpoint() end
     end
     table.sort(out, function(a, b) return a.net > b.net end)
     return out
 end
-function Trade.GoldmakerOfWeek()
-    local top = Trade.Ranking()[1]
+function Trade.GoldmakerOfWeek(checkpoint)
+    local top = Trade.Ranking(checkpoint)[1]
     return (top and top.net > 0) and top.name or nil
 end
 

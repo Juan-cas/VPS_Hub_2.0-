@@ -3012,7 +3012,7 @@ ns.Listen("LOGIN", function()
     Crafting.dirty = true
     ns.After(10, updateBadge)
 end)
-ns.Listen("ROSTER", function() ns.RefreshPage("crafting") end)
+ns.Listen("ROSTER", function() ns.RefreshPage("crafting") end, "Crafting refresh")
 
 
 -- from outside: open crafting exchange and search for an item (e.g. from "Consumables" in the profile)

@@ -89,6 +89,7 @@ local function encodeProfs(list)
     for _, x in ipairs(list) do p[#p + 1] = x.name .. "/" .. x.rank .. "/" .. x.max .. "/" .. (x.id or 0) end
     return table.concat(p, "+")
 end
+function Radar.MyProfessionString() return encodeProfs(myProfessions()) end
 function Radar.decodeProfs(s)
     local out = {}
     if not s or s == "" then return out end
@@ -166,15 +167,32 @@ end
 -- (rank, badges, encoding), although only the item level is needed there
 local myProfCache, myProfAt = nil, -100
 local buildMyProfile
-function Radar.myProfile()
+local profileContext
+local function currentProfileContext()
+    local st = ns.db.settings
+    return tostring(IsInGuild() and ns.safe((GetGuildInfo("player")))) .. "|"
+        .. tostring(st.profShareQuests) .. "/" .. tostring(st.profShareGear) .. "/"
+        .. tostring(st.shareAltsOutside) .. "/" .. tostring(st.shareTrade)
+end
+function Radar.myProfile(checkpoint)
     local now = GetTime()
-    if myProfCache and now - myProfAt < 5 then return myProfCache end
-    myProfCache = buildMyProfile()
-    myProfAt = now
-    return myProfCache
+    local context = currentProfileContext()
+    if myProfCache and profileContext == context and now - myProfAt < 5 then return myProfCache end
+    local snapshot = buildMyProfile(checkpoint)
+    if myProfCache and profileContext == context and myProfAt > now then return myProfCache end
+    if currentProfileContext() == context then
+        myProfCache, myProfAt, profileContext = snapshot, now, context
+    end
+    return snapshot
 end
 function Radar.myProfileFresh() myProfAt = -100 return Radar.myProfile() end
-function buildMyProfile()
+function Radar.MyRoleString()
+    if ns.Groups and ns.Profile then return ns.Profile.EncodeRoles(ns.Groups.MyRoles()) end
+end
+function buildMyProfile(checkpoint)
+    local function step(phase)
+        if checkpoint then checkpoint("Radar.profile." .. phase) end
+    end
     local _, classFile = UnitClass("player")
     local avg, equipped = ns.safeAll(GetAverageItemLevel())
     local p = {
@@ -208,9 +226,11 @@ function buildMyProfile()
     local race = UnitRace and ns.safe(select(3, UnitRace("player")))
     local sex = UnitSex and ns.safe(UnitSex("player"))
     if race then p.rc = race p.sx = (sex == 3) and 1 or 0 end
+    step("initial")
     if ns.Alts then p.main, p.alts, p.xm = ns.Alts.ProfileFields() end   -- xm = desired main on another account (request)
     p.ao = ns.db.settings.shareAltsOutside and 1 or nil   -- 0.5.617: alts outside the guild explicitly shared
-    if ns.Groups and ns.Profile then p.rl = ns.Profile.EncodeRoles(ns.Groups.MyRoles()) end
+    p.rl = Radar.MyRoleString()
+    step("rolesAndAlts")
     if ns.Badges then p.bd = ns.Badges.Encode() end
     do
         local sc = ns.db.settings.badgeShowcase
@@ -220,13 +240,16 @@ function buildMyProfile()
     end
     if ns.Badges and ns.Badges.SharedStats then p.st = ns.Badges.SharedStats() end
     local st = ns.db.settings
+    step("badges")
     if ns.Social then
         if st.profShareQuests ~= false then p.qs = ns.Social.EncodeQuests() end
         if ns.Social.IAmNewcomer() then p.nc = true end
     end
     if ns.Market then p.md = ns.Market.MidasVersion() end
+    step("questsAndMarket")
     if ns.Trade then ns.Trade.ProfileFields(p) end
     if ns.Rank then ns.Rank.ProfileFields(p) end
+    step("tradeAndRank")
     if ns.Insta then ns.Insta.ProfileFields(p) end
     -- own online sound (the others play it when I come online)
     if ns.Sound then
@@ -240,6 +263,7 @@ function buildMyProfile()
     -- Group leader? (groups page: "running now" - whom to whisper)
     if UnitIsGroupLeader and IsInGroup and IsInGroup() and ns.safe(UnitIsGroupLeader("player")) then p.gl = 1 end
     if ns.db.settings.birthday then p.gb = ns.db.settings.birthday end
+    step("socialAndGroup")
     if ns.Dungeons and st.profShareQuests ~= false then p.dq = ns.Dungeons.EncodeMyDungeonQuests() end
     if st.profShareGear == false then p.gr, p.ilvl = nil, 0 end
     if st.bio and st.bio ~= "" then p.bi = st.bio:gsub("|", ""):sub(1, 80) end
@@ -247,10 +271,13 @@ function buildMyProfile()
 end
 
 local function storeProfile(name, p)
+    local previous = ns.db.members[name]
+    local same = previous and previous.ms == p.ms and previous.main == p.main
+        and previous.alts == p.alts and previous.xm == p.xm
     p.seen = ns.now()
     p.groupSeen = ns.now()
     ns.db.members[name] = p
-    ns.Fire("PROFILE", name, p)
+    ns.Fire("PROFILE", name, p, same)
 end
 
 -- Update notice: if a guild member has a newer Oasis version, notify once per day per version
@@ -412,21 +439,59 @@ function Radar.NewestVersion()
     return best, who
 end
 
-function Radar.SendHello(target)
+local sharedHello
+function Radar.SendHello(target, checkpoint)
     if not IsInGuild() then return end
-    local p = Radar.myProfile()
+    local guild = ns.safe((GetGuildInfo("player")))
+    local settings = ns.db.settings
+    local shareQuests, shareGear, shareAlts, shareTrade = settings.profShareQuests, settings.profShareGear, settings.shareAltsOutside, settings.shareTrade
+    local privacy = tostring(shareQuests) .. "/" .. tostring(shareGear) .. "/" .. tostring(shareAlts) .. "/" .. tostring(shareTrade)
+    if target and sharedHello and (sharedHello.privacy ~= privacy or sharedHello.guild ~= guild) then
+        myProfCache, sharedHello = nil, nil
+    end
+    local p = Radar.myProfile(checkpoint)
+    if checkpoint and (not IsInGuild() or ns.safe((GetGuildInfo("player"))) ~= guild
+        or (target and ns.Admin and ns.Admin.InGuildList and not ns.Admin.InGuildList(target))
+        or settings.profShareQuests ~= shareQuests or settings.profShareGear ~= shareGear
+        or settings.shareAltsOutside ~= shareAlts or settings.shareTrade ~= shareTrade) then
+        myProfCache = nil
+        return
+    end
     -- encode first, then store (storeProfile sets "seen" -> otherwise the state changes on every send)
-    local rec = Comm.encodeRecord(p)
-    storeProfile(ns.me(), p)
-    -- Short message first: a single message (almost always arrives), the large profile afterwards in parts
-    local hi = ns.hash(rec)
+    local rec, hi
+    if target and sharedHello and sharedHello.snapshot == p and sharedHello.guild == guild then
+        rec, hi = sharedHello.record, sharedHello.hash
+        if ns.prof and ns.prof.count then ns.prof.count("profile.wireCacheHit") end
+    else
+        local start = ns.prof and debugprofilestop()
+        rec = Comm.encodeRecord(p)
+        hi = ns.hash(rec)
+        if start and ns.prof and ns.prof.detail then ns.prof.detail("profile.encodeAndHash", debugprofilestop()-start) end
+        if target then sharedHello = { snapshot = p, guild = guild, record = rec, hash = hi, privacy = privacy } end
+    end
+    if not target or not sharedHello.stored then
+        local own = {}
+        for key, value in pairs(p) do own[key] = value end
+        local start = ns.prof and debugprofilestop()
+        storeProfile(ns.me(), own)
+        if start and ns.prof and ns.prof.detail then ns.prof.detail("profile.storeListeners", debugprofilestop()-start) end
+        if target then sharedHello.stored = true end
+    end
+    local sending = ns.prof and debugprofilestop()
     if target then
-        Comm.Whisper(target, "HI", p.v, p.lvl, p.class, p.zone, hi)
-        Comm.Whisper(target, "HELLO", rec)
+        -- A scheduled reply has just validated this canonical guild member.
+        -- Reuse its address while preserving the original W envelopes.
+        if checkpoint and Comm.ReplyGuildProfile then
+            Comm.ReplyGuildProfile(target, p, hi, rec)
+        else
+            Comm.Whisper(target, "HI", p.v, p.lvl, p.class, p.zone, hi)
+            Comm.Whisper(target, "HELLO", rec)
+        end
     else
         Comm.SendEx({ ch = "GUILD", key = "hi", prio = true }, "HI", p.v, p.lvl, p.class, p.zone, hi)
         Comm.SendEx({ ch = "GUILD", key = "hello" }, "HELLO", rec)
     end
+    if sending and ns.prof and ns.prof.detail then ns.prof.detail("profile.sendQueue", debugprofilestop()-sending) end
     Radar.myHelloHash = hi
 end
 
@@ -554,10 +619,26 @@ ns.probes.wer = function(rest)
         ns.print("  Profil bei " .. target.name .. " angefragt - in 10 s nochmal /vps probe wer " .. q)
     end
 end
+local pendingProfiles, profileRunning = {}, false
 Comm.On("HELLOREQ", function(sender)
     -- large profile at most every 30 s per requester (otherwise whisper flood on demand)
     if not SEC.Rate("helloreq:" .. tostring(sender), 30) then return end
-    ns.After(math.random(5, 60) / 10, function() Radar.SendHello(sender) end)
+    ns.After(math.random(5, 60) / 10, function()
+        pendingProfiles[sender] = true
+        if profileRunning then return end
+        profileRunning = true
+        ns.RunWork("Radar.profileReply", function(tick)
+            while next(pendingProfiles) do
+                local name = next(pendingProfiles)
+                pendingProfiles[name] = nil
+                if ns.Admin and ns.Admin.InGuildList and ns.Admin.InGuildList(name) then
+                    Radar.SendHello(name, tick)
+                end
+                tick("Radar.profile.recipient")
+            end
+            profileRunning = false
+        end, function() profileRunning = false end)
+    end, "Radar: requested profile reply")
 end)
 
 ------------------------------------------------------------------------
@@ -601,33 +682,66 @@ local function migrateNames()
     if ns.db.settings and ns.db.settings.main then ns.db.settings.main = ns.ResolveName(ns.db.settings.main) end
 end
 
-local function readRoster()
+local function sameRow(a, b)
+    if not b then return false end
+    for k, v in pairs(a) do if b[k] ~= v then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+local rosterGuild
+local generation = 0
+local function metric(key, n)
+    if ns.prof and ns.prof.count then ns.prof.count(key, n) end
+end
+local function phase(label, fn, ...)
+    if not ns.prof then return fn(...) end
+    local start = debugprofilestop()
+    fn(...)
+    if ns.prof and ns.prof.detail then ns.prof.detail(label, debugprofilestop() - start) end
+end
+local function readRoster(force, checkpoint)
+    local guild = IsInGuild() and ns.safe(GetGuildInfo("player"))
+    local guildChanged = rosterGuild ~= guild
     if not IsInGuild() then
-        Radar.roster, Radar.byName, Radar.online, Radar.total = {}, {}, 0, 0
+        rosterGuild = guild
+        ns._meRoster = nil
+        local changed = force or guildChanged or #Radar.roster > 0
+        Radar.roster, Radar.byName, Radar.byNameLower, Radar.onlineRows, Radar.online, Radar.total = {}, {}, {}, nil, 0, 0
         -- Show demo members even without a guild (/vps demo)
         if ns.Demo and ns.Demo.IsActive() then
             Radar.total, Radar.online = ns.Demo.InjectRoster(Radar.roster, Radar.byName)
         end
-        return
+        return changed
     end
     local total, online = GetNumGuildMembers()
-    Radar.total, Radar.online = total or 0, online or 0
-    local list, by = {}, {}
+    local apiTotal, apiOnline = total, online
+    local changed = force or guildChanged or Radar.total ~= (total or 0) or Radar.online ~= (online or 0)
+    if not total or (checkpoint and total == 0 and guildChanged) then return nil end
+    metric("roster.scans")
+    local list, by, lower, onlineRows = {}, {}, {}, {}
+    local ownName
+    local me = ns.me()
+    local safe = ns.safe
     local myGuid = ns.safe(UnitGUID and UnitGUID("player"))
     local short = {}   -- Short name (first name only) -> count, to detect ambiguities
     for i = 1, (total or 0) do
         -- query once (previously twice per member)
+        local started = ns.prof and debugprofilestop()
         local name, rankName, rankIndex, level, _, zone, note, onote, isOnline, status, classFile,
-            _, _, _, _, _, guid = ns.safeAll(GetGuildRosterInfo(i))
+            _, _, _, _, _, guid = GetGuildRosterInfo(i)
+        name = safe(name)
+        if started and ns.prof and ns.prof.detail then ns.prof.detail("roster.api", debugprofilestop()-started) end
+        metric("roster.rows")
+        if not name and checkpoint then return nil end
         if name then
             local full = ns.fullName(name)
             local m = {
-                name = full, rank = rankName or "", rankIndex = rankIndex or 99, level = level or 0,
-                zone = zone or "", note = note or "", online = isOnline and true or false,
-                status = status, class = classFile, onote = onote or "", index = i, guid = guid,
+                name = full, rank = safe(rankName) or "", rankIndex = safe(rankIndex) or 99, level = safe(level) or 0,
+                zone = safe(zone) or "", note = safe(note) or "", online = safe(isOnline) and true or false,
+                status = safe(status), class = safe(classFile), onote = safe(onote) or "", index = i, guid = safe(guid),
             }
             if not m.online and GetGuildRosterLastOnline then
-                local y, mo, d, h = GetGuildRosterLastOnline(i)
+                local y, mo, d, h = ns.safeAll(GetGuildRosterLastOnline(i))
                 if y then m.offDays = (y or 0) * 365 + (mo or 0) * 30 + (d or 0) + (h or 0) / 24 end
             end
             -- Old Oasis data only carried first names. Keep aliases only for unambiguous old data.
@@ -637,10 +751,11 @@ local function readRoster()
                 m.aname = first .. "-" .. realm
                 short[m.aname] = (short[m.aname] or 0) + 1
             end
-            if (myGuid and guid == myGuid) or ns.SameName(full, ns.me()) then ns._meRoster = full end
+            if (myGuid and m.guid == myGuid) or ns.SameName(full, me) then ownName = full end
             list[#list + 1] = m
             by[full] = m
         end
+        if checkpoint then checkpoint() end
     end
     -- Only add the short form if it is unambiguous (two "Mira ..." in one guild -> no mapping)
     for _, m in ipairs(list) do
@@ -648,16 +763,61 @@ local function readRoster()
             if short[m.aname] == 1 and not by[m.aname] then by[m.aname] = m
             else m.aname = nil end  -- never link ambiguous first names
         end
+        if checkpoint then checkpoint() end
     end
     if ns.Demo and ns.Demo.IsActive() then
         local t, o = ns.Demo.InjectRoster(list, by)
-        Radar.total, Radar.online = Radar.total + t, Radar.online + o
+        total, online = total + t, (online or 0) + o
     end
-    Radar.roster, Radar.byName = list, by
-    Radar.byNameLower = {}
-    for name, member in pairs(by) do Radar.byNameLower[name:lower()] = member end
-    migrateNames()
-    if Radar.RecordLevels then pcall(Radar.RecordLevels, list) end
+    if not changed and #list == #Radar.roster then
+        for i, member in ipairs(list) do
+            if not sameRow(member, Radar.roster[i]) then changed = true break end
+            if checkpoint then checkpoint() end
+        end
+        if not changed then metric("roster.unchanged") return false end
+    end
+    local identitiesChanged = force or guildChanged or #list ~= #Radar.roster
+    local levels = {}
+    local delta = {}
+    for _, member in ipairs(list) do
+        if member.online then onlineRows[#onlineRows + 1] = member end
+        local old = Radar.byName[member.name]
+        if not old or not sameRow(member, old) then
+            local kind = not old and "added" or old.online ~= member.online and (member.online and "connected" or "disconnected")
+                or old.rankIndex ~= member.rankIndex and "rank" or old.level ~= member.level and "level" or "metadata"
+            delta[kind] = (delta[kind] or 0) + 1
+            if old and kind == "metadata" and ns.prof then
+                for _, field in ipairs({"zone","note","onote","status","class","index","guid","offDays","aname","rank"}) do
+                    if old[field] ~= member[field] then metric("roster.metadata." .. field) end
+                end
+            end
+        end
+        if not old or old.aname ~= member.aname then identitiesChanged = true end
+        if force or guildChanged or not old or (old.level or 0) < member.level then
+            levels[#levels + 1] = member
+        end
+        if checkpoint then checkpoint() end
+    end
+    for _, previous in ipairs(Radar.roster) do
+        if not by[previous.name] then delta.removed = (delta.removed or 0) + 1 end
+        if checkpoint then checkpoint() end
+    end
+    for name, member in pairs(by) do
+        lower[name:lower()] = member
+        if checkpoint then checkpoint() end
+    end
+    if checkpoint then
+        local liveTotal, liveOnline = GetNumGuildMembers()
+        if not IsInGuild() or ns.safe(GetGuildInfo("player")) ~= guild
+            or liveTotal ~= apiTotal or liveOnline ~= apiOnline then return nil end
+    end
+    rosterGuild, ns._meRoster = guild, ownName
+    Radar.roster, Radar.byName, Radar.byNameLower = list, by, lower
+    Radar.onlineRows, Radar.total, Radar.online = onlineRows, total, online or 0
+    for kind, n in pairs(delta) do metric("roster." .. kind, n) end
+    if identitiesChanged then phase("roster.migrateNames", migrateNames) end
+    if Radar.RecordLevels then phase("roster.levels", pcall, Radar.RecordLevels, levels) end
+    return true
 end
 
 function Radar.RequestRoster()
@@ -729,20 +889,24 @@ function Radar.Colored(name)
     return ns.colorName(name, Radar.ClassOf(name))
 end
 
+local footerOnline, footerAddon
 local function updateFooter()
     local withAddon = 0
-    for _, m in ipairs(Radar.roster) do
+    for _, m in ipairs(Radar.onlineRows or Radar.roster) do
         -- do not count oneself (added below explicitly) - otherwise doubled, since the
         -- guild roster "Firstname Lastname" is mapped to the own profile
         if m.online and not ns.isMe(m.name) and Radar.HasAddon(m.name) then withAddon = withAddon + 1 end
     end
     Radar.withAddon = withAddon + 1
+    if footerOnline == Radar.online and footerAddon == Radar.withAddon then return end
+    footerOnline, footerAddon = Radar.online, Radar.withAddon
     ns.UpdateFooter((L["%s%d|r online  ·  %s%d|r with VPS Hub"]):format(K.hex(C.mint), Radar.online, K.hex(C.violet), Radar.withAddon))
 end
 
 -- Re-read the guild roster immediately (e.g. after /vps demo)
 function Radar.Reload()
-    readRoster()
+    generation = generation + 1
+    readRoster(true)
     updateFooter()
     ns.Fire("ROSTER")
     ns.RefreshPage("radar")
@@ -750,10 +914,59 @@ end
 -- batched (performance 0.5.482): the event fires on every login/logout, zone change and every request
 -- of other addons - many modules hang off the "ROSTER" signal afterwards. Re-read at most once per second.
 local rosterPending = false
-ns.On("GUILD_ROSTER_UPDATE", function()
+local function scheduleRoster()
     if rosterPending then return end
     rosterPending = true
-    ns.After(1, function() rosterPending = false Radar.Reload() end)
+    ns.After(1, function()
+        local revision = generation
+        local sliceStart, rows
+        local worker = coroutine.create(function()
+            return readRoster(false, function()
+                rows = rows + 1
+                if rows >= 32 or debugprofilestop() - sliceStart >= 1.5 then coroutine.yield() end
+            end)
+        end)
+        local function step()
+            if revision ~= generation then
+                rosterPending = false
+                metric("roster.restarted")
+                scheduleRoster()
+                return
+            end
+            sliceStart, rows = debugprofilestop(), 0
+            local ok, changed = coroutine.resume(worker)
+            if not ok then
+                rosterPending = false
+                ns.err("Roster snapshot", changed)
+                return
+            end
+            if coroutine.status(worker) ~= "dead" then
+                if ns.WorkLater then ns.WorkLater(0, step, "Radar.roster") else ns.After(0, step) end
+                return
+            end
+            rosterPending = false
+            if changed == nil then
+                metric("roster.incomplete")
+                return
+            end
+            phase("roster.footer", updateFooter)
+            ns.Fire("ROSTER_SAMPLE")
+            if changed then
+                metric("roster.emitted")
+                ns.Fire("ROSTER", true)
+                ns.RefreshPage("radar")
+            end
+        end
+        if ns.WorkLater then ns.WorkLater(0, step, "Radar.roster") else step() end
+    end)
+end
+ns.On("GUILD_ROSTER_UPDATE", function()
+    generation = generation + 1
+    scheduleRoster()
+end)
+ns.On("PLAYER_GUILD_UPDATE", function()
+    generation = generation + 1
+    scheduleRoster()
 end)
 
 ------------------------------------------------------------------------
@@ -792,10 +1005,33 @@ function Radar.RecordLevels(list)
 end
 -- 0.5.572: once per pass instead of per level (previously 6x all members + alt resolution, and Badges called it per
 -- list row -> up to 600 ms per page build). Result cached for 3 s, new profiles/guild roster discard it.
-local raceCache, raceAt
-function Radar.RaceDirty() raceCache = nil end
-function Radar.Race()
+local raceCache, raceAt, leadersCache, leadersAt
+local raceRevision = 0
+function Radar.RaceDirty()
+    raceCache, leadersCache = nil, nil
+    raceRevision = raceRevision + 1
+end
+function Radar.Race(checkpoint, leadersOnly)
     if raceCache and GetTime() - raceAt < 3 then return raceCache end
+    if leadersOnly and leadersCache and GetTime() - leadersAt < 3 then
+        if ns.prof and ns.prof.count then ns.prof.count("Titles.raceCacheHit") end
+        return leadersCache
+    end
+    local generation = raceRevision
+    local function entriesOf(t)
+        if not checkpoint then return pairs(t) end
+        local keys = {}
+        for name in pairs(t) do keys[#keys + 1] = name end
+        local pos = 0
+        return function()
+            repeat
+                pos = pos + 1
+                local name = keys[pos]
+                if not name then return end
+                if t[name] then return name, t[name] end
+            until false
+        end
+    end
     local mainOf = {}
     local function M(n)
         local m = mainOf[n]
@@ -805,7 +1041,7 @@ function Radar.Race()
     local best = {}
     for _, lvl in ipairs(MILESTONES) do best[lvl] = {} end
     -- observed from the guild roster
-    for name, t in pairs(ns.db.lvlSeen or {}) do
+    for name, t in entriesOf(ns.db.lvlSeen or {}) do
         for _, lvl in ipairs(MILESTONES) do
             if t[lvl] then
                 local main = M(name)
@@ -813,8 +1049,9 @@ function Radar.Race()
                 if not bl[main] then bl[main] = { name = main, char = name, ts = t[lvl], seen = true } end
             end
         end
+        if checkpoint then checkpoint() end
     end
-    for name, p in pairs(ns.db.members) do
+    for name, p in entriesOf(ns.db.members) do
         if p.ms then
             local ms = Radar.decodeMilestones(p.ms)
             for _, lvl in ipairs(MILESTONES) do
@@ -826,24 +1063,38 @@ function Radar.Race()
                 end
             end
         end
+        if checkpoint then checkpoint() end
     end
     local out = {}
     for _, lvl in ipairs(MILESTONES) do
         local entries = {}
-        for _, x in pairs(best[lvl]) do entries[#entries + 1] = x end
-        -- unknown time (0 = already before Oasis) at the end
-        table.sort(entries, function(a, b)
+        local function earlier(a, b)
             local ax, bx = a.ts > 0 and a.ts or math.huge, b.ts > 0 and b.ts or math.huge
             if ax ~= bx then return ax < bx end
             return a.name < b.name
-        end)
+        end
+        if leadersOnly then
+            local leader
+            for _, x in pairs(best[lvl]) do
+                if not leader or earlier(x, leader) then leader = x end
+                if checkpoint then checkpoint() end
+            end
+            entries[1] = leader
+        else
+            for _, x in pairs(best[lvl]) do entries[#entries + 1] = x end
+            table.sort(entries, earlier)
+        end
         out[#out + 1] = { lvl = lvl, list = entries }
     end
-    raceCache, raceAt = out, GetTime()
+    if generation == raceRevision then
+        if leadersOnly then leadersCache, leadersAt = out, GetTime()
+        else raceCache, raceAt = out, GetTime() end
+    end
     return out
 end
-ns.Listen("PROFILE", function() raceCache = nil end)
-ns.Listen("ROSTER", function() raceCache = nil end)
+ns.Listen("PROFILE", function(_, _, sameRaceInputs) if not sameRaceInputs then Radar.RaceDirty() end end)
+ns.Listen("ALTS", function() Radar.RaceDirty() end)
+ns.Listen("ROSTER", function() Radar.RaceDirty() end, "Race cache invalidation")
 
 ------------------------------------------------------------------------
 -- Professions as icons
@@ -2317,11 +2568,9 @@ ns.RegisterPage({
                     icon = ("|T%sicons\\%s:12:12:0:0:64:64:0:64:0:64:%d:%d:%d|t "):format(ns.MEDIA, inst and "dungeons" or "groups", math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255))
                 end
                 local here = m.zone ~= "" and not me and m.zone == (ns.safe(GetRealZoneText()) or "")
-                local lay = here and ns.Map and ns.Map.SameLayer and ns.Map.SameLayer(name)
-                local layTag = lay == true and ("  |cff5f9f74" .. L["same layer"] .. "|r") or (lay == false and ("  |cffb06a5e" .. L["other layer"] .. "|r") or "")
                 local stTag = (m.status == 1 and "|cffe8b44aAFK|r  ") or (m.status == 2 and "|cffd9786bDND|r  ") or ""
                 if inGroup then stTag = stTag .. "|cff66db9e" .. L["in group"] .. "|r  " end
-                cx.zoneTxt = stTag .. icon .. (here and ("|cff66db9e" .. m.zone .. "|r  |cff66db9e" .. ("|T%sdot:8:8|t"):format(ns.MEDIA) .. " " .. L["here"] .. "|r" .. layTag) or m.zone)
+                cx.zoneTxt = stTag .. icon .. (here and ("|cff66db9e" .. m.zone .. "|r  |cff66db9e" .. ("|T%sdot:8:8|t"):format(ns.MEDIA) .. " " .. L["here"] .. "|r") or m.zone)
                 cx.lastTxt = "|cff66db9e" .. L["now"] .. "|r"
             else
                 cx.zoneTxt = "|cff666666" .. (m.zone or "") .. "|r"

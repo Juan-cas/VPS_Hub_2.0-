@@ -203,6 +203,7 @@ local function pump()
             gTok = gTok - 1
             Comm.sent = Comm.sent + 1
             count("txBytes",#packet)
+            if ns.prof and ns.prof.count then ns.prof.count("comm.txBytes", #packet) end
             ahead=(m.q~=background and background.first) and ahead+1 or 0
             m.tries=nil
             if m.left==1 then
@@ -257,13 +258,27 @@ local function enqueue(ch,target,text,prio,key,bulk,group,opts)
     return true
 end
 
+local sendFields = {}
 function Comm.SendEx(opts, msgType, ...)
     local ch, target = opts.ch, opts.target
     if not ch then return false end
     local n = select("#", ...)
-    local fields = { msgType }
-    for i = 1, n do fields[#fields + 1] = esc((select(i, ...))) end
-    local raw = table.concat(fields, "^")
+    -- Keep exceptional inputs on independent storage. Public callers may
+    -- supply tables with __tostring, which can re-enter SendEx.
+    local fields = n <= 128 and type(msgType) == "string" and sendFields or {}
+    local formatting = ns.prof and debugprofilestop()
+    for i=1,n do
+        local kind = type((select(i, ...)))
+        if kind ~= "string" and kind ~= "number" and kind ~= "boolean" and kind ~= "nil" then
+            fields = {}
+            break
+        end
+    end
+    fields[1] = msgType
+    for i = 1, n do fields[i + 1] = esc((select(i, ...))) end
+    local raw = table.concat(fields, "^", 1, n + 1)
+    if fields == sendFields then for i = 1, n + 1 do fields[i] = nil end end
+    if formatting and ns.prof and ns.prof.detail then ns.prof.detail("comm.send.format", debugprofilestop()-formatting) end
     if #raw > LIMITS.message then
         ns.err("Comm", L["Message too large; not sent."])
         return false
@@ -271,6 +286,7 @@ function Comm.SendEx(opts, msgType, ...)
     local t=ns.prof and debugprofilestop()
     local payload = zip(raw)
     measure("zip",t)
+    if t and ns.prof and ns.prof.detail then ns.prof.detail("comm.send.compress", debugprofilestop()-t) end
     if #payload <= 245 then
         return enqueue(ch, target, "!" .. payload, opts.prio, opts.key, opts.bulk,nil,opts)
     else
@@ -333,6 +349,17 @@ local function viaGroup(target)
 end
 Comm.ViaGroup = viaGroup
 function Comm.Whisper(target, msgType, ...)
+    if msgType == "DIGREQ" and ns.prof and target then
+        local p = ns.prof
+        p.digestRequests = p.digestRequests or {}
+        local collection = (...)
+        local key = whoKey(target) .. "|" .. tostring(collection)
+        if not p.digestRequests[key] then
+            p.digestKeys = (p.digestKeys or 0) + 1
+            if p.digestKeys > 128 then p.digestRequests, p.digestKeys = {}, 1 end
+        end
+        p.digestRequests[key] = GetTime()
+    end
     local gch = viaGroup(target)
     if gch then
         Comm.SendEx({ ch = gch, prio = URGENT[msgType] }, "W", whoKey(target), msgType, ...)
@@ -354,6 +381,14 @@ function Comm.Whisper(target, msgType, ...)
             Comm.Send("WHISPER", Comm.WhisperName(target), msgType, ...)
         end
     end
+end
+-- Only from Radar's validated, same-guild reply path.
+function Comm.ReplyGuildProfile(target, profile, hash, encoded)
+    if not IsInGuild() then return end
+    local address = whoKey(target)
+    local opts = { ch = "GUILD" }
+    Comm.SendEx(opts, "W", address, "HI", profile.v, profile.lvl, profile.class, profile.zone, hash)
+    Comm.SendEx(opts, "W", address, "HELLO", encoded)
 end
 function Comm.Group(msgType, ...)
     local ch = ns.groupChannel()
@@ -386,8 +421,15 @@ Comm.badMsg, Comm.flood = 0, 0
 -- Comm.rawChannel: real WoW channel of the message currently being evaluated (before the "W" remapping to WHISPER).
 -- Handlers can thus check whether something really came via the guild channel.
 Comm.rawChannel = nil
+local function profileCall(label, fn, ...)
+    if not (ns.prof and ns.prof.detail) then return fn(...) end
+    local start = debugprofilestop()
+    local a, b = fn(...)
+    if ns.prof and ns.prof.detail then ns.prof.detail(label, debugprofilestop()-start) end
+    return a, b
+end
 local function dispatchInner(sender, channel, payload)
-    payload = unzip(payload)
+    payload = profileCall("comm.unpack", unzip, payload)
     if not payload then ns.debug("Nachricht nicht entpackbar", sender) Comm.badMsg = Comm.badMsg + 1 return end
     local fields = {}
     for f in (payload .. "^"):gmatch("([^%^]*)%^") do
@@ -411,6 +453,7 @@ local function dispatchInner(sender, channel, payload)
     end
     local list = handlers[msgType]
     ns.debug("<-", msgType, ns.short(sender), channel)
+    if ns.prof and ns.prof.count then ns.prof.count(list and "comm.type." .. msgType or "comm.unhandled") end
     if not list then return end
     for i = 1, #list do
         Comm.rawChannel = raw
@@ -451,33 +494,26 @@ local PART_MAX_TOTAL, PART_MAX_PER_SENDER = math.ceil(LIMITS.message / LIMITS.ch
 
 -- Incoming counters (diagnosis): where do messages get lost?
 Comm.inRaw, Comm.inOasis, Comm.inSecret, Comm.inSelf, Comm.lastFrom = 0, 0, 0, 0, nil
-local rawFrame = CreateFrame("Frame")
-rawFrame:RegisterEvent("CHAT_MSG_ADDON")
-rawFrame:SetScript("OnEvent", function(_, _, prefix, _, _, sender)
-    Comm.inRaw = Comm.inRaw + 1
-    if IS_PREFIX[ns.safe(prefix) or ""] then
-        Comm.inOasis = Comm.inOasis + 1
-        Comm.lastFrom = tostring(ns.safe(sender) or "(geheim)")
-        -- remember raw sender names (session only): /vps probe wer <Name> shows whether and under which name someone arrives
-        local rs = ns.safe(sender)
-        if type(rs) == "string" and #rs <= 80 then
-            Comm.rawSeen = Comm.rawSeen or {}
-            local e = Comm.rawSeen[rs]
-            if not e then
-                Comm.rawSeenN = (Comm.rawSeenN or 0) + 1
-                if Comm.rawSeenN > 400 then Comm.rawSeen, Comm.rawSeenN = {}, 1 end
-                e = { n = 0 }
-                Comm.rawSeen[rs] = e
-            end
-            e.n, e.t = e.n + 1, GetTime()
-        end
-    end
-end)
 ns.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
-    if not IS_PREFIX[ns.safe(prefix) or ""] then return end
+    Comm.inRaw = Comm.inRaw + 1
+    if not IS_PREFIX[ns.safe(prefix) or ""] then
+        if ns.prof and ns.prof.count then ns.prof.count("comm.otherPrefix") end
+        return
+    end
+    Comm.inOasis = Comm.inOasis + 1
     text, channel, sender = ns.safe(text), ns.safe(channel), ns.safe(sender)
     if not text or not sender then Comm.inSecret = Comm.inSecret + 1 return end
     if type(text) ~= "string" or type(sender) ~= "string" or #sender > 80 then return end
+    Comm.lastFrom = sender
+    Comm.rawSeen = Comm.rawSeen or {}
+    local entry = Comm.rawSeen[sender]
+    if not entry then
+        Comm.rawSeenN = (Comm.rawSeenN or 0) + 1
+        if Comm.rawSeenN > 400 then Comm.rawSeen, Comm.rawSeenN = {}, 1 end
+        entry = { n = 0 }
+        Comm.rawSeen[sender] = entry
+    end
+    entry.n, entry.t = entry.n + 1, GetTime()
     -- map the sender to the name from the guild list (Forever: the realm suffix differs per client,
     -- otherwise the profile ends up under "...-ClassicBetaPvE2", but the list looks for "...-ClassicBetaPvE")
     sender = (ns.ResolveName and ns.ResolveName(sender, channel == "GUILD" or channel == "OFFICER")) or ns.fullName(sender)
@@ -485,7 +521,15 @@ ns.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
     if not allowFrom(sender) then return end
     Comm.received = Comm.received + 1
     count("rxBytes",#text)
-    ns.Fire("VPSHUB_SEEN", sender)
+    if ns.prof and ns.prof.activity then ns.prof.activity("rxBytes", #text) end
+    if ns.prof and ns.prof.count then ns.prof.count("comm.rxBytes", #text) end
+    -- The presence handler stores whole-second timestamps. Coalesce only
+    -- its notification; every packet still goes through protocol processing.
+    local second = math.floor(entry.t)
+    if entry.seenSecond ~= second or entry.seenName ~= sender then
+        entry.seenSecond, entry.seenName = second, sender
+        ns.Fire("VPSHUB_SEEN", sender)
+    end
     local kind = text:sub(1, 1)
     if kind == "!" then
         dispatch(sender, channel, text:sub(2))
@@ -507,6 +551,7 @@ ns.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
         end
         if #chunk > LIMITS.chunk or (p.parts[i] and p.parts[i] ~= chunk) then release(key) Comm.badMsg = Comm.badMsg + 1 return end
         p.t = GetTime()
+        if p.parts[i] and ns.prof and ns.prof.count then ns.prof.count("comm.duplicateFragment") end
         if not p.parts[i] then
             if bytes+#chunk>8388608 or fragments>=40000 then release(key) Comm.badMsg=Comm.badMsg+1 return end
             bytes=bytes+#chunk
@@ -518,7 +563,7 @@ ns.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
         end
         if p.got == p.total then
             release(key)
-            dispatch(sender, channel, table.concat(p.parts))
+            dispatch(sender, channel, profileCall("comm.assemble", table.concat, p.parts))
         end
     end
 end)
@@ -704,10 +749,23 @@ local function ownGuild(r)
     return RULES.CanReadGuild(r, g)      -- unknown guild: don't show tagged foreign data
 end
 Store.OwnGuild = ownGuild
-function Store.List(name, filter)
-    local out = {}
+function Store.List(name, filter, checkpoint)
+    local out, guild = {}, myGuild()
+    if checkpoint then
+        local records = coll(name)
+        local keys = {}
+        for id in pairs(records) do keys[#keys + 1] = id end
+        for _, id in ipairs(keys) do
+            local r = records[id]
+            if r and not r.del and (not r.gn or RULES.CanReadGuild(r, guild)) and (not filter or filter(r)) then
+                out[#out + 1] = r
+            end
+            checkpoint()
+        end
+        return out
+    end
     for _, r in pairs(coll(name)) do
-        if not r.del and ownGuild(r) and (not filter or filter(r)) then out[#out + 1] = r end
+        if not r.del and (not r.gn or RULES.CanReadGuild(r, guild)) and (not filter or filter(r)) then out[#out + 1] = r end
     end
     return out
 end
@@ -803,12 +861,17 @@ local function countsOf(name)
     local c = counts[name]
     if c then return c end
     c = { total = 0, by = {} }
+    local keys = {}
+    local started = ns.prof and debugprofilestop()
     for _, r in pairs(coll(name)) do
         c.total = c.total + 1
-        local k = whoKey(type(r) == "table" and type(r.by) == "string" and r.by or "")
+        local author = type(r) == "table" and type(r.by) == "string" and r.by or ""
+        local k = keys[author]
+        if k == nil then k = whoKey(author) keys[author] = k end
         c.by[k] = (c.by[k] or 0) + 1
     end
     counts[name] = c
+    if started and ns.prof and ns.prof.detail then ns.prof.detail("merge.buildQuotaIndex", debugprofilestop()-started) end
     return c
 end
 -- deferred records per collection (for /vps abgleich)
@@ -829,9 +892,12 @@ local function holdRec(name, rec, sender, relay)
 end
 
 -- apply locally if newer
-local function merge(name, rec, fromNet, actor, relay)
+local function merge(name, rec, fromNet, actor, relay, origin)
+    local profile = fromNet and ns.prof
+    local started = profile and debugprofilestop()
+    local guild = fromNet and type(rec) == "table" and rec.gn and myGuild()
     if type(rec) ~= "table" then return false end
-    if fromNet and rec.gn and myGuild and myGuild() and rec.gn ~= myGuild() then return false end
+    if guild and rec.gn ~= guild then return false end
     local id = rec.id
     if (type(id) ~= "string" and type(id) ~= "number") or id == "" then return false end
     curNet, curRelay = fromNet and true or false, relay and true or false
@@ -848,12 +914,22 @@ local function merge(name, rec, fromNet, actor, relay)
         if rec.by ~= nil and type(rec.by) ~= "string" then return reject("by", name, rec, actor) end
         if rec.mb ~= nil and type(rec.mb) ~= "string" then return reject("mb", name, rec, actor) end
         if rec.rv ~= nil and (type(rec.rv) ~= "string" or #rec.rv > 160 or rec.rv:find("[%c|]")) then return reject("rv", name, rec, actor) end
+        if started and profile.detail then
+            local tick = debugprofilestop()
+            profile.detail("merge.shape", tick - started)
+            started = tick
+        end
         for k, v in pairs(rec) do
             if type(k) ~= "string" then rec[k] = nil
             elseif type(v) == "string" then rec[k] = ns.CleanText(v, REC_MAX_VAL)
             elseif type(v) == "number" and not finite(v) then rec[k] = nil
             elseif type(v) == "table" or type(v) == "function" or type(v) == "userdata" then rec[k] = nil end
         end
+    end
+    if started and profile.detail then
+        local tick = debugprofilestop()
+        profile.detail("merge.normalize", tick - started)
+        started = tick
     end
     if fromNet and actor ~= nil then
         local sender = actor
@@ -883,7 +959,15 @@ local function merge(name, rec, fromNet, actor, relay)
                 if not off then return reject("fremder Satz weitergereicht", name, rec, sender) end
             end
         end
-        if cur and (cur.u or 0) > (rec.u or 0) then return false,"covered" end
+        if started and profile.detail then
+            local tick = debugprofilestop()
+            profile.detail("merge.relay", tick - started)
+            started = tick
+        end
+        if cur and (cur.u or 0) > (rec.u or 0) then
+            if ns.prof and ns.prof.count then ns.prof.count("comm.older") ns.prof.count("merge.outcome." .. (origin or "other") .. ".older") end
+            return false,"covered"
+        end
         -- let only officers relay leadership data
         if relay and STRICT_RELAY[name] then
             local okR = mayRelay(sender, STRICT_RELAY[name])
@@ -904,6 +988,11 @@ local function merge(name, rec, fromNet, actor, relay)
         local ok = authorize(name, rec, actor)
         if ok == nil then return holdRec(name, rec, sender, relay)
         elseif not ok then return reject("keine Rechte", name, rec, actor) end
+        if started and profile.detail then
+            local tick = debugprofilestop()
+            profile.detail("merge.authority", tick - started)
+            started = tick
+        end
         -- amount limits only for NEW records
         if not cur then
             local cnt = countsOf(name)
@@ -923,21 +1012,47 @@ local function merge(name, rec, fromNet, actor, relay)
             end
         end
     end
+    if started and profile.detail then
+        local tick = debugprofilestop()
+        profile.detail("merge.limits", tick - started)
+        started = tick
+    end
     local c = coll(name)
     local old = c[id]
     -- For comparison use the same anonymized content as in storage.
     if name == "avotes" then rec.by, rec.mb = nil, nil end
-    if old and old ~= rec and RULES.Compare(rec, old) <= 0 then return false,"covered" end
+    if old and old ~= rec then
+        local order = RULES.Compare(rec, old)
+        if started and profile.detail then
+            local tick = debugprofilestop()
+            profile.detail("merge.compare", tick - started)
+            started = tick
+        end
+        if order <= 0 then
+            if ns.prof and ns.prof.count then
+                ns.prof.count(order == 0 and "comm.equal" or "comm.older")
+                ns.prof.count("merge.outcome." .. (origin or "other") .. (order == 0 and ".equal" or ".older"))
+            end
+            return false,"covered"
+        end
+    end
     -- secret votes: never store a name
     if name == "avotes" then rec.by, rec.mb = nil, nil end
     c[id] = rec
+    if fromNet and ns.prof and ns.prof.count then ns.prof.count("comm.recordsChanged") ns.prof.count("merge.outcome." .. (origin or "other") .. ".changed") end
     if not old and counts[name] then
         local cnt = counts[name]
         cnt.total = cnt.total + 1
         local k = whoKey(type(rec.by) == "string" and rec.by or "")
         cnt.by[k] = (cnt.by[k] or 0) + 1
     end
+    if started and profile.detail then
+        local tick = debugprofilestop()
+        profile.detail("merge.commit", tick - started)
+        started = tick
+    end
     ns.Fire("STORE", name, rec, old)
+    if started and profile.detail then profile.detail("merge.storeListeners", debugprofilestop() - started) end
     return true
 end
 Store.merge = merge
@@ -965,7 +1080,7 @@ local function recheckSoon()
     recheckDue = true
     ns.After(0.5, function() pcall(Store.Recheck) end)
 end
-ns.Listen("ROSTER", recheckSoon)
+ns.Listen("ROSTER", recheckSoon, "Pending authorization")
 ns.Listen("STORE", function(name) if name == "guildcfg" then recheckSoon() end end)
 
 -- create/change and send to the guild
@@ -1006,26 +1121,76 @@ Comm.On("U", function(sender, channel, name, recStr)
     if type(name) ~= "string" or not RETENTION[name] or type(recStr) ~= "string" then return end
     if OFFICER_ONLY[name] and not amOfficer() then return end
     if not Comm.FromGuild(sender) then Store.rejected = Store.rejected + 1 return end
-    merge(name, Comm.decodeRecord(recStr), true, sender)
+    merge(name, Comm.decodeRecord(recStr), true, sender, false, "direct")
 end)
 -- bulk message on sync: UB^coll^rec^rec^...
 local request
-local function applyBatch(sender,channel,name,...)
+local function observed(token, sender)
+    local p = ns.prof
+    if not p or type(token) ~= "string" or #token > 64 then return end
+    if not p.syncAudit then p.syncAudit = { order = {}, sessions = {} } end
+    local audit = p.syncAudit
+    local session = audit.sessions[token]
+    if not session then
+        if #audit.order >= 16 then audit.sessions[table.remove(audit.order,1)] = nil end
+        session = { responders = {}, fingerprints = {}, peers = 0, batches = 0 }
+        audit.sessions[token] = session
+        audit.order[#audit.order+1] = token
+    end
+    local peer = session.responders[sender]
+    if not peer then
+        if session.peers >= 32 then return end
+        peer = { ack=0, batch=0, records=0, covered=0, coveredBytes=0, bytes=0, sameBatch=0, done=0 }
+        session.responders[sender] = peer
+        session.peers = session.peers + 1
+    end
+    return peer, session
+end
+function Comm.SyncReport(out, profile)
+    local audit = profile.syncAudit
+    if not audit then return end
+    for _, token in ipairs(audit.order) do
+        out[#out+1] = "Sync " .. token
+        for sender, peer in pairs(audit.sessions[token].responders) do
+            out[#out+1] = ("%s ACK %d batches %d done %d applied/checked %d covered %d payload %d B covered %d B matching batches %d"):format(
+                sender, peer.ack, peer.batch, peer.done, peer.records, peer.covered, peer.bytes, peer.coveredBytes, peer.sameBatch)
+        end
+    end
+end
+local function applyBatch(sender,channel,origin,name,...)
+    local auditPeer = request and request.auditPeer
     if type(name)~="string" or not RETENTION[name] or not Comm.FromGuild(sender) then return false end
     if OFFICER_ONLY[name] and not amOfficer() then return false end
     local valid=select("#",...)>0
     for i=1,select("#",...) do
         local wire=select(i,...)
-        local rec=type(wire)=="string" and Comm.decodeRecord(wire)
-        local ok,why=merge(name,rec,true,sender,true)
-        if not ok and why~="covered" then valid=false end
+        local rec=type(wire)=="string" and profileCall("comm.decodeRecord", Comm.decodeRecord, wire)
+        local ok,why=profileCall("comm.merge", merge, name,rec,true,sender,true,origin)
+        if auditPeer then
+            auditPeer.records = auditPeer.records + 1
+            if why == "covered" then
+                auditPeer.covered = auditPeer.covered + 1
+                auditPeer.coveredBytes = auditPeer.coveredBytes + #wire
+            end
+        end
+        if not ok and why~="covered" then
+            valid=false
+            if ns.prof and ns.prof.count then ns.prof.count("merge.outcome." .. origin .. ".notApplied") end
+        end
     end
     if channel=="WHISPER" then Comm.BusyPeer(sender) end
-    ns.Fire("SYNCED")
+    profileCall("comm.syncListeners", ns.Fire, "SYNCED")
     return valid
 end
 Comm.On("UB",function(sender,channel,name,...)
-    if applyBatch(sender,channel,name,...) and request and channel=="WHISPER"
+    if ns.prof and ns.prof.count and channel == "WHISPER" then ns.prof.count("sync.legacyUBUnattributed") end
+    local origin = channel ~= "WHISPER" and "UB.broadcast" or (request and "UB.duringRequest" or "UB.unattributed")
+    if channel == "WHISPER" and ns.prof and ns.prof.digestRequests then
+        local sentAt = ns.prof.digestRequests[whoKey(sender) .. "|" .. tostring(name)]
+        if sentAt and GetTime() - sentAt <= 60 then origin = "UB.possibleDigest" end
+    end
+    if ns.prof and ns.prof.count then ns.prof.count("sync.origin." .. origin) end
+    if applyBatch(sender,channel,origin,name,...) and request and channel=="WHISPER"
         and not request.peer and Comm.FromGuild(sender) then request.legacy=true end
 end)
 -- New envelopes are sent only in response to a token-bearing request.
@@ -1041,6 +1206,24 @@ local function checksum(name,seq,rows)
 end
 Comm.On("UB2",function(sender,channel,token,seq,fp,name,...)
     if channel~="WHISPER" then return end
+    local live = request
+    local peer, audit
+    if live and live.token == token and Comm.FromGuild(sender) then
+        peer, audit = observed(token, sender)
+    end
+    if peer then
+        peer.batch = peer.batch + 1
+        local fields, size = {...}, 0
+        for _, field in ipairs(fields) do size = size + #field end
+        peer.bytes = peer.bytes + size
+        if audit.batches < 256 and type(name) == "string" then
+            local key = name .. ":" .. ns.hash(table.concat(fields, "^"))
+            local first = audit.fingerprints[key]
+            if first and first ~= sender then peer.sameBatch = peer.sameBatch + 1 end
+            audit.fingerprints[key] = first or sender
+            audit.batches = audit.batches + 1
+        end
+    end
     local r=session(sender,token)
     if not r then return end
     local n=tonumber(seq)
@@ -1049,7 +1232,9 @@ Comm.On("UB2",function(sender,channel,token,seq,fp,name,...)
     if n<=r.seq then return end
     if n~=r.seq+1 then r.bad=true end
     -- An exception in a validator/listener must leave this request unverified.
-    local ok,valid=pcall(applyBatch,sender,channel,name,...)
+    r.auditPeer = peer
+    local ok,valid=pcall(applyBatch,sender,channel,"UB2",name,...)
+    r.auditPeer = nil
     if not ok or not valid then r.bad=true count("syncRejected") end
     if not ok then ns.err("Comm UB2",valid) end
     r.seq,r.progress=n,GetTime()
@@ -1067,7 +1252,7 @@ ns.Listen("ROSTER", function()
             if ns.db.store[name] and next(ns.db.store[name]) then ns.db.store[name] = {} end
         end
     end)
-end)
+end, "Officer-only migration")
 
 local function prune()
     local now = ns.now()
@@ -1121,16 +1306,68 @@ local ALWAYS_FULL = { polls = true, votes = true, events = true, signups = true,
 -- One producer or digest slice per timer turn. FIFO prevents starvation.
 local pendingSlices,armed={},false
 local function turn()
-    local fn=table.remove(pendingSlices,1)
-    local ok,e=pcall(fn)
-    armed=#pendingSlices>0
-    if armed then ns.After(0,turn) end
-    if not ok then ns.err("Comm slice",e) end
+    local profile = ns.prof
+    local started = profile and debugprofilestop()
+    local job = table.remove(pendingSlices, 1)
+    local beginWork = profile and debugprofilestop()
+    local ok, err = pcall(job.fn)
+    local endWork = profile and debugprofilestop()
+    armed = #pendingSlices > 0
+    if armed then ns.After(0, turn, "Shared work: dispatch next turn", true) end
+    if profile and ns.prof == profile then
+        local elapsed = endWork - beginWork
+        if profile.add then
+            profile.add(nil, "Shared work " .. job.label, elapsed)
+            profile.add(nil, "Shared work scheduler", (beginWork - started) + (debugprofilestop() - endWork))
+        end
+        if profile.count then profile.queuePeak = math.max(profile.queuePeak or 0, #pendingSlices) end
+        if profile.detail then profile.detail("work.wait " .. job.label, beginWork - (job.queuedAt or started)) end
+        if profile.count and elapsed > 2 then profile.count("work.over2 " .. job.label) end
+        if profile.count and not ok then profile.count("work.callbackError " .. job.label) end
+    end
+    if not ok then ns.err(job.label, err) end
 end
-local function later(delay,fn)
-    if delay>0 then ns.After(delay,function() later(0,fn) end) return end
-    pendingSlices[#pendingSlices+1]=fn
-    if not armed then armed=true ns.After(0,turn) end
+local function later(delay, fn, label)
+    if delay > 0 then ns.After(delay, function() later(0, fn, label) end, "Shared work: delayed " .. (label or "work")) return end
+    pendingSlices[#pendingSlices+1] = {
+        fn = fn, label = label or "Other", queuedAt = ns.prof and debugprofilestop(),
+    }
+    if not armed then armed = true ns.After(0, turn, "Shared work: dispatch next turn", true) end
+end
+ns.WorkLater = later
+-- Resume one coroutine per scheduler turn. Never yield through pcall or a native API.
+function ns.RunWork(label, work, onError)
+    local clock = debugprofilestop
+    local started, operations, lastUnit
+    local worker = coroutine.create(function()
+        work(function(phase)
+            operations = operations + 1
+            if phase and ns.prof and ns.prof.detail and clock then
+                local now = clock()
+                ns.prof.detail("phase " .. phase, now - lastUnit)
+                lastUnit = now
+            end
+            local low = (label == "Badges.full" or label == "QuestItems.helpNotice" or label == "GearMatch.notice")
+                and ns.db and ns.db.settings and ns.db.settings.lowPerformance
+            if operations >= (low and 16 or 32) or (clock and clock() - started >= (low and 0.8 or 1.5)) then
+                coroutine.yield()
+            end
+        end)
+    end)
+    local function step()
+        started, operations = clock and clock(), 0
+        lastUnit = started
+        local ok, err = coroutine.resume(worker)
+        if ns.prof and ns.prof.count then ns.prof.count("work.units " .. label, operations) end
+        if not ok then
+            if ns.prof and ns.prof.count then ns.prof.count("work.coroutineError " .. label) end
+            if onError then onError() end
+            ns.err(label, err)
+        elseif coroutine.status(worker) ~= "dead" then
+            later(0, step, label)
+        end
+    end
+    later(0, step, label)
 end
 local function allowance(ms)
     if ns.CheapUpgrades and ns.CheapUpgrades.scanning then return math.min(0.5,ms) end
@@ -1192,7 +1429,7 @@ local function work()
     end
     if ns.prof then measure("sync",t) end
     running=#jobs>0
-    if running then later(queued>=96 and 0.5 or combat and 0.1 or 0,work) end
+    if running then later(queued>=96 and 0.5 or combat and 0.1 or 0,work,"Sync.send") end
 end
 local function sendAllTo(target,since,broadcast,only,done,token)
     for _,j in ipairs(jobs) do
@@ -1202,7 +1439,7 @@ local function sendAllTo(target,since,broadcast,only,done,token)
     local names={}
     if only then names[1]=only else for name in pairs(RETENTION) do names[#names+1]=name end end
     jobs[#jobs+1]={target=target,since=since,broadcast=broadcast,only=only,names=names,privileged=amOfficer() and (broadcast or isOfficerName(target)),seq=0,token=token,done=done,guild=myGuild()}
-    if not running then running=true later(0,work) end
+    if not running then running=true later(0,work,"Sync.send") end
     return true
 end
 
@@ -1307,6 +1544,10 @@ Comm.On("SYNCDONE",function(sender,channel,token,total,privileged)
         if request and not request.peer then request.legacy=true end
         return
     end
+    if request and request.token == token then
+        local peer = observed(token, sender)
+        if peer then peer.done = peer.done + 1 end
+    end
     local r=session(sender,token)
     if not r then return end
     if r.bad or tonumber(total)~=r.seq or amOfficer()~=r.off then failed(r) return end
@@ -1326,6 +1567,8 @@ Comm.On("SYNCACK",function(sender,channel,target,token)
     if Comm.rawChannel~="GUILD" or not Comm.FromGuild(sender) or not target or sameName(sender,target) then return end
     if pendingReply[target] then pendingReply[target]="cancel" end
     if sameName(target,ns.me()) and request and token==request.token then
+        local peer = observed(token, sender)
+        if peer then peer.ack = peer.ack + 1 end
         local r=session(sender,token)
         if r then r.progress=GetTime() end
     end
@@ -1340,6 +1583,7 @@ function Comm.RequestSync(full,repair)
         token=("v2%d-%d-%d"):format(ns.now(),math.random(1,99999999),serial)}
     request=r
     meta.syncPending=true
+    if ns.prof and ns.prof.count then ns.prof.count(since == 0 and "comm.fullSync" or "comm.deltaSync") end
     Comm.syncing,Comm.noAnswer=GetTime(),nil
     if not Comm.Guild("SYNCREQ",since,"","",r.token) then failed(r) return end
     ns.Fire("SYNCED")
@@ -1479,7 +1723,7 @@ local function digestAsync(name, done)
     local i, n, top, rows = 1, 0, 0, {}
     local clock = debugprofilestop
     local function step()
-        if quietNow() then later(2, step) return end
+        if quietNow() then later(2, step, "Digest.step") return end
         local t0, records = clock and clock(), coll(name)
         while i <= #keys do
             local r = records[keys[i]]
@@ -1489,19 +1733,19 @@ local function digestAsync(name, done)
                 top = math.max(top, tonumber(r.u) or 0)
                 rows[#rows + 1] = tostring(r.id) .. ":" .. ns.hash(Comm.encodeRecord(r))
             end
-            if i%64==0 or (t0 and clock() - t0 >= allowance(DIG_SLICE_MS)) then later(0, step) return end
+            if i%64==0 or (t0 and clock() - t0 >= allowance(DIG_SLICE_MS)) then later(0, step, "Digest.step") return end
         end
         -- Same djb2 modulo as Core.hash, including comma separators.
         local h,pos=5381,1
         local function finish()
-            if quietNow() then later(2,finish) return end
+            if quietNow() then later(2, finish, "Digest.finish") return end
             local start=clock and clock()
             while pos<=#rows do
                 if pos>1 then h=(h*33+44)%2147483647 end
                 local row=rows[pos]
                 for b=1,#row do h=(h*33+row:byte(b))%2147483647 end
                 pos=pos+1
-                if pos%128==0 or (start and clock()-start>=allowance(DIG_SLICE_MS)) then later(0,finish) return end
+                if pos%128==0 or (start and clock()-start>=allowance(DIG_SLICE_MS)) then later(0, finish, "Digest.finish") return end
             end
             local fp=("%08x"):format(h)
             digCache[name]={n=n,top=top,fp=fp,at=GetTime(),dirty=revisions[name]~=rev}
@@ -1509,17 +1753,17 @@ local function digestAsync(name, done)
             for _,fn in ipairs(run) do fn(n,top,fp) end
         end
         -- Bounded merge passes for large digests. Identical Lua string ordering.
-        if #rows<=256 then table.sort(rows) later(0,finish) return end
+        if #rows<=256 then table.sort(rows) later(0, finish, "Digest.finish") return end
         local tmp,width,base,out,left,right,mid,last={},1,1
         local function sortStep()
-            if quietNow() then later(2,sortStep) return end
+            if quietNow() then later(2, sortStep, "Digest.sortStep") return end
             local start=clock and clock()
             for k=1,2048 do
                 if not out then
                     if base>n then
                         rows,tmp=tmp,rows
                         width,base=width*2,1
-                        if width>=n then later(0,finish) return end
+                        if width>=n then later(0, finish, "Digest.finish") return end
                     end
                     mid,last=math.min(base+width-1,n),math.min(base+2*width-1,n)
                     left,right,out=base,mid+1,base
@@ -1531,14 +1775,14 @@ local function digestAsync(name, done)
                 if out>last then base,out=last+1,nil end
                 if k%32==0 and start and clock()-start>=allowance(DIG_SLICE_MS) then break end
             end
-            later(0,sortStep)
+            later(0, sortStep, "Digest.sortStep")
         end
-        later(0,sortStep)
+        later(0, sortStep, "Digest.sortStep")
     end
     later(0,function()
         for k in pairs(coll(name)) do keys[#keys+1]=k end
-        later(0,step)
-    end)
+        later(0, step, "Digest.step")
+    end, "Digest.snapshot")
 end
 Comm.DigestAsync = digestAsync
 

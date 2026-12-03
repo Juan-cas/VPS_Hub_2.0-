@@ -1,7 +1,7 @@
 -- Modified by Messihas and Momon for VPS Hub on 2026-11-30; see CHANGES.md. Upstream: OASIS 0.6.715.
 -- Modified for VPS Hub, an independent fork of OASIS 0.6.715 (2026-11-30).
 -- Oasis: what can the Forever client already do by itself? (0.5.521)
--- Once per Oasis version, silently reads all console settings (CVars) with help text and checks some
+-- On request, reads all console settings (CVars) with help text and checks some
 -- Blizzard windows. Result in OasisDB.blizzProbe (readable after /reload) - basis for finding duplicate
 -- Oasis convenience features. Read only. Manually: /vps probe blizz
 local ADDON, ns = ...
@@ -62,15 +62,10 @@ local function probe(manual)
 end
 ns.probes = ns.probes or {}
 ns.probes.blizz = function() probe(true) end
-ns.Listen("LOGIN", function()
-    local p = ns.db.blizzProbe
-    if p and p.v == ns.version then return end
-    ns.After(25, function() if not ns.inCombat() then pcall(probe) end end)
-end)
 
 ------------------------------------------------------------------------
 -- 0.5.697: inventory of the Blizzard API (developers only)
--- Once per client build, remember all C_* namespaces (function names), all global functions written by Blizzard in C
+-- On request, record all C_* namespaces (function names), all global functions written by Blizzard in C
 -- (tostring = "builtin") and the enum names (OasisDB.apiSnap). If the build changes, it is compared with
 -- the previous state: OasisDB.apiDiff = { from, to, added = {...}, removed = {...} }.
 -- OasisDB.apiHits = names matching functions Oasis could use (Legacy, Cooldown Manager, Inspect ...).
@@ -165,9 +160,3 @@ local function apiProbe(manual)
     end
 end
 ns.probes.api = function() apiProbe(true) end
-ns.Listen("LOGIN", function()
-    if not (ns.IsDev and ns.IsDev()) then return end
-    local old = ns.db.apiSnap
-    if old and old.build == buildNo() then return end
-    ns.After(40, function() if not ns.inCombat() then pcall(apiProbe) end end)
-end)

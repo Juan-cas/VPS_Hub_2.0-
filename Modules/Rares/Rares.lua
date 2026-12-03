@@ -681,7 +681,6 @@ if ns.AddPageSettings then
             { "Detect and report nothing while on a flight path", "rareFlyQuiet", "You cannot stop on a flight path anyway" },
             { "Skulls on the world map", "rarePins", "Sightings of the last 7 days" },
             { "Show time next to the skull", "rareClock", "Shows on the world map when the enemy was last seen" },
-            { "Rare enemies on the minimap", "rareMini", "Sightings from the last 7 days near you" },
             { "Also record regular elites", "rareElites", "Open world only; can create many entries", true },
         }
         for _, it in ipairs(items) do
@@ -954,58 +953,7 @@ end)
 -- Minimap (0.5.934): sightings of the last 7 days in own zone as a small skull.
 -- Math and state come from GatherMap (GM.MiniCtx / GM.MiniPlace).
 ------------------------------------------------------------------------
-local mPool, mUsed, mList, mAt, mMap = {}, 0, {}, 0, nil
-function Rares.DrawMinimap()
-    for i = 1, mUsed do mPool[i]:Hide() end
-    mUsed = 0
-    local G = ns.Gather
-    if not opt("rareMini") or not (G and G.MiniCtx) then return end
-    local c = G.MiniCtx()
-    if not c then return end
-    local t = GetTime()
-    if t - mAt > 2 or mMap ~= c.map then
-        mAt, mMap = t, c.map
-        local now = ns.now()
-        mList = Rares.List(function(r) return r.map == c.map and (r.x or 0) > 0 and now - (r.ts or 0) < 7 * 86400 end)
-    end
-    local now = ns.now()
-    for _, r in ipairs(mList) do
-        local ox, oy, d = G.MiniPlace(c, r.x / 10000, r.y / 10000)
-        if d < 0.9 and (not ns.MiniPinVisible or ns.MiniPinVisible(ox, oy)) then
-            mUsed = mUsed + 1
-            local p = mPool[mUsed]
-            if not p then
-                p = CreateFrame("Frame", nil, Minimap)
-                p:SetSize(14, 14)
-                if ns.MiniPinLayer then ns.MiniPinLayer(p, 3) end
-                p.icon = p:CreateTexture(nil, "ARTWORK")
-                p.icon:SetAllPoints()
-                p.icon:SetTexture(SKULL)
-                p:EnableMouse(true)
-                p:SetScript("OnEnter", function(self) if self.rec then K.ShowTip(self, pinTip(self.rec)) end end)
-                p:SetScript("OnLeave", function() GameTooltip:Hide() end)
-                mPool[mUsed] = p
-            end
-            local alive = r.st == "a" and now - (r.ts or 0) < ALIVE_FOR
-            p.icon:SetDesaturated(not alive)
-            p:SetAlpha(alive and 1 or 0.6)
-            p.rec = r
-            p:ClearAllPoints()
-            p:SetPoint("CENTER", Minimap, "CENTER", ox, oy)
-            p:Show()
-        end
-    end
-end
-ns.Listen("LOGIN", function()
-    local f, acc = CreateFrame("Frame"), 0
-    f:SetScript("OnUpdate", function(_, el)
-        acc = acc + el
-        if acc < 0.05 then return end
-        acc = 0
-        pcall(Rares.DrawMinimap)
-    end)
-end)
-ns.Listen("STORE", function(coll) if coll == SEEN then mAt = 0 end end)
+
 
 ------------------------------------------------------------------------
 -- Area settings (moved from Settings.lua in 0.6.691: each module brings its own settings).

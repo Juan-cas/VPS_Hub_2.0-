@@ -1092,7 +1092,7 @@ ns.Listen("ROSTER", function()
     memo = nil
     Admin.ApplyBrand()
     for _, rec in pairs(pendingNotes) do announce(rec) end
-end)
+end, "Guild permissions")
 ns.Listen("LOGIN", function()
     Admin.ApplyBrand(true)
     ns.On("PLAYER_GUILD_UPDATE", function() memo = nil Admin.ApplyBrand() end)
@@ -1483,22 +1483,6 @@ local function buildOverview(f)
         r.act:SetPoint("RIGHT", -4, 0)
         r.act:HookScript("OnEnter", function(self) K.ShowTip(self, { L["Actions"], L["Change rank, promote, demote and more"] }) end)
         r.act:HookScript("OnLeave", function() GameTooltip:Hide() end)
-        r.map = CreateFrame("Button", nil, r)
-        r.map:SetSize(18, 18)
-        r.map:SetPoint("RIGHT", -36, 0)
-        r.map.icon = K.Glyph(r.map, 14, ns.ICONS.map, C.muted)
-        r.map.icon:SetPoint("CENTER")
-        r.map:SetScript("OnEnter", function(self)
-            self.icon:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
-            local m = r.item and r.item.m
-            local exact = m and ns.Map and ns.Map.PosOf and ns.Map.PosOf(m.name, m.aname)
-            K.ShowTip(self, { L["Show on map"], exact and L["Exact position (shared via VPS Hub)"] or ((m and m.zone ~= "" and m.zone or "?") .. "  |cff888888(" .. L["zone only"] .. ")|r") })
-        end)
-        r.map:SetScript("OnLeave", function(self) self.icon:SetVertexColor(C.muted[1], C.muted[2], C.muted[3]) GameTooltip:Hide() end)
-        r.map:SetScript("OnClick", function()
-            local m = r.item and r.item.m
-            if m and ns.Map and ns.Map.ShowMember then ns.Map.ShowMember(m.name, m.zone, m.aname) end
-        end)
         r:SetScript("OnSizeChanged", function(self, w) layoutCols(self, self.cols, w) end)
         layoutCols(r, r.cols, l:GetWidth())
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -1537,7 +1521,6 @@ local function buildOverview(f)
         local oTag = (canO and (m.onote or "") ~= "") and "|cffff7a5cO|r  " or ""
         r.cols.note:SetText(oTag .. table.concat(parts, "  ·  "))
         r:SetAlpha(m.online and 1 or 0.55)
-        r.map:SetShown(m.online and ns.Map ~= nil and not ns.isMe(m.name))
         if it.v then
             r.cols.ver:SetText((it.old and (K.hex(C.amber) .. it.v .. "  " .. L["old"]) or (K.hex(C.mint) .. it.v)) .. "|r")
         else
