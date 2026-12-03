@@ -668,7 +668,7 @@ local socialPage = {
     sub = "Who can you play with right now? Same quests, same area",
     build = function(p)
         p.seg = K.Segments(p, {
-            { key = "quests", text = L["Quest partners"] }, { key = "near", text = L["Near you"] },
+            { key = "quests", text = L["Quest partners"] },
         }, function(k)
             view = k
             Social.animNext = true

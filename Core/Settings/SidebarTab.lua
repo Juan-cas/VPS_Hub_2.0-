@@ -244,3 +244,12 @@ local function refresh(f)
 end
 SB.Build, SB.Refresh, SB.UpdatePreview = build, refresh, updatePreview
 if ns.AddSettingsTab then ns.AddSettingsTab("sidebar", "Sidebar", build, refresh) end
+-- VPS: the same switches as a page in "Help & settings" -> "Modules" (like Notifications)
+if ns.RegisterPage then
+    ns.RegisterPage({
+        key = "modules", title = "Modules", order = 5.02,
+        sub = "Show or hide each part of VPS Hub",
+        build = function(p) build(p) end,
+        refresh = function(p) refresh(p) end,
+    })
+end

@@ -29,7 +29,6 @@ Core\Guild\Radar.lua
 Core\Guild\Alts.lua
 Core\Items\ItemSearch.lua
 Core\Guild\Groups.lua
-Modules\Campfire\Camp.lua
 Modules\Chronicle\Chronicle.lua
 Core\Map\Map.lua
 Core\Guild\Badges.lua
@@ -57,7 +56,8 @@ Core\Start\Recommendations.lua
 Core\Start\Macros.lua
 Core\Start\Console.lua
 Core\Start\Notices.lua
-Core\Start\Utilities.lua
+Core\Start\Guide.lua
+Core\Start\Interface.lua
 Modules\Greeting\Greeter.lua
 Modules\GuildManagement\OfficerData.lua
 Core\Settings\Export.lua
@@ -112,7 +112,6 @@ Modules\DemoSeeds\Guild.lua
 Modules\DemoSeeds\Together.lua
 Modules\DemoSeeds\RaidTrade.lua
 Modules\DemoSeeds\Leadership.lua
-Modules\Encounters\Scout.lua
 Core\Diagnostics\Dev.lua
 Core\Diagnostics\Bugs.lua
 Core\Settings\LocalExport.lua
