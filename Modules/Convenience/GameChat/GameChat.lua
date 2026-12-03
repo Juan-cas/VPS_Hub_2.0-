@@ -110,23 +110,15 @@ end
 GC.Remember = remember
 function GC.LevelOf(name)
     name = str(name)
-    return name and levels[nameKey(name)] or nil
+    local radar = ns.Radar
+    local key = name and radar and ns.ResolveName(name, true)
+    local member = key and radar.byName[key]
+    return member and member.level > 0 and member.level or (name and levels[nameKey(name)] or nil)
 end
 local function noteUnit(unit)
     pcall(function()
         if not UnitExists(unit) or not ns.safe(UnitIsPlayer(unit)) then return end
         remember(ns.UnitName(unit), UnitLevel(unit))
-    end)
-end
-local guildAt = 0
-local function scanGuild()
-    if not GetNumGuildMembers or not GetGuildRosterInfo or GetTime() - guildAt < 60 then return end
-    guildAt = GetTime()
-    pcall(function()
-        for i = 1, math.min(num(GetNumGuildMembers()) or 0, 1000) do
-            local name, _, _, lvl = GetGuildRosterInfo(i)
-            remember(name, lvl)
-        end
     end)
 end
 local function scanFriends()
@@ -1347,7 +1339,7 @@ local entered = false
 ns.On("PLAYER_ENTERING_WORLD", function()
     if not ns.db then return end
     GC.ApplyAll()
-    scanGroup() scanGuild() scanFriends()
+    scanGroup() scanFriends()
     if not entered then
         entered = true
         ns.After(1.5, function() pcall(restoreHistory) end)

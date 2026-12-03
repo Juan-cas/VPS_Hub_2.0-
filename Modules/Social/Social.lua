@@ -668,7 +668,7 @@ local socialPage = {
     sub = "Who can you play with right now? Same quests, same area",
     build = function(p)
         p.seg = K.Segments(p, {
-            { key = "quests", text = L["Quest partners"] }, { key = "near", text = L["Near you"] },
+            { key = "quests", text = L["Quest partners"] },
         }, function(k)
             view = k
             Social.animNext = true
@@ -1671,7 +1671,7 @@ ns.Listen("LOGIN", function()
 end)
 
 -- online status comes from the guild roster: redraw on every update
-ns.Listen("ROSTER", function() refreshSocial() end)
+ns.Listen("ROSTER", function() refreshSocial() end, "Social roster")
 
 ------------------------------------------------------------------------
 -- warning for badly rated companions (X in "Recent companions")

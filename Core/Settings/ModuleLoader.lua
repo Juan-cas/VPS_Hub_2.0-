@@ -40,7 +40,6 @@ M.LIST = {
     { cat = "Chat", addon = "VPSHub_GameChat", title = "Game chat", icon = "social", desc = "Makes Blizzard's chat windows easier to read: names, levels and icons, filters, search, history and keyword alerts" },
     { cat = "Chat", addon = "VPSHub_EmojiSuggest", title = "Emoji suggestions", icon = "smile", desc = "Suggest matching emojis while typing" },
     { cat = "Comfort and map", addon = "VPSHub_Comfort", title = "Comfort", icon = "home", desc = "Auto repair and sell, quests, invites, bars, tooltips" },
-    { cat = "Comfort and map", addon = "VPSHub_MapExtras", title = "Map extras", icon = "pin", desc = "Guild gathering spots, markers, trails, danger zones, target arrow" },
     { cat = "Comfort and map", addon = "VPSHub_MyJourney", title = "My Journey", icon = "chronicle", desc = "Timeline and records of your character" },
     { cat = "Comfort and map", addon = "VPSHub_QuestTags", title = "Quest markers", icon = "checklist", desc = "Mark group quests in the quest log" },
     { cat = "Game content", addon = "VPSHub_WeaponTrainers", title = "Weapon masters", icon = "map", desc = "Which weapon you learn in which capital" },
@@ -139,6 +138,11 @@ function M.ShowPartLink(addon)
     StaticPopup_Show("VPSHUB_PART_URL", (L["%s - Ctrl+C copies the download link:"]):format(p.title), nil, p.url)
 end
 function M.LoadAll()
+    local settings = ns.db.settings
+    if not settings.defaultModulesRestored then
+        settings.modOff, settings.onlyBase = nil, nil
+        settings.defaultModulesRestored = true
+    end
     pcall(loadParts)
     local files = ns.moduleFiles or {}
     ns.moduleFiles = nil
@@ -433,5 +437,4 @@ ns.Listen("LOGIN", function()
         K.Toast(L["Old VPS Hub folders"], staleText(), nil, function() ns.slash.module() end)
     end)
 end)
-if ns.AddSettingsTab then ns.AddSettingsTab("modules", "Modules", build, refresh) end
-ns.slash.module = function() if ns.Settings then ns.Settings.SetTab("modules") end end
+

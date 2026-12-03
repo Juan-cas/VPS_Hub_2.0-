@@ -27,25 +27,20 @@ local compact
 local function S() return ns.db.settings end
 -- 0.6.596: settings that belong to an optional add-on are only shown while that add-on is loaded
 local NEEDS = {
-    whisperForward = "VPSHub_Convenience", shareNodes = "VPSHub_Convenience", mmCoords = "VPSHub_Convenience", layerAsk = "VPSHub_Convenience",
+    whisperForward = "VPSHub_Convenience", mmCoords = "VPSHub_Convenience", layerAsk = "VPSHub_Convenience",
     mapDungeons = "VPSHub_Convenience", mapDanger = "VPSHub_Convenience", mapPoi = "VPSHub_Convenience", mapQuestGivers = "VPSHub_Convenience",
     mapTrails = "VPSHub_Convenience", mapTrailsGuild = "VPSHub_Convenience", trailSession = "VPSHub_Convenience",
     shareTrace = "VPSHub_GroupsRaids", shareInstPos = "VPSHub_GroupsRaids", shareCombat = "VPSHub_GroupsRaids",
     wrShare = "VPSHub_GroupsRaids", lkShare = "VPSHub_GroupsRaids",
     shareTrade = "VPSHub_Trade", wantsBagHint = "VPSHub_Trade", tipReagent = "VPSHub_Trade",
 }
-local NEEDS_PREFIX = { { "gather", "VPSHub_Convenience" }, { "glimmer", "VPSHub_Convenience" } }
 function ns.SettingAvailable(key)
     if type(key) ~= "string" then return true end
     local addon = NEEDS[key]
-    if not addon then
-        for _, pf in ipairs(NEEDS_PREFIX) do if key:sub(1, #pf[1]) == pf[1] then addon = pf[2] break end end
-    end
     if not addon then return true end
     -- 0.6.606: the Comfort add-on shows all of its settings on its own sidebar pages
-    if addon == "VPSHub_Convenience" and ns.ConvenienceOwnPages and key ~= "shareNodes" then return false end
+    if addon == "VPSHub_Convenience" and ns.ConvenienceOwnPages then return false end
     -- 0.6.602: gathering settings live on the comfort settings page
-    if ns.GatherSettingsPage and (key:sub(1, 6) == "gather" or key:sub(1, 7) == "glimmer") then return false end
     local ML = ns.ModuleLoader
     if not (ML and ML.PartLoaded) then return true end
     return ML.PartLoaded(addon) and true or false
@@ -549,12 +544,12 @@ local AREA_CHILDREN = { insta = { "life" } }
 -- Paths to the summary pages: sections only show their own toggles; tooltip, map, notice, sound and
 -- sharing toggles are collected (0.6.112: notices and sharing no longer duplicated in the sections either)
 local LK = {
-    map = { "mapset", "Map and minimap settings" }, tips = { "tips", "Tooltip line settings" },
+    tips = { "tips", "Tooltip line settings" },
     toast = { "toasts", "Turn notifications on and off" }, share = { "share", "Sharing and privacy" },
     sound = { "sound", "Online sound and display" },
 }
 local AREA_LINKS = {
-    radar = { LK.map, LK.toast, LK.sound }, map = { LK.map }, deaths = { LK.map, LK.toast },
+    radar = { LK.toast, LK.sound }, deaths = { LK.toast },
     wants = { LK.tips, LK.toast }, crafting = { LK.tips, LK.toast }, bank = { LK.tips }, raid = { LK.tips },
     allies = { LK.tips, LK.share }, chat = { LK.tips, LK.sound }, groups = { LK.toast },
     chronicle = { LK.toast, LK.share }, polls = { LK.toast }, camp = { LK.toast, LK.share },
@@ -669,9 +664,7 @@ ns.SettingsAppendCard = appendCard
 ns.AddPageSettings("map", function(det, y)
     det.t, det.refreshers = det.t or {}, det.refreshers or {}
     local function upd() if ns.Map then ns.Map.UpdateWorldPins() end end
-    local function gupd() if ns.Gather then if ns.Gather.Refresh then ns.Gather.Refresh() else pcall(ns.Gather.DrawWorld) pcall(ns.Gather.DrawMinimap) end end end
     local function symUpd()
-        if ns.Gather and ns.Gather.Refresh then ns.Gather.Refresh() end
         if ns.Map then pcall(ns.Map.UpdateMinimap) pcall(ns.Map.UpdateWorldPins) end
     end
     local function xupd() symUpd() if ns.MapExtras then ns.MapExtras.Redraw() end end
@@ -713,31 +706,17 @@ ns.AddPageSettings("map", function(det, y)
         { "Death locations on the world map", "mapDeaths", "Guild skulls as an extra map layer", upd },
         { "Group searches at the dungeon entrance", "lfgPins", "Players looking for a group appear at the dungeon entrance", symUpd },
         { "Markers and notes", "mapMarkers", "Meeting points, warnings and notes on the world map and minimap", xupd, true },
-        { "Campfires on the map", "mapCamp", "Guild campfires on the world map and minimap", function() if ns.Map then pcall(ns.Map.UpdateWorldPins) pcall(ns.Map.UpdateMinimap) end end },
+        { "Campfires on the map", "mapCamp", "Guild campfires on the world map and minimap", function() if ns.Map then ns.Map.Refresh() end end },
         { "Targets also as TomTom waypoint", "tomtom", "Only with TomTom installed: VPS Hub targets also get a TomTom arrow", nil, true },
         { "Route targets with Shortest Path", "spfRoute", "Only with Shortest Path Forever installed: it plans the whole way (flights, boats, portals) to every VPS Hub target", nil, true },
     })
 
-    -- 0.6.595: gathering map lives in Oasis - Convenience: without that add-on the section is not shown at all
-    -- 0.6.690: its switches live only on the gathering tab (the old copy here was never shown)
-    if ns.Gather and ns.GatherSettingsPage then
-        head("Guild gathering map")
-        local go = K.Button(det, L["Gathering settings"], 300, 24, nil, function() ns.OpenSettingsTab(ns.GatherSettingsPage) end)
-        go:SetPoint("TOPLEFT", X, y)
-        y = y - 36
-    end
-
     head("Adjust icons")
     local function pct(v) return math.floor(v * 100 + 0.5) .. "%" end
     local SYM = {   -- { text, key, from, to, step, default, format }
-        { "Gathering nodes minimap: size", "gatherMiniScale", 0.6, 2, 0.05, 1 },
-        { "Gathering nodes minimap: opacity", "gatherMiniAlpha", 0.2, 1, 0.05, 1 },
-        { "Gathering nodes world map: size", "gatherWorldScale", 0.6, 2.5, 0.05, 1 },
-        { "Gathering nodes world map: opacity", "gatherWorldAlpha", 0.2, 1, 0.05, 1 },
         { "Guild dots minimap: size", "mmDotScale", 0.6, 2, 0.05, 1 },
         { "Guild dots minimap: opacity", "mmDotAlpha", 0.2, 1, 0.05, 1 },
         { "World map dots: size", "mapPinScale", 0.6, 2, 0.05, 1 },
-        { "Only show nodes from", "gatherMinCount", 1, 10, 1, 1, function(v) return (L["%d finds"]):format(v) end },
     }
     local syms = avail(SYM)
     for i, d in ipairs(syms) do
@@ -751,7 +730,6 @@ ns.AddPageSettings("map", function(det, y)
     end
     local reset = K.Button(det, L["Reset icons"], 226, 24, nil, function()
         for _, d in ipairs(SYM) do S()[d[2]] = nil end
-        S().gatherRingOff, S().gatherHide = nil, nil
         symUpd()
         for _, fn in ipairs(det.refreshers) do pcall(fn) end
         for _, t in ipairs(det.t) do if t.Refresh then pcall(t.Refresh, t) end end
@@ -759,16 +737,6 @@ ns.AddPageSettings("map", function(det, y)
     reset:SetPoint("TOPLEFT", X, y)
     y = y - 40
 
-    head("Send")
-    rowLabel(det, L["Send position every"], X, y)
-    det.mapInterval = K.Slider(det, det.tileW and math.min(160, det.tileW - 190) or 160, 5, 30, 1, function() return S().mapInterval or 8 end,
-        function(v) S().mapInterval = v if ns.Map then ns.Map.nextSend = nil end end,
-        function(v) return (L["%d sec"]):format(v) end)
-    det.mapInterval:SetPoint("TOPLEFT", X + 170, y + 2)
-    table.insert(det.refreshers, function() det.mapInterval:Refresh() end)
-    y = y - 30
-    note(det, L["Sending less often = less traffic, but the guild sees you move less smoothly."], X, y, det.tileW or 600, C.dim)
-    y = y - 22
     return y - 10
 end)
 
@@ -902,7 +870,7 @@ local function buildPages(f, scope)
             t.gear:SetScript("OnLeave", function(self) self.ic:SetVertexColor(C.dim[1], C.dim[2], C.dim[3]) GameTooltip:Hide() end)
             t.key = key
             -- Dashboard cannot be hidden: no toggle, click opens its settings
-            local fixed = key == "home"
+            local fixed = scope ~= nil or key == "home"
             if fixed then t.sw:Hide() t.gear:ClearAllPoints() t.gear:SetPoint("TOPRIGHT", -8, -9) end
             function t:Refresh()
                 local on = fixed or pageShown(key)
@@ -1761,7 +1729,7 @@ local function buildSound(f)
     f.noCompact = true
     if S().soundEntrance == nil then S().soundEntrance = true end
     if S().chatSounds == nil then S().chatSounds = true end
-    if S().entrancePopup == nil then S().entrancePopup = true end
+    if S().entrancePopup == nil then S().entrancePopup = false end
 
     -- simple sound picker: speaker (listen) + name, click opens the picker
     local function chip(parent, w, getKey, onPick, title)
@@ -2087,7 +2055,7 @@ end
 -- Map & sharing
 ------------------------------------------------------------------------
 -- 0.5.617: privacy - everything concerning yourself can be toggled in one place
-local PRIV_ON = { "shareDeaths", "shareNodes", "shareTrace", "shareInstPos", "sharePerf", "shareCombat", "rtShare", "rtTrack",
+local PRIV_ON = { "shareDeaths", "shareTrace", "sharePerf", "shareCombat", "rtShare", "rtTrack",
     "trackPlay", "scoutSeen", "wrShare", "lkShare", "profShareGear", "profShareQuests", "shareErrors", "campAuto", "cpProfCD",
     "chatSounds", "entrancePopup", "soundEntrance" }   -- 0.6.112: sound defaults (previously only set the section page)
 ns.Listen("DB_READY", function()
@@ -2097,7 +2065,7 @@ ns.Listen("DB_READY", function()
     -- once: privacy-friendly defaults for existing users too
     if not s.priv617 then
         s.priv617 = true
-        s.shareMap, s.shareRep, s.rareShare, s.cpRareShare = false, false, false, false
+        s.shareRep, s.rareShare, s.cpRareShare = false, false, false
         if s.vpsHubNet ~= true then s.vpsHubNet = nil end
     end
     -- 0.5.674: always send whisper reactions (toggle removed) - turn back on once
@@ -3000,18 +2968,10 @@ local GROUPS = {
     -- (gathering, world map, quests, interface, game chat, helpers) are tabs here instead of sidebar pages.
     { key = "start", text = "Quick start", icon = "home", tabs = { "quick" },
         desc = "The most important switches. Choose a topic or search for any setting." },
-    { key = "help", text = "Map & gathering", icon = "checklist", tabs = { "mapset", "gatherset", "worldmapset" },
-        desc = "Everything on the world map and minimap: guild members, herbs and ore, dungeons, trails." },
-    { key = "guild", text = "Guild & group", icon = "modules", tabs = { "guildtools", "socialtools" },
-        desc = "Guild chat, radar, groups, raids and what you share with the guild." },
-    { key = "comfort", text = "Quests & helpers", icon = "checklist", tabs = { "personaltools", "questset", "comfortset", "chatset" },
-        desc = "Personal helpers: quests, vendor and bags, repair, game chat and whispers." },
     { key = "look", text = "Look & controls", icon = "brush", tabs = { "look", "general", "uiset", "tips", "bar", "keys", "ownmedia" },
         desc = "Design, font, window, tooltips, bars and shortcuts." },
     { key = "notify", text = "Notices & sound", icon = "announce", tabs = { "toasts", "sound", "greet" },
         desc = "What you hear about, how it looks and sounds, and the greeting in guild chat." },
-    { key = "areas", text = "Modules & sidebar", icon = "modules", tabs = { "modules", "sidebar" },
-        desc = "Switch whole areas on or off and choose what the sidebar shows." },
     { key = "char", text = "Profile & privacy", icon = "profile", tabs = { "char", "lexport" },
         desc = "Link characters, control shared data and back up settings." },
     { key = "adv", text = "System", icon = "settings", tabs = { "status", "perf" },
@@ -3027,7 +2987,12 @@ for _, entry in ipairs({
     REFRESH[entry[1]] = refreshPages
     TABS[#TABS + 1] = { key = entry[1], text = entry[2] }
 end
-local HIDDEN_TABS = { lists = true, pages = true, share = true }   -- 0.6.659: share options live with their topics   -- still reachable (old links), but without its own tab
+local HELP_TABS = { questset = true, comfortset = true, chatset = true }
+local HIDDEN_TABS = {
+    lists = true, pages = true, share = true, mapset = true, worldmapset = true, modules = true, sidebar = true,
+    guildtools = true, socialtools = true, personaltools = true,
+    questset = true, comfortset = true, chatset = true,
+}   -- 0.6.659: share options live with their topics   -- still reachable (old links), but without its own tab
 local function tabText(key)
     for _, t in ipairs(TABS) do if t.key == key then return L[t.text] end end
     return key
@@ -3040,7 +3005,7 @@ local function groupTabs(g)
     -- 0.6.602: tabs an add-on shows on its own settings page (Comfort > Settings) stay out of here
     local away = ns.SETTINGS_ELSEWHERE or {}
     for _, k in ipairs(g.tabs) do if BUILD[k] and not away[k] and not (g.quiet and g.quiet[k] and not (page and page.tab == k)) and (k ~= "perf" or (ns.IsDev and ns.IsDev())) then out[#out + 1] = k end end   -- 0.6.523: performance only for developers
-    if g.key == "help" then
+    if g.key == "adv" then
         for _, t in ipairs(TABS) do if not known[t.key] and not away[t.key] and not HIDDEN_TABS[t.key] and BUILD[t.key] then out[#out + 1] = t.key end end
     end
     return out
@@ -3052,8 +3017,8 @@ end
 local function tabTop(g) return page and page.contentTop or -194 end
 local function setTab(key)
     if not page then return end
-    if key == "lists" then key = "mapset" elseif key == "pages" then key = "guildtools" end   -- old links to "Listen & Karte"
-    if not BUILD[key] then key = "quick" end
+    if key == "lists" or key == "mapset" or key == "worldmapset" then key = "general" elseif key == "pages" then key = "guildtools" end   -- old links to "Listen & Karte"
+    if not BUILD[key] or key == "modules" or key == "sidebar" then key = "general" end
     page.tab = key
     local g = groupOf(key)
     page.group = g.key
@@ -3179,6 +3144,11 @@ local function setTab(key)
 end
 -- Open settings on a specific tab (e.g. click on the logo)
 function ns.OpenSettingsTab(key)
+    if HELP_TABS[key] and BUILD[key] then
+        ns.gameHelpTab = key
+        ns.ShowPage("gamehelp")
+        return
+    end
     if ns.db then ns.db.settings.settingsTab = key end
     ns.ShowPage("settings")
     if page then setTab(key) end
@@ -3186,7 +3156,7 @@ end
 -- Open a section's settings (e.g. "map" from the bar under the world map); brings Oasis in front of the map
 function ns.OpenAreaSettings(area)
     -- Map toggles have their own tab since 0.5.995
-    if area == "map" then ns.OpenSettingsTab("mapset") if ns.VPSHubFront then ns.VPSHubFront() end return end
+    if not ns.PageVisible(area) or not ns.AreaHasSettings(area) then return end
     local tab = areaTab(area)
     ns.OpenSettingsTab(tab)
     local pf = page and page.tabs and page.tabs[tab]
@@ -3463,7 +3433,6 @@ local MAP_EL = {
     { key = "mapTrailsGuild", trail = { 112, -140, 170, -104 }, guild = true },
     { key = "mapCamp", icon = "Interface\\Icons\\Spell_Fire_Fire", x = 196, y = -76 },
     { key = "mapReveal", reveal = true },
-    { key = "minimapDots", mini = "dots" },
     { key = "mmCoords", mini = "coords" },
 }
 local PREVIEW_MAP = 1426   -- Dun Morogh
@@ -3647,11 +3616,9 @@ local function buildMapTab(f)
     f.onTileChange = function() f.mpv:Update() end
     local c, y = wideCard(f, 0, "map", L["Guild on the map"], L["What you share and what you see of the guild"])
     y = toggleList(f, {
-        { "Share position on the world map", "shareMap", "Guild map and minimap dots for others. Default: off", function() if ns.Radar and ns.Radar.SendHello then pcall(ns.Radar.SendHello) end end },
         { "Share where you died", "shareDeaths", "Skulls on the guild map (90 days)", nil, true },
         { "Announce campfires automatically", "campAuto", "When you light one, VPSHub shows the guild where it burns", nil, true },
         { "Names on the world map", "mapNames", nil, updPins },
-        { "Guild dots on the minimap", "minimapDots", nil, function() if ns.Map then ns.Map.UpdateMinimap() end end },
         { "Heatmap on the world map", "mapHeat", "Where the guild has been", updPins },
         { "Skulls on the map", "deathPins", "Where guild members died" },
     }, y)
@@ -3662,7 +3629,7 @@ local function buildMapTab(f)
         if ok and type(ny) == "number" then y = ny elseif not ok then ns.err(L["Setup"] .. " settings/mapset", ny) end
     end
     c:SetHeight(-y + 4)
-    local rb = resetButton(f, y - 16, function() if ns.Map then pcall(ns.Map.UpdateWorldPins) pcall(ns.Map.UpdateMinimap) end if ns.Gather and ns.Gather.Refresh then pcall(ns.Gather.Refresh) end f.mpv:Update() end)
+    local rb = resetButton(f, y - 16, function() if ns.Map then pcall(ns.Map.UpdateWorldPins) pcall(ns.Map.UpdateMinimap) end f.mpv:Update() end)
     if rb and rb.SetPoint then rb:ClearAllPoints() rb:SetPoint("TOPLEFT", 370, y - 16) end
 end
 local function refreshMapTab(f)
@@ -4085,6 +4052,58 @@ ns.RegisterPage({
         end
     end,
 })
+-- These builders already provide their own scrolling and sub-tabs.
+local helpOrder = { "questset", "comfortset", "chatset", "console", "macros", "talents" }
+local function helperExists(key)
+    if HELP_TABS[key] then return BUILD[key] ~= nil end
+    if key == "recommendedaddons" then return ns.PageVisible(key) end
+    local def = ns.PageDef(key)
+    return (key == "macros" or key == "talents" or key == "console") and def and def.build ~= nil
+end
+ns.RegisterPage({
+    key = "gamehelp", title = "Gameplay helpers", order = 8.5,
+    sub = "Options for quests, vendors, repair and game chat",
+    visible = function()
+        for _, key in ipairs(helpOrder) do if helperExists(key) then return true end end
+        return false
+    end,
+    build = function(p)
+        local items = {}
+        for _, key in ipairs(helpOrder) do
+            if helperExists(key) then
+                local text = HELP_TABS[key] and tabText(key) or L[ns.PageDef(key).title]
+                items[#items + 1] = { key = key, text = text }
+            end
+        end
+        p.views = {}
+        function p:ShowHelper(key)
+            if not helperExists(key) then key = items[1].key end
+            p.seg:Select(key)
+            local view = p.views[key]
+            if not view then
+                view = CreateFrame("Frame", nil, p)
+                view:SetPoint("TOPLEFT", 0, -35)
+                view:SetPoint("BOTTOMRIGHT")
+                p.views[key] = view
+                view:SetClipsChildren(true)
+                if HELP_TABS[key] then ns.BuildSettingsTab(key, view) else ns.PageDef(key).build(view) end
+            end
+            for k, other in pairs(p.views) do other:SetShown(k == key) end
+            if HELP_TABS[key] then
+                ns.RefreshSettingsTab(key, view)
+            else
+                local def = ns.PageDef(key)
+                if def.refresh then def.refresh(view) end
+            end
+            ns.gameHelpTab = key
+        end
+        p.seg = K.Segments(p, items, function(key) p:ShowHelper(key) end)
+        p.seg:SetPoint("TOPLEFT", 0, 0)
+        p.seg:Fit(p:GetWidth())
+    end,
+    refresh = function(p) p:ShowHelper(ns.gameHelpTab) end,
+})
+
 -- 0.5.733: after a resize (window size/scaling) re-measure the scroll areas - otherwise the old heights
 -- remain and the mouse wheel stops scrolling
 local function remeasureAll()
@@ -4092,7 +4111,7 @@ local function remeasureAll()
         if sc.Measure then pcall(sc.Measure) end
     end
 end
-ns.Settings = { SetTab = function(k) ns.ShowPage("settings") setTab(k) end, Remeasure = remeasureAll }
+ns.Settings = { SetTab = ns.OpenSettingsTab, Remeasure = remeasureAll }
 ns.Listen("BRAND", function() ns.RefreshPage("settings") end)
 
 -- Minimap counter: open tasks for me

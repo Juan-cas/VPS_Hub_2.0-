@@ -500,6 +500,7 @@ local function gzText(e)
     local n = ns.displayName(e.who or "")
     if e.kind == "level" then
         local lv = levelOf(e)
+        if lv and ns.CheerText then return ns.CheerText(e.who, lv) end   -- VPS: varied Spanish texts
         if lv == 60 then return (L["Grats on level 60, %s! Welcome to the endgame!"]):format(n) end
         if lv then return (L["Grats on level %d, %s!"]):format(lv, n) end
     elseif e.kind == "loot" and Chronicle.Item(e) then
@@ -1973,7 +1974,7 @@ ns.AddPageSettings("chronicle", function(det, y)
     local H = ns.SettingsHelpers
     local S, toggle, rowLabel = H.S, H.toggle, H.rowLabel
     local s = S()
-    if s.chrToastLevels == nil then s.chrToastLevels = true end
+    if s.chrToastLevels == nil then s.chrToastLevels = false end
     rowLabel(det, "|cffe8b44a" .. L["Personal"] .. "|r", 14, y)
     y = y - 28
     det.t[#det.t + 1] = toggle(det, 14, y, "Notify on others' level-ups", "chrToastLevels", "Off: no more notices when someone reaches a level - boss notices stay", nil, 600)

@@ -1092,7 +1092,7 @@ ns.Listen("ROSTER", function()
     memo = nil
     Admin.ApplyBrand()
     for _, rec in pairs(pendingNotes) do announce(rec) end
-end)
+end, "Guild permissions")
 ns.Listen("LOGIN", function()
     Admin.ApplyBrand(true)
     ns.On("PLAYER_GUILD_UPDATE", function() memo = nil Admin.ApplyBrand() end)
@@ -1140,10 +1140,12 @@ local TABS = {
     { key = "start", text = "Start" },
     { key = "overview", text = "Members" },
     { key = "members", text = "Guild care" },
+    { key = "recruit", text = "Recruitment" },
     { key = "notices", text = "Announcements" },
     { key = "events", text = "Events" },
     { key = "raidtools", text = "Raid" },
-    { key = "ochat", text = "Officer chat" },   -- only visible with officer chat permission
+    { key = "ochat", text = "Officer chat" },
+    { key = "purge", text = "Inactive purge" },   -- only visible with officer chat permission
     { key = "modules", text = "Sections" },
     { key = "rights", text = "Permissions" },
     { key = "tools", text = "Log" },
@@ -1154,9 +1156,10 @@ local TABS = {
 local GROUPS = {
     { key = "g_today", text = "Today", kids = { "today", "start" } },
     { key = "g_members", text = "Members", kids = { "overview", "members" }, sub = { overview = "List", members = "Guild care" } },
+    { key = "g_recruit", text = "Recruitment", kids = { "recruit" } },
     { key = "g_news", text = "Announce", kids = { "notices", "events", "media" } },
     { key = "g_raid", text = "Raid", kids = { "raidtools" } },
-    { key = "g_off", text = "Officers", kids = { "ochat", "decide" }, sub = { decide = "Vote" } },
+    { key = "g_off", text = "Officers", kids = { "ochat", "purge", "decide" }, sub = { decide = "Vote", purge = "Inactive purge" } },
     { key = "g_set", text = "Settings", kids = { "modules", "rights", "tools" } },
 }
 local GROUP_OF = {}
@@ -1480,22 +1483,6 @@ local function buildOverview(f)
         r.act:SetPoint("RIGHT", -4, 0)
         r.act:HookScript("OnEnter", function(self) K.ShowTip(self, { L["Actions"], L["Change rank, promote, demote and more"] }) end)
         r.act:HookScript("OnLeave", function() GameTooltip:Hide() end)
-        r.map = CreateFrame("Button", nil, r)
-        r.map:SetSize(18, 18)
-        r.map:SetPoint("RIGHT", -36, 0)
-        r.map.icon = K.Glyph(r.map, 14, ns.ICONS.map, C.muted)
-        r.map.icon:SetPoint("CENTER")
-        r.map:SetScript("OnEnter", function(self)
-            self.icon:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
-            local m = r.item and r.item.m
-            local exact = m and ns.Map and ns.Map.PosOf and ns.Map.PosOf(m.name, m.aname)
-            K.ShowTip(self, { L["Show on map"], exact and L["Exact position (shared via VPS Hub)"] or ((m and m.zone ~= "" and m.zone or "?") .. "  |cff888888(" .. L["zone only"] .. ")|r") })
-        end)
-        r.map:SetScript("OnLeave", function(self) self.icon:SetVertexColor(C.muted[1], C.muted[2], C.muted[3]) GameTooltip:Hide() end)
-        r.map:SetScript("OnClick", function()
-            local m = r.item and r.item.m
-            if m and ns.Map and ns.Map.ShowMember then ns.Map.ShowMember(m.name, m.zone, m.aname) end
-        end)
         r:SetScript("OnSizeChanged", function(self, w) layoutCols(self, self.cols, w) end)
         layoutCols(r, r.cols, l:GetWidth())
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -1534,7 +1521,6 @@ local function buildOverview(f)
         local oTag = (canO and (m.onote or "") ~= "") and "|cffff7a5cO|r  " or ""
         r.cols.note:SetText(oTag .. table.concat(parts, "  ·  "))
         r:SetAlpha(m.online and 1 or 0.55)
-        r.map:SetShown(m.online and ns.Map ~= nil and not ns.isMe(m.name))
         if it.v then
             r.cols.ver:SetText((it.old and (K.hex(C.amber) .. it.v .. "  " .. L["old"]) or (K.hex(C.mint) .. it.v)) .. "|r")
         else
@@ -2949,7 +2935,9 @@ function Admin.UpdateOchatTab()
 end
 
 local OFFICER_GROUPS = {
-    members = { "inactive", "promo", "history", "formers", "recruits", "ads", "bans", "sndmute" },
+    members = { "promo", "history", "formers", "recruits", "bans", "sndmute" },
+    purge = { "inactive", "protected", "psettings" },
+    recruit = { "ads", "find", "rstats" },
     raidtools = { "attend", "gear" },
     tools = { "audit", "suspect", "export" },   -- Crest tab removed
 }
@@ -2983,7 +2971,7 @@ local START_CARDS = {
     { tab = "notices", icon = "announce", title = "Write an announcement", desc = "A message to everyone with VPS Hub - with notice and sound." },
     { tab = "events", icon = "polls", title = "Create event", desc = "Add a raid, guild night or event, visible to everyone." },
     { tab = "overview", icon = "radar", title = "View members", desc = "Who is in the guild, which rank, who has an old VPS Hub." },
-    { tab = "members", sub = "inactive", icon = "deaths", title = "Find inactive members", desc = "Who has been offline for long - clean up with one click." },
+    { tab = "purge", sub = "inactive", icon = "deaths", title = "Find inactive members", desc = "Who has been offline for long - clean up with one click." },
     { tab = "members", sub = "promo", icon = "badges", title = "Promote", desc = "Suggestions for who has earned a higher rank." },
     { tab = "raidtools", icon = "raid", title = "Review raids", desc = "Keep an eye on attendance and guild gear." },
     { tab = "modules", icon = "modules", title = "Enable areas", desc = "Which pages the guild sees - and from which rank." },
@@ -3094,6 +3082,24 @@ for k, h in pairs(HELP_EXTRA) do HELP[k] = h end
 function Admin.SetTab(key)
     if not page or not BUILD[key] then return end
     page.tab = key
+    if ns.IsNew and ns.IsNew(key) then
+        ns.MarkSeen(key)
+        local function untag(seg)
+            for _, b in ipairs((seg and seg.buttons) or {}) do
+                local t = b.label and b.label:GetText()
+                if t and t:find("<new>", 1, true) then b.label:SetText((t:gsub("%s*|cffffd24a<new>|r", ""))) end
+                if b.key == key or b.key == "g_" .. key then end
+            end
+            if seg and seg.Fit then seg:Fit(page:GetWidth()) end
+        end
+        local g = GROUP_OF[key]
+        if key == "recruit" then untag(page.seg) end
+        if g and page.subs and page.subs[g.key] then
+            for _, b in ipairs(page.subs[g.key].buttons or {}) do
+                if b.key == key and b.label then b.label:SetText((b.label:GetText() or ""):gsub("%s*|cffffd24a<new>|r", "")) end
+            end
+        end
+    end
     local g = GROUP_OF[key]
     if g then
         page.lastKid[g.key] = key
@@ -3122,9 +3128,9 @@ function Admin.SetTab(key)
 end
 
 ns.RegisterPage({
-    key = "admin", title = "Guild leadership", order = 9, topbar = true,
+    key = "admin", title = "Guild leadership", order = 9,
     sub = "Hub for the Guild Master and officers – applies to the whole guild",
-    visible = function() return true end,   -- visible to everyone, locked without permission (see lockPage)
+    visible = Admin.CanManage,
     build = function(p)
         page = p
         draft = copyCfg(Admin.Cfg())
@@ -3147,7 +3153,7 @@ ns.RegisterPage({
             end
         end
         local items = {}
-        for _, g in ipairs(p.groups) do items[#items + 1] = { key = g.key, text = L[g.text] } end
+        for _, g in ipairs(p.groups) do items[#items + 1] = { key = g.key, text = L[g.text] .. ((g.key == "g_recruit" and ns.IsNew and ns.IsNew("recruit")) and (" " .. ns.NEW_TAG) or "") } end
         p.seg = K.Segments(p, items, function(gk)
             for _, g in ipairs(p.groups) do
                 if g.key == gk then
@@ -3164,7 +3170,7 @@ ns.RegisterPage({
         for _, g in ipairs(p.groups) do
             if #g.kids > 1 then
                 local si = {}
-                for _, k in ipairs(g.kids) do si[#si + 1] = { key = k, text = L[(g.sub and g.sub[k]) or textOf[k] or k] } end
+                for _, k in ipairs(g.kids) do si[#si + 1] = { key = k, text = L[(g.sub and g.sub[k]) or textOf[k] or k] .. ((ns.IsNew and ns.IsNew(k)) and (" " .. ns.NEW_TAG) or "") } end
                 local s = K.Segments(p, si, function(k) Admin.SetTab(k) end, nil, { size = 12, pad = 18 })
                 s:SetPoint("TOPLEFT", 0, -34)
                 s:Hide()

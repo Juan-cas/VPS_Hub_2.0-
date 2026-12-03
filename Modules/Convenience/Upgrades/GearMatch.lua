@@ -95,6 +95,7 @@ end
 -- state (before all functions that use it)
 local lastHash, lastSent, sendPending = nil, 0, false
 local myCache, myCacheT = nil, -100
+local gearRevision = 0
 local gainCache = {}
 local tipCache = {}
 local recalcPending = false
@@ -170,12 +171,16 @@ end
 ------------------------------------------------------------------------
 -- read own data
 ------------------------------------------------------------------------
-local function tradableIn(bags, out, seen)
+local function tradableIn(bags, out, seen, checkpoint, inspected)
     if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return end
     for _, bag in ipairs(bags) do
         local okN, n = pcall(C_Container.GetContainerNumSlots, bag)
         for slot = 1, ((okN and tonumber(n)) or 0) do
-            local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+            if checkpoint then checkpoint("GearMatch.bagSlot") end
+            local stored = inspected and inspected[bag * 1000 + slot]
+            local ok, info
+            if stored ~= nil then ok, info = true, stored
+            else ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot) end
             if ok and type(info) == "table" and info.hyperlink and not ns.safe(info.isBound) then
                 local link = ns.safe(info.hyperlink)
                 local loc = link and equipLoc(link)
@@ -189,12 +194,14 @@ local function tradableIn(bags, out, seen)
     end
 end
 -- best rating per storage key from ALL wearable pieces (incl. soulbound) by own role
-local function bestIn(bags, best, role, cls, lvl)
+local function bestIn(bags, best, role, cls, lvl, checkpoint, inspected)
     if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) or not UP() then return end
     for _, bag in ipairs(bags) do
         local okN, n = pcall(C_Container.GetContainerNumSlots, bag)
         for slot = 1, ((okN and tonumber(n)) or 0) do
+            if checkpoint then checkpoint("GearMatch.bagSlot") end
             local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+            if inspected then inspected[bag * 1000 + slot] = ok and info or false end
             local link = ok and type(info) == "table" and ns.safe(info.hyperlink) or nil
             local loc = link and equipLoc(link)
             local slots = loc and UP().SLOTS[loc]
@@ -241,9 +248,10 @@ function GM.ScanBank()
     end
 end
 
-local function myGear(role)
+local function myGear(role, checkpoint)
     local parts, h2 = {}, false
     for _, s in ipairs(GEAR_SLOTS) do
+        if checkpoint then checkpoint("GearMatch.equipped") end
         local ok, l = pcall(GetInventoryItemLink, "player", s)
         l = ok and ns.safe(l) or nil
         if l then
@@ -261,16 +269,19 @@ local function myGear(role)
 end
 
 -- own record (live, briefly cached)
-function GM.MyRecord(force)
+function GM.MyRecord(force, checkpoint)
     if not force and myCache and GetTime() - myCacheT < 2 then return myCache end
     if not UP() or not ns.me() then return nil end
     local _, cls = UnitClass("player")
     local role = UP().Role()
-    local g, h2 = myGear(role)
+    local revision = gearRevision
+    local g, h2 = myGear(role, checkpoint)
     -- best stored pieces (bags + remembered bank, same role)
     local lvl = tonumber(ns.safe(UnitLevel("player"))) or 1
     local best = {}
-    pcall(bestIn, bagIds(), best, role, cls, lvl)
+    local inspected = checkpoint and {}
+    if checkpoint then bestIn(bagIds(), best, role, cls, lvl, checkpoint, inspected)
+    else pcall(bestIn, bagIds(), best, role, cls, lvl) end
     local bb = ns.db.gmBankBest and ns.db.gmBankBest[ns.me()]
     if type(bb) == "table" and bb.role == role then
         for s, v in tostring(bb.gb or ""):gmatch("(%d+)=([%-%d%.]+)") do
@@ -280,11 +291,12 @@ function GM.MyRecord(force)
     end
     local items, seen = {}, {}
     if shareOn() then
-        tradableIn(bagIds(), items, seen)
+        tradableIn(bagIds(), items, seen, checkpoint, inspected)
         for k in tostring(bankStore()[ns.me()] or ""):gmatch("[^,]+") do
             if not seen[k] and #items < MAX_ITEMS then seen[k] = true items[#items + 1] = k end
         end
     end
+    if checkpoint and (revision ~= gearRevision or role ~= UP().Role()) then return nil end
     myCache = { id = ns.me(), by = ns.me(), cls = cls, lvl = ns.safe(UnitLevel("player")) or 1, role = role,
         g = g, h2 = h2 or 0, gb = packBest(best), it = table.concat(items, ",") }
     myCacheT = GetTime()
@@ -294,17 +306,17 @@ end
 ------------------------------------------------------------------------
 -- share (throttled, only on change)
 ------------------------------------------------------------------------
-local function doShare(force)
+local function doShare(force, checkpoint)
     sendPending = false
     if ns.inCombat() or not IsInGuild() then return end
-    local r = GM.MyRecord(true)
+    local r = GM.MyRecord(force, checkpoint)
     if not r then return end
     local h = table.concat({ r.cls or "", r.lvl or 0, r.role or "", r.g or "", r.h2 or 0, r.gb or "", r.it or "" }, "|")
     if h == lastHash and not force then return end
     local wait = SEND_GAP - (GetTime() - lastSent)
     if wait > 0 then
         sendPending = true
-        ns.After(wait + 0.5, function() doShare(force) end)
+        ns.After(wait + 0.5, function() ns.RunWork("GearMatch.share", function(tick) doShare(force, tick) end) end, "GearMatch: throttled share")
         return
     end
     lastHash, lastSent = h, GetTime()
@@ -319,7 +331,7 @@ end
 function GM.Share(force)
     if sendPending and not force then return end
     sendPending = true
-    ns.After(force and (math.random(20, 90) / 10) or 5, function() pcall(doShare, force) end)
+    ns.After(force and (math.random(20, 90) / 10) or 5, function() ns.RunWork("GearMatch.share", function(tick) doShare(force, tick) end) end, "GearMatch: scheduled share")
 end
 
 Comm.On("GMS", function(sender, _, recStr)
@@ -370,6 +382,7 @@ function GM.Gain(key, rec)
     if not rec or not key or not UP() then return nil end
     local ck = key .. "@" .. tostring(rec.id) .. "@" .. tostring(rec.u or 0) .. "@" .. tostring(rec.g or "") .. "@" .. tostring(rec.gb or "") .. "@" .. tostring(rec.lvl or "")
         .. ((rec.demo or rec._demoPair) and "@d" or "")
+    ck = ck .. "@" .. tostring(rec.role) .. "@" .. tostring(rec.cls) .. "@" .. tostring(rec.h2)
     local c = gainCache[ck]
     if c ~= nil then return c or nil end
     local link = linkOf(key)
@@ -450,13 +463,14 @@ function GM.Others()
 end
 
 -- guild bank: wearable pieces (always tradeable)
-local function bankKeys()
+local function bankKeys(checkpoint)
     local out = {}
     local B = ns.GuildBank
     if not (B and B.AllItems) then return out end
     local ok, list = pcall(B.AllItems)
     if not ok or type(list) ~= "table" then return out end
     for _, e in ipairs(list) do
+        if checkpoint then checkpoint("GearMatch.bank") end
         local key = e.id and tostring(e.id)
         local loc = key and equipLoc(linkOf(key))
         if loc and UP() and UP().SLOTS[loc] then out[#out + 1] = key end
@@ -465,12 +479,13 @@ local function bankKeys()
 end
 
 -- view 1: what in the guild (others + guild bank) is an upgrade for me?
-function GM.ForMe()
-    local me = GM.MyRecord()
+function GM.ForMe(checkpoint)
+    local me = GM.MyRecord(false, checkpoint)
     local out = {}
     if not me then return out end
     for _, r in ipairs(GM.Others()) do
         for key in tostring(r.it or ""):gmatch("[^,]+") do
+            if checkpoint then checkpoint("GearMatch.gain") end
             local pct
             if r.demo then
                 local tmp = { id = me.id, cls = me.cls, lvl = me.lvl, role = me.role, g = me.g, gb = me.gb, h2 = me.h2, u = me.u, _demoPair = true }
@@ -481,7 +496,8 @@ function GM.ForMe()
             if pct then out[#out + 1] = { key = key, owner = r.id, pct = pct, demo = r.demo } end
         end
     end
-    for _, key in ipairs(bankKeys()) do
+    for _, key in ipairs(bankKeys(checkpoint)) do
+        if checkpoint then checkpoint("GearMatch.gain") end
         local pct = GM.Gain(key, me)
         if pct then out[#out + 1] = { key = key, owner = GB_OWNER, pct = pct, bank = true } end
     end
@@ -565,11 +581,14 @@ local function seenStore()
     ns.db.gmSeen = ns.db.gmSeen or {}
     return ns.db.gmSeen
 end
-function GM.CheckNew()
+function GM.CheckNew(checkpoint)
     if S().gmToastOff then return end
     local seen = seenStore()
     local fresh = {}
-    for _, e in ipairs(GM.ForMe()) do
+    local revision = gearRevision
+    local offers = GM.ForMe(checkpoint)
+    if revision ~= gearRevision or not IsInGuild() then return end
+    for _, e in ipairs(offers) do
         if not e.demo then
             local k = e.owner .. ":" .. e.key
             if not seen[k] then
@@ -595,9 +614,11 @@ local function recalcSoon()
     ns.After(3, function()
         recalcPending = false
         wipe(tipCache)
-        pcall(GM.CheckNew)
-        ns.RefreshPage("gearmatch")
-    end)
+        ns.RunWork("GearMatch.notice", function(tick)
+            GM.CheckNew(tick)
+            ns.RefreshPage("gearmatch")
+        end)
+    end, "GearMatch: coalesce incoming offers")
 end
 
 ns.Listen("STORE", function(coll, rec)
@@ -635,6 +656,7 @@ end
 -- events
 ------------------------------------------------------------------------
 local function changed()
+    gearRevision = gearRevision + 1
     myCache = nil
     GM.Share(false)
 end
@@ -1037,7 +1059,7 @@ if ns.AddPageSettings then
             y = y - 44
         end
         tog("Share tradable gear with the guild", "Bags and bank (non-soulbound items only) - others see what helps them", "gmShareOff", true,
-            function() myCache = nil GM.Share(true) end)
+            function() gearRevision = gearRevision + 1 myCache = nil GM.Share(true) end)
         tog("Notify me about new upgrades", "At most once per item", "gmToastOff", true)
         tog("'Upgrade for' line in item tooltips", "Shows who in the guild an item is an upgrade for", "gmTipOff", true)
         local lbl = K.Text(det, 13, C.text)

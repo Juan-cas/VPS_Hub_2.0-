@@ -49,9 +49,12 @@ end
 ------------------------------------------------------------------------
 -- Encoding: fields separated by ^, special characters as %XX
 ------------------------------------------------------------------------
+-- 2026-12-02: fixed escape alphabet, identical uppercase hex.
+local escapes={}
+for c in ("%^\n|;=,:"):gmatch(".") do escapes[c]=("%%%02X"):format(c:byte()) end
 local function esc(s)
     s = tostring(s == nil and "" or s)
-    return (s:gsub("[%%%^\n|;=,:]", function(c) return ("%%%02X"):format(c:byte()) end))
+    return (s:gsub("[%%%^\n|;=,:]", escapes))
 end
 local function unesc(s)
     return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
@@ -75,7 +78,41 @@ end
 -- Send queue with throttle (Blizzard allows about 10 messages
 -- in a row, then ~1 per second per prefix)
 ------------------------------------------------------------------------
-local queue = {}
+-- VPS Hub 2.4.0-beta.1, 2026-12-02. One linked FIFO node per logical message.
+local urgent, normal, background, keyed = {}, {}, {}, {}
+local queued, scheduled = 0, false
+local stats = {}
+local function count(k,n)
+    stats[k]=(stats[k] or 0)+(n or 1)
+end
+local function measure(k,t)
+    if not t then return end
+    local ms=math.max(0,debugprofilestop()-t)
+    count(k.."Ms",ms)
+    stats[k.."Max"]=math.max(stats[k.."Max"] or 0,ms)
+    if ms>2 then count(k.."Over2") end
+end
+Comm.encodeRecord=function(record)
+    if not ns.prof then return RULES.Encode(record) end
+    local t=debugprofilestop()
+    local value=RULES.Encode(record)
+    measure("encode",t)
+    return value
+end
+local function unlink(m)
+    local q=m.q
+    if m.prev then m.prev.next=m.next else q.first=m.next end
+    if m.next then m.next.prev=m.prev else q.last=m.prev end
+    queued=queued-m.left
+    if m.key then keyed[m.key]=nil end
+end
+-- 2.4.0-beta.2, 2026-12-02. Queue admission is not delivery.
+local function discard(m)
+    if m.job then m.job.failed=true end
+    count("discarded",m.left)
+    Comm.dropped=(Comm.dropped or 0)+1
+    unlink(m)
+end
 local MAXTOK, REGEN = 8, 1.05
 local tokens = {}
 for _, p in ipairs(PREFIXES) do tokens[p] = MAXTOK end
@@ -114,26 +151,48 @@ local function channelOk(ch)
     return true
 end
 
+local function permitted(m)
+    if m.job then
+        if m.job.failed or not m.job.guild or m.job.guild~=ns.safe((GetGuildInfo("player"))) then return false end
+        if m.final and m.job.privileged then
+            local role=ns.Admin and ns.Admin.RoleOf and ns.Admin.RoleOf(m.job.target)
+            if not ns.isOfficer() or (not m.job.broadcast and role~="lead" and role~="officer") then return false end
+        end
+    end
+    if m.ch~="OFFICER" then return true end
+    if not m.guild or not ns.isOfficer() then return false end
+    if C_GuildInfo and C_GuildInfo.IsGuildOfficer and not C_GuildInfo.IsGuildOfficer() then return false end
+    if m.job and not m.job.broadcast then
+        local role=ns.Admin and ns.Admin.RoleOf and ns.Admin.RoleOf(m.job.target)
+        return role=="lead" or role=="officer"
+    end
+    return true
+end
+local ahead=0
 local function pump()
-    if #queue == 0 then return end   -- 0.5.722: nothing to send -> no token accounting (the next one catches up, capped)
+    if queued == 0 then return end   -- 0.5.722: nothing to send -> no token accounting (the next one catches up, capped)
     local now = GetTime()
     for p, t in pairs(tokens) do tokens[p] = math.min(MAXTOK, t + (now - lastRegen) / REGEN) end
     gTok = math.min(G_MAX, gTok + (now - lastRegen) / G_REGEN)
     lastRegen = now
-    if now < pausedUntil or #queue == 0 then return end
-    while #queue > 0 do
+    if now < pausedUntil or queued == 0 then return end
+    for attempt=1,16 do
+        if queued==0 then return end
         -- take the prefix with the most free tokens
         local pfx, best = nil, 0
         for _, p in ipairs(PREFIXES) do if tokens[p] > best then pfx, best = p, tokens[p] end end
         if not pfx or best < 1 or gTok < 1 then return end
-        local m = table.remove(queue, 1)
-        if channelOk(m.ch) then
-            local ok, r = pcall(C_ChatInfo.SendAddonMessage, pfx, m.text, m.ch, m.target)
+        local m = urgent.first or normal.first or background.first
+        if background.first and ahead>=24 then m=background.first end
+        local packet=m.group and m.group[m.idx] or m.text
+        if permitted(m) and channelOk(m.ch) and (not m.guild or m.guild==ns.safe((GetGuildInfo("player")))) then
+            local ok, r = pcall(C_ChatInfo.SendAddonMessage, pfx, packet, m.ch, m.target)
             Comm.lastResult = ok and tostring(r) or ("Fehler: " .. tostring(r))
             if not ok or (type(r) == "number" and r ~= 0) or r == false then
                 -- throttled or rejected: back to the front, wait briefly
                 m.tries = (m.tries or 0) + 1
-                if m.tries < 5 then table.insert(queue, 1, m) end
+                count("retry")
+                if m.tries >= 5 then discard(m) end
                 tokens[pfx] = 0
                 gTok = 0
                 pausedUntil = now + 2
@@ -143,6 +202,18 @@ local function pump()
             tokens[pfx] = tokens[pfx] - 1
             gTok = gTok - 1
             Comm.sent = Comm.sent + 1
+            count("txBytes",#packet)
+            if ns.prof and ns.prof.count then ns.prof.count("comm.txBytes", #packet) end
+            ahead=(m.q~=background and background.first) and ahead+1 or 0
+            m.tries=nil
+            if m.left==1 then
+                unlink(m)
+                if m.final and m.job then Comm.MarkPeer(m.job.target,"o") end
+            else
+                m.group[m.idx]=nil
+                m.idx,m.left,queued=m.idx+1,m.left-1,queued-1
+            end
+        else discard(m)
         end
     end
 end
@@ -154,63 +225,70 @@ end)
 -- Upper limit: if many answer sync requests at once, the queue would otherwise grow to thousands.
 -- Then the oldest sync packets (UB) are dropped - the receiver fetches them at the next sync.
 local QUEUE_MAX = 1200
-local function dropAt(i)
-    local group = queue[i] and queue[i].group
-    if not group then table.remove(queue, i) return end
-    for j = #queue, 1, -1 do if queue[j].group == group then table.remove(queue, j) end end
+local function wake()
+    scheduled=false
+    local ok,e=pcall(pump)
+    if not ok then ns.err("Comm",e) end
 end
-local function trimQueue()
-    if #queue <= QUEUE_MAX then return end
-    local i = 1
-    while #queue > QUEUE_MAX and i <= #queue do
-        if queue[i].bulk then dropAt(i) else i = i + 1 end
+local function enqueue(ch,target,text,prio,key,bulk,group,opts)
+    local guild=(ch=="GUILD" or ch=="OFFICER") and GetGuildInfo and ns.safe((GetGuildInfo("player")))
+    local old=key and keyed[key]
+    if old and old.guild~=guild then discard(old) old=nil end
+    if old then old.text=text count("replaced") return true end
+    local q=prio and urgent or bulk and background or normal
+    local m={job=opts.job,final=opts.final,guild=guild,q=q,prev=q.last,ch=ch,target=target,text=text,key=key,group=group,idx=1,left=group and #group or 1}
+    if q.last then q.last.next=m else q.first=m end
+    q.last=m
+    if key then keyed[key]=m end
+    queued=queued+m.left
+    while queued>QUEUE_MAX and background.first do
+        local victim=background.first
+        if victim.idx>1 then victim=victim.next end
+        if not victim then break end
+        discard(victim)
+        if victim==m then return false end
     end
-    while #queue > QUEUE_MAX * 1.5 do dropAt(#queue) end
-    Comm.dropped = (Comm.dropped or 0) + 1
-end
-local function enqueue(ch, target, text, prio, key, bulk, group)
-    if key then
-        for i = 1, #queue do
-            if queue[i].key == key then queue[i].text = text return end
-        end
+    while queued>QUEUE_MAX*1.5 do
+        local victim=normal.last or urgent.last or background.last
+        discard(victim)
+        if victim==m then return false end
     end
-    local m = { ch = ch, target = target, text = text, key = key, bulk = bulk, prio = prio, group = group }
-    if prio then
-        -- behind the already waiting priority messages (parts stay in order)
-        local pos = 1
-        while queue[pos] and queue[pos].prio do pos = pos + 1 end
-        table.insert(queue, pos, m)
-        -- urgent message: send immediately instead of waiting for the next tick (0.25 s)
-        if not group then C_Timer.After(0, function() pcall(pump) end) end
-    elseif bulk then
-        queue[#queue + 1] = m
-    else
-        -- 0.5.788: normal (live) messages BEFORE the sync packets (bulk) - otherwise e.g. online/level-up/loot messages waited
-        -- behind up to 400 sync packets and arrived minutes late. Order: urgent > normal > sync.
-        local pos = #queue + 1
-        for i = 1, #queue do
-            if queue[i].bulk and not queue[i].prio then pos = i break end
-        end
-        table.insert(queue, pos, m)
-    end
-    if not group then trimQueue() end
+    stats.peak=math.max(stats.peak or 0,queued)
+    if prio and not scheduled then scheduled=true C_Timer.After(0,wake) end
+    return true
 end
 
--- Comm.Send("GUILD", nil, "TYPE", field1, field2, ...) ; opts: Comm.SendEx
+local sendFields = {}
 function Comm.SendEx(opts, msgType, ...)
     local ch, target = opts.ch, opts.target
-    if not ch then return end
+    if not ch then return false end
     local n = select("#", ...)
-    local fields = { msgType }
-    for i = 1, n do fields[#fields + 1] = esc((select(i, ...))) end
-    local raw = table.concat(fields, "^")
+    -- Keep exceptional inputs on independent storage. Public callers may
+    -- supply tables with __tostring, which can re-enter SendEx.
+    local fields = n <= 128 and type(msgType) == "string" and sendFields or {}
+    local formatting = ns.prof and debugprofilestop()
+    for i=1,n do
+        local kind = type((select(i, ...)))
+        if kind ~= "string" and kind ~= "number" and kind ~= "boolean" and kind ~= "nil" then
+            fields = {}
+            break
+        end
+    end
+    fields[1] = msgType
+    for i = 1, n do fields[i + 1] = esc((select(i, ...))) end
+    local raw = table.concat(fields, "^", 1, n + 1)
+    if fields == sendFields then for i = 1, n + 1 do fields[i] = nil end end
+    if formatting and ns.prof and ns.prof.detail then ns.prof.detail("comm.send.format", debugprofilestop()-formatting) end
     if #raw > LIMITS.message then
         ns.err("Comm", L["Message too large; not sent."])
         return false
     end
+    local t=ns.prof and debugprofilestop()
     local payload = zip(raw)
+    measure("zip",t)
+    if t and ns.prof and ns.prof.detail then ns.prof.detail("comm.send.compress", debugprofilestop()-t) end
     if #payload <= 245 then
-        enqueue(ch, target, "!" .. payload, opts.prio, opts.key, opts.bulk)
+        return enqueue(ch, target, "!" .. payload, opts.prio, opts.key, opts.bulk,nil,opts)
     else
         msgCounter = (msgCounter + 1) % 1000
         local mid = ("%03d"):format(msgCounter)
@@ -219,18 +297,16 @@ function Comm.SendEx(opts, msgType, ...)
         local total = math.ceil(#payload / size)
         for i = 1, total do
             local chunk = payload:sub((i - 1) * size + 1, i * size)
-            enqueue(ch, target, ("#%s:%d:%d:"):format(mid, i, total) .. chunk, opts.prio, nil, opts.bulk, group)
+            group[i]=("#%s:%d:%d:"):format(mid,i,total)..chunk
         end
-        if opts.prio then C_Timer.After(0, function() pcall(pump) end) end
+        return enqueue(ch,target,nil,opts.prio,nil,opts.bulk,group,opts)
     end
-    trimQueue()
-    return true
 end
 function Comm.Send(ch, target, msgType, ...)
-    Comm.SendEx({ ch = ch, target = target }, msgType, ...)
+    return Comm.SendEx({ ch = ch, target = target }, msgType, ...)
 end
 function Comm.Guild(msgType, ...)
-    if IsInGuild() then Comm.SendEx({ ch = "GUILD", prio = Comm.URGENT and Comm.URGENT[msgType] }, msgType, ...) end
+    if IsInGuild() then return Comm.SendEx({ ch = "GUILD", prio = Comm.URGENT and Comm.URGENT[msgType] }, msgType, ...) end
 end
 -- Whisper target: WoW Forever delivers senders as "First Last-Realm", but whispering goes
 -- to the full character, own realm can be omitted
@@ -250,9 +326,9 @@ Comm.whoKey = whoKey
 -- like Whisper, but marked as a droppable sync packet (may be dropped when the queue is full)
 function Comm.WhisperBulk(target, msgType, ...)
     if IsInGuild() then
-        Comm.SendEx({ ch = "GUILD", bulk = true }, "W", whoKey(target), msgType, ...)
+        return Comm.SendEx({ ch = "GUILD", bulk = true }, "W", whoKey(target), msgType, ...)
     else
-        Comm.SendEx({ ch = "WHISPER", target = Comm.WhisperName(target), bulk = true }, msgType, ...)
+        return Comm.SendEx({ ch = "WHISPER", target = Comm.WhisperName(target), bulk = true }, msgType, ...)
     end
 end
 -- time-critical messages (groups) ahead of everything else in the queue
@@ -273,6 +349,17 @@ local function viaGroup(target)
 end
 Comm.ViaGroup = viaGroup
 function Comm.Whisper(target, msgType, ...)
+    if msgType == "DIGREQ" and ns.prof and target then
+        local p = ns.prof
+        p.digestRequests = p.digestRequests or {}
+        local collection = (...)
+        local key = whoKey(target) .. "|" .. tostring(collection)
+        if not p.digestRequests[key] then
+            p.digestKeys = (p.digestKeys or 0) + 1
+            if p.digestKeys > 128 then p.digestRequests, p.digestKeys = {}, 1 end
+        end
+        p.digestRequests[key] = GetTime()
+    end
     local gch = viaGroup(target)
     if gch then
         Comm.SendEx({ ch = gch, prio = URGENT[msgType] }, "W", whoKey(target), msgType, ...)
@@ -295,12 +382,20 @@ function Comm.Whisper(target, msgType, ...)
         end
     end
 end
+-- Only from Radar's validated, same-guild reply path.
+function Comm.ReplyGuildProfile(target, profile, hash, encoded)
+    if not IsInGuild() then return end
+    local address = whoKey(target)
+    local opts = { ch = "GUILD" }
+    Comm.SendEx(opts, "W", address, "HI", profile.v, profile.lvl, profile.class, profile.zone, hash)
+    Comm.SendEx(opts, "W", address, "HELLO", encoded)
+end
 function Comm.Group(msgType, ...)
     local ch = ns.groupChannel()
     if ch then Comm.Send(ch, nil, msgType, ...) return true end
     return false
 end
-function Comm.QueueSize() return #queue end
+function Comm.QueueSize() return queued end
 
 ------------------------------------------------------------------------
 -- Receiving
@@ -311,15 +406,30 @@ function Comm.On(msgType, fn)
     table.insert(handlers[msgType], fn)
 end
 
-local partial = {}
+local partial, openBy = {}, {}
+local openN, bytes, fragments=0,0,0
+local function release(key)
+    local p=partial[key]
+    local n=openBy[p.sender]-1
+    openBy[p.sender]=n>0 and n or nil
+    openN,bytes,fragments=openN-1,bytes-p.bytes,fragments-p.got
+    partial[key]=nil
+end
 -- Limits for foreign messages
 local MAX_FIELDS, MAX_FIELD_LEN = 600, LIMITS.wireField
 Comm.badMsg, Comm.flood = 0, 0
 -- Comm.rawChannel: real WoW channel of the message currently being evaluated (before the "W" remapping to WHISPER).
 -- Handlers can thus check whether something really came via the guild channel.
 Comm.rawChannel = nil
-local function dispatch(sender, channel, payload)
-    payload = unzip(payload)
+local function profileCall(label, fn, ...)
+    if not (ns.prof and ns.prof.detail) then return fn(...) end
+    local start = debugprofilestop()
+    local a, b = fn(...)
+    if ns.prof and ns.prof.detail then ns.prof.detail(label, debugprofilestop()-start) end
+    return a, b
+end
+local function dispatchInner(sender, channel, payload)
+    payload = profileCall("comm.unpack", unzip, payload)
     if not payload then ns.debug("Nachricht nicht entpackbar", sender) Comm.badMsg = Comm.badMsg + 1 return end
     local fields = {}
     for f in (payload .. "^"):gmatch("([^%^]*)%^") do
@@ -328,6 +438,8 @@ local function dispatch(sender, channel, payload)
         local value = unesc(f)
         if #value > MAX_FIELD_LEN then Comm.badMsg = Comm.badMsg + 1 return end
         fields[#fields + 1] = ns.CleanText(value)
+        if #fields==2 and fields[1]=="W" and not ns.SameName(fields[2],ns.me())
+            and not ns.SameName(fields[2],ns._meRoster) then count("foreignW") return end
     end
     local msgType = table.remove(fields, 1)
     if type(msgType) ~= "string" or msgType == "" or #msgType > 24 then return end
@@ -341,6 +453,7 @@ local function dispatch(sender, channel, payload)
     end
     local list = handlers[msgType]
     ns.debug("<-", msgType, ns.short(sender), channel)
+    if ns.prof and ns.prof.count then ns.prof.count(list and "comm.type." .. msgType or "comm.unhandled") end
     if not list then return end
     for i = 1, #list do
         Comm.rawChannel = raw
@@ -350,6 +463,11 @@ local function dispatch(sender, channel, payload)
     end
 end
 -- did the message currently being evaluated come from a guild member? (guild channel = confirmed by the server)
+local function dispatch(...)
+    local t=ns.prof and debugprofilestop()
+    dispatchInner(...)
+    measure("dispatch",t)
+end
 function Comm.FromGuild(sender)
     local raw = Comm.rawChannel
     if raw == "GUILD" or raw == "OFFICER" then return true end
@@ -376,40 +494,42 @@ local PART_MAX_TOTAL, PART_MAX_PER_SENDER = math.ceil(LIMITS.message / LIMITS.ch
 
 -- Incoming counters (diagnosis): where do messages get lost?
 Comm.inRaw, Comm.inOasis, Comm.inSecret, Comm.inSelf, Comm.lastFrom = 0, 0, 0, 0, nil
-local rawFrame = CreateFrame("Frame")
-rawFrame:RegisterEvent("CHAT_MSG_ADDON")
-rawFrame:SetScript("OnEvent", function(_, _, prefix, _, _, sender)
-    Comm.inRaw = Comm.inRaw + 1
-    if IS_PREFIX[ns.safe(prefix) or ""] then
-        Comm.inOasis = Comm.inOasis + 1
-        Comm.lastFrom = tostring(ns.safe(sender) or "(geheim)")
-        -- remember raw sender names (session only): /vps probe wer <Name> shows whether and under which name someone arrives
-        local rs = ns.safe(sender)
-        if type(rs) == "string" and #rs <= 80 then
-            Comm.rawSeen = Comm.rawSeen or {}
-            local e = Comm.rawSeen[rs]
-            if not e then
-                Comm.rawSeenN = (Comm.rawSeenN or 0) + 1
-                if Comm.rawSeenN > 400 then Comm.rawSeen, Comm.rawSeenN = {}, 1 end
-                e = { n = 0 }
-                Comm.rawSeen[rs] = e
-            end
-            e.n, e.t = e.n + 1, GetTime()
-        end
-    end
-end)
 ns.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
-    if not IS_PREFIX[ns.safe(prefix) or ""] then return end
+    Comm.inRaw = Comm.inRaw + 1
+    if not IS_PREFIX[ns.safe(prefix) or ""] then
+        if ns.prof and ns.prof.count then ns.prof.count("comm.otherPrefix") end
+        return
+    end
+    Comm.inOasis = Comm.inOasis + 1
     text, channel, sender = ns.safe(text), ns.safe(channel), ns.safe(sender)
     if not text or not sender then Comm.inSecret = Comm.inSecret + 1 return end
     if type(text) ~= "string" or type(sender) ~= "string" or #sender > 80 then return end
+    Comm.lastFrom = sender
+    Comm.rawSeen = Comm.rawSeen or {}
+    local entry = Comm.rawSeen[sender]
+    if not entry then
+        Comm.rawSeenN = (Comm.rawSeenN or 0) + 1
+        if Comm.rawSeenN > 400 then Comm.rawSeen, Comm.rawSeenN = {}, 1 end
+        entry = { n = 0 }
+        Comm.rawSeen[sender] = entry
+    end
+    entry.n, entry.t = entry.n + 1, GetTime()
     -- map the sender to the name from the guild list (Forever: the realm suffix differs per client,
     -- otherwise the profile ends up under "...-ClassicBetaPvE2", but the list looks for "...-ClassicBetaPvE")
     sender = (ns.ResolveName and ns.ResolveName(sender, channel == "GUILD" or channel == "OFFICER")) or ns.fullName(sender)
     if not sender or ns.isMe(sender) then Comm.inSelf = Comm.inSelf + 1 return end
     if not allowFrom(sender) then return end
     Comm.received = Comm.received + 1
-    ns.Fire("VPSHUB_SEEN", sender)
+    count("rxBytes",#text)
+    if ns.prof and ns.prof.activity then ns.prof.activity("rxBytes", #text) end
+    if ns.prof and ns.prof.count then ns.prof.count("comm.rxBytes", #text) end
+    -- The presence handler stores whole-second timestamps. Coalesce only
+    -- its notification; every packet still goes through protocol processing.
+    local second = math.floor(entry.t)
+    if entry.seenSecond ~= second or entry.seenName ~= sender then
+        entry.seenSecond, entry.seenName = second, sender
+        ns.Fire("VPSHUB_SEEN", sender)
+    end
     local kind = text:sub(1, 1)
     if kind == "!" then
         dispatch(sender, channel, text:sub(2))
@@ -420,28 +540,30 @@ ns.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
         if not i or not total or total < 1 or total > PART_MAX_TOTAL or i < 1 or i > total then Comm.badMsg = Comm.badMsg + 1 return end
         local key = sender .. "\001" .. mid
         local p = partial[key]
-        if p and (p.total ~= total or p.channel ~= channel) then partial[key] = nil Comm.badMsg = Comm.badMsg + 1 return end
+        if p and (p.total ~= total or p.channel ~= channel) then release(key) Comm.badMsg = Comm.badMsg + 1 return end
         if not p then
             -- only a few open partial messages per sender at a time (memory)
-            if not p then
-                local open = 0
-                for _, q in pairs(partial) do if q.sender == sender then open = open + 1 end end
-                if open >= PART_MAX_PER_SENDER then Comm.badMsg = Comm.badMsg + 1 return end
-            end
+            local open=openBy[sender] or 0
+            if open>=PART_MAX_PER_SENDER or openN>=2048 then Comm.badMsg=Comm.badMsg+1 return end
+            openBy[sender],openN=open+1,openN+1
             p = { total = total, got = 0, parts = {}, bytes = 0, t = GetTime(), start = GetTime(), sender = sender, channel = channel }
             partial[key] = p
         end
-        if #chunk > LIMITS.chunk or (p.parts[i] and p.parts[i] ~= chunk) then partial[key] = nil Comm.badMsg = Comm.badMsg + 1 return end
+        if #chunk > LIMITS.chunk or (p.parts[i] and p.parts[i] ~= chunk) then release(key) Comm.badMsg = Comm.badMsg + 1 return end
         p.t = GetTime()
+        if p.parts[i] and ns.prof and ns.prof.count then ns.prof.count("comm.duplicateFragment") end
         if not p.parts[i] then
+            if bytes+#chunk>8388608 or fragments>=40000 then release(key) Comm.badMsg=Comm.badMsg+1 return end
+            bytes=bytes+#chunk
             p.bytes = p.bytes + #chunk
-            if p.bytes > LIMITS.message then partial[key] = nil Comm.badMsg = Comm.badMsg + 1 return end
+            if p.bytes > LIMITS.message then release(key) Comm.badMsg = Comm.badMsg + 1 return end
             p.parts[i] = chunk
             p.got = p.got + 1
+            fragments=fragments+1
         end
         if p.got == p.total then
-            partial[key] = nil
-            dispatch(sender, channel, table.concat(p.parts))
+            release(key)
+            dispatch(sender, channel, profileCall("comm.assemble", table.concat, p.parts))
         end
     end
 end)
@@ -449,7 +571,7 @@ end)
 C_Timer.NewTicker(60, function()
     local now = GetTime()
     for k, p in pairs(partial) do
-        if now - p.t > 120 or now - p.start > 1800 then partial[k] = nil end
+        if now - p.t > 120 or now - p.start > 1800 then release(k) end
     end
     -- full throttle buckets no longer need an entry
     for k, b in pairs(rate) do
@@ -491,7 +613,7 @@ end)
 function Comm.Diag()
     return {
         ("Prefix %s angemeldet: %s (%s)"):format(PREFIX, tostring(Comm.prefixOk), tostring(Comm.prefixResult)),
-        ("Gesendet: %d  ·  Empfangen: %d  ·  Warteschlange: %d"):format(Comm.sent, Comm.received, #queue),
+        ("Gesendet: %d  ·  Empfangen: %d  ·  Warteschlange: %d"):format(Comm.sent, Comm.received, queued),
         ("Letztes Senden: %s"):format(tostring(Comm.lastResult or "-")),
         ("Sperr-Abfragen (nur Info): Lockdown=%s  AddonRestricted=%s"):format(lockState()),
         ("In Gilde: %s"):format(tostring(IsInGuild())),
@@ -627,10 +749,23 @@ local function ownGuild(r)
     return RULES.CanReadGuild(r, g)      -- unknown guild: don't show tagged foreign data
 end
 Store.OwnGuild = ownGuild
-function Store.List(name, filter)
-    local out = {}
+function Store.List(name, filter, checkpoint)
+    local out, guild = {}, myGuild()
+    if checkpoint then
+        local records = coll(name)
+        local keys = {}
+        for id in pairs(records) do keys[#keys + 1] = id end
+        for _, id in ipairs(keys) do
+            local r = records[id]
+            if r and not r.del and (not r.gn or RULES.CanReadGuild(r, guild)) and (not filter or filter(r)) then
+                out[#out + 1] = r
+            end
+            checkpoint()
+        end
+        return out
+    end
     for _, r in pairs(coll(name)) do
-        if not r.del and ownGuild(r) and (not filter or filter(r)) then out[#out + 1] = r end
+        if not r.del and (not r.gn or RULES.CanReadGuild(r, guild)) and (not filter or filter(r)) then out[#out + 1] = r end
     end
     return out
 end
@@ -726,12 +861,17 @@ local function countsOf(name)
     local c = counts[name]
     if c then return c end
     c = { total = 0, by = {} }
+    local keys = {}
+    local started = ns.prof and debugprofilestop()
     for _, r in pairs(coll(name)) do
         c.total = c.total + 1
-        local k = whoKey(type(r) == "table" and type(r.by) == "string" and r.by or "")
+        local author = type(r) == "table" and type(r.by) == "string" and r.by or ""
+        local k = keys[author]
+        if k == nil then k = whoKey(author) keys[author] = k end
         c.by[k] = (c.by[k] or 0) + 1
     end
     counts[name] = c
+    if started and ns.prof and ns.prof.detail then ns.prof.detail("merge.buildQuotaIndex", debugprofilestop()-started) end
     return c
 end
 -- deferred records per collection (for /vps abgleich)
@@ -752,9 +892,12 @@ local function holdRec(name, rec, sender, relay)
 end
 
 -- apply locally if newer
-local function merge(name, rec, fromNet, actor, relay)
+local function merge(name, rec, fromNet, actor, relay, origin)
+    local profile = fromNet and ns.prof
+    local started = profile and debugprofilestop()
+    local guild = fromNet and type(rec) == "table" and rec.gn and myGuild()
     if type(rec) ~= "table" then return false end
-    if fromNet and rec.gn and myGuild and myGuild() and rec.gn ~= myGuild() then return false end
+    if guild and rec.gn ~= guild then return false end
     local id = rec.id
     if (type(id) ~= "string" and type(id) ~= "number") or id == "" then return false end
     curNet, curRelay = fromNet and true or false, relay and true or false
@@ -771,12 +914,22 @@ local function merge(name, rec, fromNet, actor, relay)
         if rec.by ~= nil and type(rec.by) ~= "string" then return reject("by", name, rec, actor) end
         if rec.mb ~= nil and type(rec.mb) ~= "string" then return reject("mb", name, rec, actor) end
         if rec.rv ~= nil and (type(rec.rv) ~= "string" or #rec.rv > 160 or rec.rv:find("[%c|]")) then return reject("rv", name, rec, actor) end
+        if started and profile.detail then
+            local tick = debugprofilestop()
+            profile.detail("merge.shape", tick - started)
+            started = tick
+        end
         for k, v in pairs(rec) do
             if type(k) ~= "string" then rec[k] = nil
             elseif type(v) == "string" then rec[k] = ns.CleanText(v, REC_MAX_VAL)
             elseif type(v) == "number" and not finite(v) then rec[k] = nil
             elseif type(v) == "table" or type(v) == "function" or type(v) == "userdata" then rec[k] = nil end
         end
+    end
+    if started and profile.detail then
+        local tick = debugprofilestop()
+        profile.detail("merge.normalize", tick - started)
+        started = tick
     end
     if fromNet and actor ~= nil then
         local sender = actor
@@ -806,7 +959,15 @@ local function merge(name, rec, fromNet, actor, relay)
                 if not off then return reject("fremder Satz weitergereicht", name, rec, sender) end
             end
         end
-        if cur and (cur.u or 0) > (rec.u or 0) then return false end
+        if started and profile.detail then
+            local tick = debugprofilestop()
+            profile.detail("merge.relay", tick - started)
+            started = tick
+        end
+        if cur and (cur.u or 0) > (rec.u or 0) then
+            if ns.prof and ns.prof.count then ns.prof.count("comm.older") ns.prof.count("merge.outcome." .. (origin or "other") .. ".older") end
+            return false,"covered"
+        end
         -- let only officers relay leadership data
         if relay and STRICT_RELAY[name] then
             local okR = mayRelay(sender, STRICT_RELAY[name])
@@ -827,6 +988,11 @@ local function merge(name, rec, fromNet, actor, relay)
         local ok = authorize(name, rec, actor)
         if ok == nil then return holdRec(name, rec, sender, relay)
         elseif not ok then return reject("keine Rechte", name, rec, actor) end
+        if started and profile.detail then
+            local tick = debugprofilestop()
+            profile.detail("merge.authority", tick - started)
+            started = tick
+        end
         -- amount limits only for NEW records
         if not cur then
             local cnt = countsOf(name)
@@ -846,21 +1012,47 @@ local function merge(name, rec, fromNet, actor, relay)
             end
         end
     end
+    if started and profile.detail then
+        local tick = debugprofilestop()
+        profile.detail("merge.limits", tick - started)
+        started = tick
+    end
     local c = coll(name)
     local old = c[id]
     -- For comparison use the same anonymized content as in storage.
     if name == "avotes" then rec.by, rec.mb = nil, nil end
-    if old and old ~= rec and RULES.Compare(rec, old) <= 0 then return false end
+    if old and old ~= rec then
+        local order = RULES.Compare(rec, old)
+        if started and profile.detail then
+            local tick = debugprofilestop()
+            profile.detail("merge.compare", tick - started)
+            started = tick
+        end
+        if order <= 0 then
+            if ns.prof and ns.prof.count then
+                ns.prof.count(order == 0 and "comm.equal" or "comm.older")
+                ns.prof.count("merge.outcome." .. (origin or "other") .. (order == 0 and ".equal" or ".older"))
+            end
+            return false,"covered"
+        end
+    end
     -- secret votes: never store a name
     if name == "avotes" then rec.by, rec.mb = nil, nil end
     c[id] = rec
+    if fromNet and ns.prof and ns.prof.count then ns.prof.count("comm.recordsChanged") ns.prof.count("merge.outcome." .. (origin or "other") .. ".changed") end
     if not old and counts[name] then
         local cnt = counts[name]
         cnt.total = cnt.total + 1
         local k = whoKey(type(rec.by) == "string" and rec.by or "")
         cnt.by[k] = (cnt.by[k] or 0) + 1
     end
+    if started and profile.detail then
+        local tick = debugprofilestop()
+        profile.detail("merge.commit", tick - started)
+        started = tick
+    end
     ns.Fire("STORE", name, rec, old)
+    if started and profile.detail then profile.detail("merge.storeListeners", debugprofilestop() - started) end
     return true
 end
 Store.merge = merge
@@ -888,7 +1080,7 @@ local function recheckSoon()
     recheckDue = true
     ns.After(0.5, function() pcall(Store.Recheck) end)
 end
-ns.Listen("ROSTER", recheckSoon)
+ns.Listen("ROSTER", recheckSoon, "Pending authorization")
 ns.Listen("STORE", function(name) if name == "guildcfg" then recheckSoon() end end)
 
 -- create/change and send to the guild
@@ -929,26 +1121,123 @@ Comm.On("U", function(sender, channel, name, recStr)
     if type(name) ~= "string" or not RETENTION[name] or type(recStr) ~= "string" then return end
     if OFFICER_ONLY[name] and not amOfficer() then return end
     if not Comm.FromGuild(sender) then Store.rejected = Store.rejected + 1 return end
-    merge(name, Comm.decodeRecord(recStr), true, sender)
+    merge(name, Comm.decodeRecord(recStr), true, sender, false, "direct")
 end)
 -- bulk message on sync: UB^coll^rec^rec^...
-Comm.On("UB", function(sender, channel, name, ...)
-    if type(name) ~= "string" or not RETENTION[name] then return end
-    if not Comm.FromGuild(sender) then Store.rejected = Store.rejected + 1 return end
-    local skip = OFFICER_ONLY[name] and not amOfficer()
-    for i = 1, skip and 0 or select("#", ...) do
-        local s = select(i, ...)
-        if type(s) == "string" and s ~= "" then merge(name, Comm.decodeRecord(s), true, sender, true) end
+local request
+local function observed(token, sender)
+    local p = ns.prof
+    if not p or type(token) ~= "string" or #token > 64 then return end
+    if not p.syncAudit then p.syncAudit = { order = {}, sessions = {} } end
+    local audit = p.syncAudit
+    local session = audit.sessions[token]
+    if not session then
+        if #audit.order >= 16 then audit.sessions[table.remove(audit.order,1)] = nil end
+        session = { responders = {}, fingerprints = {}, peers = 0, batches = 0 }
+        audit.sessions[token] = session
+        audit.order[#audit.order+1] = token
     end
-    -- only a sync addressed to ME counts as "synced" (broadcasts of a newcomer don't)
-    if channel == "WHISPER" then
-        if Comm.BusyPeer then Comm.BusyPeer(sender) end
-        if Comm.MarkPeer then Comm.MarkPeer(sender, "i") end
-        ns.db.meta.lastSync = ns.now()
-        ns.db.meta.lastSyncFrom = sender
-        Comm.syncing = nil
+    local peer = session.responders[sender]
+    if not peer then
+        if session.peers >= 32 then return end
+        peer = { ack=0, batch=0, records=0, covered=0, coveredBytes=0, bytes=0, sameBatch=0, done=0 }
+        session.responders[sender] = peer
+        session.peers = session.peers + 1
     end
-    ns.Fire("SYNCED")
+    return peer, session
+end
+function Comm.SyncReport(out, profile)
+    local audit = profile.syncAudit
+    if not audit then return end
+    for _, token in ipairs(audit.order) do
+        out[#out+1] = "Sync " .. token
+        for sender, peer in pairs(audit.sessions[token].responders) do
+            out[#out+1] = ("%s ACK %d batches %d done %d applied/checked %d covered %d payload %d B covered %d B matching batches %d"):format(
+                sender, peer.ack, peer.batch, peer.done, peer.records, peer.covered, peer.bytes, peer.coveredBytes, peer.sameBatch)
+        end
+    end
+end
+local function applyBatch(sender,channel,origin,name,...)
+    local auditPeer = request and request.auditPeer
+    if type(name)~="string" or not RETENTION[name] or not Comm.FromGuild(sender) then return false end
+    if OFFICER_ONLY[name] and not amOfficer() then return false end
+    local valid=select("#",...)>0
+    for i=1,select("#",...) do
+        local wire=select(i,...)
+        local rec=type(wire)=="string" and profileCall("comm.decodeRecord", Comm.decodeRecord, wire)
+        local ok,why=profileCall("comm.merge", merge, name,rec,true,sender,true,origin)
+        if auditPeer then
+            auditPeer.records = auditPeer.records + 1
+            if why == "covered" then
+                auditPeer.covered = auditPeer.covered + 1
+                auditPeer.coveredBytes = auditPeer.coveredBytes + #wire
+            end
+        end
+        if not ok and why~="covered" then
+            valid=false
+            if ns.prof and ns.prof.count then ns.prof.count("merge.outcome." .. origin .. ".notApplied") end
+        end
+    end
+    if channel=="WHISPER" then Comm.BusyPeer(sender) end
+    profileCall("comm.syncListeners", ns.Fire, "SYNCED")
+    return valid
+end
+Comm.On("UB",function(sender,channel,name,...)
+    if ns.prof and ns.prof.count and channel == "WHISPER" then ns.prof.count("sync.legacyUBUnattributed") end
+    local origin = channel ~= "WHISPER" and "UB.broadcast" or (request and "UB.duringRequest" or "UB.unattributed")
+    if channel == "WHISPER" and ns.prof and ns.prof.digestRequests then
+        local sentAt = ns.prof.digestRequests[whoKey(sender) .. "|" .. tostring(name)]
+        if sentAt and GetTime() - sentAt <= 60 then origin = "UB.possibleDigest" end
+    end
+    if ns.prof and ns.prof.count then ns.prof.count("sync.origin." .. origin) end
+    if applyBatch(sender,channel,origin,name,...) and request and channel=="WHISPER"
+        and not request.peer and Comm.FromGuild(sender) then request.legacy=true end
+end)
+-- New envelopes are sent only in response to a token-bearing request.
+local function session(sender,token)
+    local r=request
+    if not r or r.token~=token or not r.guild or myGuild()~=r.guild or not Comm.FromGuild(sender)
+        or (r.peer and not sameName(sender,r.peer)) then return end
+    r.peer=sender
+    return r
+end
+local function checksum(name,seq,rows)
+    return ns.hash(name.."^"..seq.."^"..table.concat(rows,"^"))
+end
+Comm.On("UB2",function(sender,channel,token,seq,fp,name,...)
+    if channel~="WHISPER" then return end
+    local live = request
+    local peer, audit
+    if live and live.token == token and Comm.FromGuild(sender) then
+        peer, audit = observed(token, sender)
+    end
+    if peer then
+        peer.batch = peer.batch + 1
+        local fields, size = {...}, 0
+        for _, field in ipairs(fields) do size = size + #field end
+        peer.bytes = peer.bytes + size
+        if audit.batches < 256 and type(name) == "string" then
+            local key = name .. ":" .. ns.hash(table.concat(fields, "^"))
+            local first = audit.fingerprints[key]
+            if first and first ~= sender then peer.sameBatch = peer.sameBatch + 1 end
+            audit.fingerprints[key] = first or sender
+            audit.batches = audit.batches + 1
+        end
+    end
+    local r=session(sender,token)
+    if not r then return end
+    local n=tonumber(seq)
+    if not n or n<1 or n%1~=0 or n>1000000 or not RETENTION[name] then r.bad=true return end
+    if checksum(name,seq,{...})~=fp then r.bad=true return end
+    if n<=r.seq then return end
+    if n~=r.seq+1 then r.bad=true end
+    -- An exception in a validator/listener must leave this request unverified.
+    r.auditPeer = peer
+    local ok,valid=pcall(applyBatch,sender,channel,"UB2",name,...)
+    r.auditPeer = nil
+    if not ok or not valid then r.bad=true count("syncRejected") end
+    if not ok then ns.err("Comm UB2",valid) end
+    r.seq,r.progress=n,GetTime()
 end)
 
 -- 0.5.617: non-officers delete previously received leadership data (once per session, when the guild list is there)
@@ -963,7 +1252,7 @@ ns.Listen("ROSTER", function()
             if ns.db.store[name] and next(ns.db.store[name]) then ns.db.store[name] = {} end
         end
     end)
-end)
+end, "Officer-only migration")
 
 local function prune()
     local now = ns.now()
@@ -1013,42 +1302,154 @@ local pendingReply = {}
 -- a record that was missed once would otherwise never arrive
 local ALWAYS_FULL = { polls = true, votes = true, events = true, signups = true, notices = true, guildcfg = true,
     raidplan = true, chatpin = true, softres = true, sres = true }
-local function sendAllTo(target, since, broadcast)
-    local since0 = since
-    for name in pairs(RETENTION) do
-        since = (ALWAYS_FULL[name] and not broadcast) and 0 or since0
-        local batch, size = {}, 0
-        local off = OFFICER_ONLY[name]
-        local function flush()
-            if #batch > 0 then
-                if broadcast and IsInGuild() then Comm.SendEx({ ch = off and "OFFICER" or "GUILD", bulk = true }, "UB", name, unpack(batch))
-                else Comm.WhisperBulk(target, "UB", name, unpack(batch)) end
-                batch, size = {}, 0
-            end
+-- Shared round-robin producer. Snapshot keys only, read current revisions at use.
+-- One producer or digest slice per timer turn. FIFO prevents starvation.
+local pendingSlices,armed={},false
+local function turn()
+    local profile = ns.prof
+    local started = profile and debugprofilestop()
+    local job = table.remove(pendingSlices, 1)
+    local beginWork = profile and debugprofilestop()
+    local ok, err = pcall(job.fn)
+    local endWork = profile and debugprofilestop()
+    armed = #pendingSlices > 0
+    if armed then ns.After(0, turn, "Shared work: dispatch next turn", true) end
+    if profile and ns.prof == profile then
+        local elapsed = endWork - beginWork
+        if profile.add then
+            profile.add(nil, "Shared work " .. job.label, elapsed)
+            profile.add(nil, "Shared work scheduler", (beginWork - started) + (debugprofilestop() - endWork))
         end
-        -- leadership data only from officers to officers
-        if off and not (amOfficer() and (broadcast or isOfficerName(target))) then flush = function() batch, size = {}, 0 end end
-        for _, r in pairs(coll(name)) do
-            if (r.u or 0) > since and not r.demo and not tostring(r.id):find("demo-", 1, true) and ownGuild(r) then
-                local s = Comm.encodeRecord(r)
-                batch[#batch + 1] = s
-                size = size + #s
-                if size > 1500 then flush() end
+        if profile.count then profile.queuePeak = math.max(profile.queuePeak or 0, #pendingSlices) end
+        if profile.detail then profile.detail("work.wait " .. job.label, beginWork - (job.queuedAt or started)) end
+        if profile.count and elapsed > 2 then profile.count("work.over2 " .. job.label) end
+        if profile.count and not ok then profile.count("work.callbackError " .. job.label) end
+    end
+    if not ok then ns.err(job.label, err) end
+end
+local function later(delay, fn, label)
+    if delay > 0 then ns.After(delay, function() later(0, fn, label) end, "Shared work: delayed " .. (label or "work")) return end
+    pendingSlices[#pendingSlices+1] = {
+        fn = fn, label = label or "Other", queuedAt = ns.prof and debugprofilestop(),
+    }
+    if not armed then armed = true ns.After(0, turn, "Shared work: dispatch next turn", true) end
+end
+ns.WorkLater = later
+-- Resume one coroutine per scheduler turn. Never yield through pcall or a native API.
+function ns.RunWork(label, work, onError)
+    local clock = debugprofilestop
+    local started, operations, lastUnit
+    local worker = coroutine.create(function()
+        work(function(phase)
+            operations = operations + 1
+            if phase and ns.prof and ns.prof.detail and clock then
+                local now = clock()
+                ns.prof.detail("phase " .. phase, now - lastUnit)
+                lastUnit = now
             end
+            local low = (label == "Badges.full" or label == "QuestItems.helpNotice" or label == "GearMatch.notice")
+                and ns.db and ns.db.settings and ns.db.settings.lowPerformance
+            if operations >= (low and 16 or 32) or (clock and clock() - started >= (low and 0.8 or 1.5)) then
+                coroutine.yield()
+            end
+        end)
+    end)
+    local function step()
+        started, operations = clock and clock(), 0
+        lastUnit = started
+        local ok, err = coroutine.resume(worker)
+        if ns.prof and ns.prof.count then ns.prof.count("work.units " .. label, operations) end
+        if not ok then
+            if ns.prof and ns.prof.count then ns.prof.count("work.coroutineError " .. label) end
+            if onError then onError() end
+            ns.err(label, err)
+        elseif coroutine.status(worker) ~= "dead" then
+            later(0, step, label)
         end
-        flush()
+    end
+    later(0, step, label)
+end
+local function allowance(ms)
+    if ns.CheapUpgrades and ns.CheapUpgrades.scanning then return math.min(0.5,ms) end
+    return ms
+end
+local jobs, running={},false
+local function advance(j)
+    if j.failed or not IsInGuild() or myGuild()~=j.guild then j.failed=true count("cancelled") return true end
+    if not j.name then
+        j.name=table.remove(j.names)
+        if not j.name then
+            if j.done then j.done(j) end
+            return true
+        end
+        j.off=OFFICER_ONLY[j.name]
+        if j.off and not (amOfficer() and (j.broadcast or isOfficerName(j.target))) then j.name=nil if j.privileged then j.failed=true end return end
+        j.keys,j.batch,j.size={}, {},0
+        for k in pairs(coll(j.name)) do j.keys[#j.keys+1]=k end
+        j.floor=(not j.only and ALWAYS_FULL[j.name] and not j.broadcast) and 0 or j.since
+        return
+    end
+    local records=coll(j.name)
+    for i=1,8 do
+        local k=table.remove(j.keys)
+        local r=k and records[k]
+        if type(r)=="table" and (r.u or 0)>j.floor and not isDemoRec(r) and ownGuild(r) then
+            local v=Comm.encodeRecord(r)
+            j.batch[#j.batch+1]=v
+            j.size=j.size+#v
+        end
+        if #j.keys==0 or j.size>1500 then
+            if #j.batch>0 then
+                if j.off and not (amOfficer() and (j.broadcast or isOfficerName(j.target))) then j.failed=true return true end
+                local opts={ch=j.off and "OFFICER" or "GUILD",bulk=true,job=j}
+                local ok
+                j.seq=j.seq+1
+                if j.broadcast then ok=Comm.SendEx(opts,"UB",j.name,unpack(j.batch))
+                elseif j.token then
+                    ok=Comm.SendEx(opts,"W",whoKey(j.target),"UB2",j.token,j.seq,checksum(j.name,j.seq,j.batch),j.name,unpack(j.batch))
+                else ok=Comm.SendEx(opts,"W",whoKey(j.target),"UB",j.name,unpack(j.batch)) end
+                if not ok then j.failed=true count("syncAdmission") return true end
+            end
+            j.batch,j.size={},0
+            if #j.keys==0 then j.name=nil end
+            return
+        end
     end
 end
+local function work()
+    local t=debugprofilestop and debugprofilestop()
+    local combat=InCombatLockdown and InCombatLockdown()
+    for i=1,combat and 2 or 16 do
+        if queued>=96 or #jobs==0 then break end
+        local j=table.remove(jobs,1)
+        local ok,finished=pcall(advance,j)
+        if not ok then j.failed=true ns.err("Comm sync",finished)
+        elseif not finished then jobs[#jobs+1]=j end
+        if t and debugprofilestop()-t>=allowance(combat and 0.5 or 1.5) then break end
+    end
+    if ns.prof then measure("sync",t) end
+    running=#jobs>0
+    if running then later(queued>=96 and 0.5 or combat and 0.1 or 0,work,"Sync.send") end
+end
+local function sendAllTo(target,since,broadcast,only,done,token)
+    for _,j in ipairs(jobs) do
+        if not j.failed and j.token==token and j.target==target and j.only==only and j.broadcast==broadcast and j.since<=since then return true end
+    end
+    if #jobs>=64 then count("busy") return false end
+    local names={}
+    if only then names[1]=only else for name in pairs(RETENTION) do names[#names+1]=name end end
+    jobs[#jobs+1]={target=target,since=since,broadcast=broadcast,only=only,names=names,privileged=amOfficer() and (broadcast or isOfficerName(target)),seq=0,token=token,done=done,guild=myGuild()}
+    if not running then running=true later(0,work,"Sync.send") end
+    return true
+end
 
--- Whoever answers a login request asks the newcomer in return for what
--- they missed themselves (e.g. because nobody was online at their own login).
--- "back" = counter-request, it doesn't get counter-requested again.
+
 local askedBack = {}
 -- guild data only to guild members; per sender at most one full sync every 2 minutes
 -- (otherwise a manipulated client could flood everyone's send queue with continuous SYNCREQs)
 local syncServed = {}
 local syncWin, syncWinN = 0, 0
-Comm.On("SYNCREQ", function(sender, channel, since, back, retry)
+Comm.On("SYNCREQ", function(sender, channel, since, back, retry, token)
     if not Comm.FromGuild(sender) then return end
     -- retry (first request went unanswered): only authorized members answer, abort messages don't count
     retry = retry == "1"
@@ -1069,15 +1470,19 @@ Comm.On("SYNCREQ", function(sender, channel, since, back, retry)
     ns.After(delay, function()
         if pendingReply[sender] ~= true and not retry then pendingReply[sender] = nil return end
         pendingReply[sender] = nil
-        if not direct then Comm.Guild("SYNCACK", sender) end
+        if back=="1" or type(token)~="string" or #token>48 or not token:match("^v2%d+%-%d+%-%d+$") then token=nil end
+        if not sendAllTo(sender,since,back=="1",nil,function(j)
+            local opts={ch="GUILD",bulk=true,job=j,final=true}
+            local ok
+            if token then ok=Comm.SendEx(opts,"W",whoKey(sender),"SYNCDONE",token,j.seq,j.privileged and "1" or "0")
+            else ok=Comm.SendEx(opts,"W",whoKey(sender),"SYNCDONE") end
+            if not ok then j.failed=true count("syncAdmission") end
+        end,token) then return end
+        if not direct then Comm.Guild("SYNCACK", sender,token or "") end
         syncServed[sender] = GetTime()
         -- counter-request ("back"): I'm the newcomer and may have data that ALL present members
         -- don't know yet (e.g. changed offline) -> to the whole guild, not only to the asker
         Comm.BusyPeer(sender)
-        sendAllTo(sender, since, back == "1")
-        -- always send completion, even if nothing new was included ("up to date")
-        Comm.Whisper(sender, "SYNCDONE")
-        Comm.MarkPeer(sender, "o")
         if back ~= "1" and not askedBack[sender] then
             askedBack[sender] = true
             local mine = math.max(0, (Comm.prevAlive or 0) - 3600)
@@ -1118,45 +1523,89 @@ function Comm.PeerSync(name)
     local fr = Comm.peerFresh and Comm.peerFresh[peerKey(name)]
     return math.max(e.i or 0, e.o or 0), e.i, e.o, fr and GetTime() - fr < 4
 end
-local function synced(sender)
-    Comm.MarkPeer(sender, "i")
-    ns.db.meta.lastSync = ns.now()
-    ns.db.meta.lastSyncFrom = sender
-    Comm.syncing = nil
-    Comm.noAnswer = nil
+local serial=0
+local function failed(r)
+    if request~=r then return end
+    request=nil
+    Comm.syncing,Comm.noAnswer=nil,true
+    count("syncIncomplete")
     ns.Fire("SYNCED")
+    if r.peer and not r.repair then
+        local generation=serial
+        ns.After(125+math.random(0,15),function()
+            if serial==generation and myGuild()==r.guild then Comm.RequestSync(true,true) end
+        end)
+    end
 end
-Comm.On("SYNCDONE", function(sender) if Comm.FromGuild(sender) then synced(sender) end end)
-Comm.On("SYNCACK", function(sender, channel, target)
-    -- someone else is already answering (only credible via the guild channel)
-    if Comm.rawChannel ~= "GUILD" then return end
-    if not Comm.FromGuild(sender) or (target and sameName(sender, target)) then return end
-    if target and pendingReply[target] then pendingReply[target] = "cancel" end
+Comm.On("SYNCDONE",function(sender,channel,token,total,privileged)
+    if channel~="WHISPER" or not Comm.FromGuild(sender) then return end
+    if not token or token=="" then
+        count("legacyDone")
+        if request and not request.peer then request.legacy=true end
+        return
+    end
+    if request and request.token == token then
+        local peer = observed(token, sender)
+        if peer then peer.done = peer.done + 1 end
+    end
+    local r=session(sender,token)
+    if not r then return end
+    if r.bad or tonumber(total)~=r.seq or amOfficer()~=r.off then failed(r) return end
+    request=nil
+    Comm.MarkPeer(sender,"i")
+    -- Changes made while generating the snapshot must remain eligible next time.
+    ns.db.meta.lastSync,ns.db.meta.lastSyncFrom=r.wall,sender
+    ns.db.meta.syncVerifiedGuild=r.guild
+    ns.db.meta.syncVerifiedAt=r.wall
+    ns.db.meta.syncVerifiedOfficer=r.off and privileged=="1" and isOfficerName(sender) or false
+    ns.db.meta.syncPending=nil
+    Comm.syncing,Comm.noAnswer=nil,nil
+    count("syncVerified")
+    ns.Fire("SYNCED")
 end)
-
-function Comm.RequestSync(full)
+Comm.On("SYNCACK",function(sender,channel,target,token)
+    if Comm.rawChannel~="GUILD" or not Comm.FromGuild(sender) or not target or sameName(sender,target) then return end
+    if pendingReply[target] then pendingReply[target]="cancel" end
+    if sameName(target,ns.me()) and request and token==request.token then
+        local peer = observed(token, sender)
+        if peer then peer.ack = peer.ack + 1 end
+        local r=session(sender,token)
+        if r then r.progress=GetTime() end
+    end
+end)
+function Comm.RequestSync(full,repair)
     if not IsInGuild() then return end
-    local since = full and 0 or math.max(0, (ns.db.meta.lastSync or 0) - 3600)
-    Comm.Guild("SYNCREQ", since)
-    local started = GetTime()
-    Comm.syncing, Comm.noAnswer = started, nil
+    local meta,guild=ns.db.meta,myGuild()
+    if request and request.guild==guild and (not full or request.floor==0) then return end
+    local since=(full or meta.syncPending or meta.syncVerifiedGuild~=guild or (amOfficer() and not meta.syncVerifiedOfficer)) and 0 or math.max(0,(meta.syncVerifiedAt or 0)-3600)
+    serial=serial+1
+    local r={guild=guild,off=amOfficer(),wall=ns.now(),progress=GetTime(),seq=0,floor=since,repair=repair,
+        token=("v2%d-%d-%d"):format(ns.now(),math.random(1,99999999),serial)}
+    request=r
+    meta.syncPending=true
+    if ns.prof and ns.prof.count then ns.prof.count(since == 0 and "comm.fullSync" or "comm.deltaSync") end
+    Comm.syncing,Comm.noAnswer=GetTime(),nil
+    if not Comm.Guild("SYNCREQ",since,"","",r.token) then failed(r) return end
     ns.Fire("SYNCED")
-    -- nobody answers (nobody with Oasis online): don't show "syncing" forever
-    -- forged SYNCACKs can suppress answers: after 8 s without completion ask once more
-    ns.After(8, function()
-        if Comm.syncing == started then Comm.Guild("SYNCREQ", since, nil, "1") end
+    ns.After(8,function()
+        if request==r and not r.peer and not r.legacy then Comm.Guild("SYNCREQ",since,"","1",r.token) end
     end)
-    ns.After(15, function()
-        if Comm.syncing == started then
-            Comm.syncing, Comm.noAnswer = nil, true
+    local function check()
+        if request~=r then return end
+        if myGuild()~=r.guild or not IsInGuild() then failed(r) return end
+        local idle=GetTime()-r.progress
+        if not r.peer and idle>=120 and r.legacy then
+            request=nil
+            Comm.syncing,Comm.noAnswer=nil,nil
+            count("syncUnverified")
             ns.Fire("SYNCED")
-        end
-    end)
+        elseif idle>=(r.peer and 900 or 120) then failed(r)
+        else ns.After(30,check) end
+    end
+    ns.After(30,check)
 end
-
 
 ------------------------------------------------------------------------
-
 -- Sync tick (safety net): every ~10 minutes everyone sends a tiny summary
 
 -- per collection ("count:latest time"). Whoever sees that someone else is ahead in a collection
@@ -1210,7 +1659,7 @@ Comm.DigestOf = digestNow
 -- 0.6.685: a fingerprint encodes and hashes every record of a collection, and every guild member's DIG asked for
 -- all of them at once - a spike of 100+ ms in one frame. Now cached; a slightly old value at worst asks for a sync.
 local DIG_FRESH, DIG_BUSY, DIG_STAGGER = 600, 60, 0.25
-local digCache = {}
+local digCache, revisions = {}, {}
 local function digestOf(name)
     local c, now = digCache[name], GetTime()
     if c and now - c.at < (c.dirty and DIG_BUSY or DIG_FRESH) then return c.n, c.top, c.fp end
@@ -1220,6 +1669,7 @@ local function digestOf(name)
 end
 ns.Listen("STORE", function(name)
     local c = digCache[name]
+    revisions[name]=(revisions[name] or 0)+1
     if c then c.dirty = true end
 end)
 
@@ -1268,12 +1718,12 @@ local function digestAsync(name, done)
     if run then run[#run + 1] = done return end
     run = { done }
     digRuns[name] = run
+    local rev=revisions[name]
     local keys = {}
-    for k in pairs(coll(name)) do keys[#keys + 1] = k end   -- the collection may change between slices
     local i, n, top, rows = 1, 0, 0, {}
     local clock = debugprofilestop
     local function step()
-        if quietNow() then ns.After(2, step) return end
+        if quietNow() then later(2, step, "Digest.step") return end
         local t0, records = clock and clock(), coll(name)
         while i <= #keys do
             local r = records[keys[i]]
@@ -1283,15 +1733,56 @@ local function digestAsync(name, done)
                 top = math.max(top, tonumber(r.u) or 0)
                 rows[#rows + 1] = tostring(r.id) .. ":" .. ns.hash(Comm.encodeRecord(r))
             end
-            if t0 and clock() - t0 >= DIG_SLICE_MS then ns.After(0, step) return end
+            if i%64==0 or (t0 and clock() - t0 >= allowance(DIG_SLICE_MS)) then later(0, step, "Digest.step") return end
         end
-        table.sort(rows)
-        local fp = ns.hash(table.concat(rows, ","))
-        digCache[name] = { n = n, top = top, fp = fp, at = GetTime() }
-        digRuns[name] = nil
-        for _, fn in ipairs(run) do fn(n, top, fp) end
+        -- Same djb2 modulo as Core.hash, including comma separators.
+        local h,pos=5381,1
+        local function finish()
+            if quietNow() then later(2, finish, "Digest.finish") return end
+            local start=clock and clock()
+            while pos<=#rows do
+                if pos>1 then h=(h*33+44)%2147483647 end
+                local row=rows[pos]
+                for b=1,#row do h=(h*33+row:byte(b))%2147483647 end
+                pos=pos+1
+                if pos%128==0 or (start and clock()-start>=allowance(DIG_SLICE_MS)) then later(0, finish, "Digest.finish") return end
+            end
+            local fp=("%08x"):format(h)
+            digCache[name]={n=n,top=top,fp=fp,at=GetTime(),dirty=revisions[name]~=rev}
+            digRuns[name]=nil
+            for _,fn in ipairs(run) do fn(n,top,fp) end
+        end
+        -- Bounded merge passes for large digests. Identical Lua string ordering.
+        if #rows<=256 then table.sort(rows) later(0, finish, "Digest.finish") return end
+        local tmp,width,base,out,left,right,mid,last={},1,1
+        local function sortStep()
+            if quietNow() then later(2, sortStep, "Digest.sortStep") return end
+            local start=clock and clock()
+            for k=1,2048 do
+                if not out then
+                    if base>n then
+                        rows,tmp=tmp,rows
+                        width,base=width*2,1
+                        if width>=n then later(0, finish, "Digest.finish") return end
+                    end
+                    mid,last=math.min(base+width-1,n),math.min(base+2*width-1,n)
+                    left,right,out=base,mid+1,base
+                end
+                if right>last or (left<=mid and rows[left]<=rows[right]) then
+                    tmp[out]=rows[left] left=left+1
+                else tmp[out]=rows[right] right=right+1 end
+                out=out+1
+                if out>last then base,out=last+1,nil end
+                if k%32==0 and start and clock()-start>=allowance(DIG_SLICE_MS) then break end
+            end
+            later(0, sortStep, "Digest.sortStep")
+        end
+        later(0, sortStep, "Digest.sortStep")
     end
-    step()
+    later(0,function()
+        for k in pairs(coll(name)) do keys[#keys+1]=k end
+        later(0, step, "Digest.step")
+    end, "Digest.snapshot")
 end
 Comm.DigestAsync = digestAsync
 
@@ -1402,34 +1893,8 @@ Comm.On("DIGREQ", function(sender, channel, name, since)
 
     if GetTime() - (digServed[key] or -999) < 120 then return end
 
-    digServed[key] = GetTime()
-
-    local batch, size = {}, 0
-
-    local function flush()
-
-        if #batch > 0 then Comm.WhisperBulk(sender, "UB", name, unpack(batch)) batch, size = {}, 0 end
-
-    end
-
-    for _, r in pairs(coll(name)) do
-
-        if type(r) == "table" and (r.u or 0) > since and not r.demo and not tostring(r.id):find("demo-", 1, true) and ownGuild(r) then
-
-            local str = Comm.encodeRecord(r)
-
-            batch[#batch + 1] = str
-
-            size = size + #str
-
-            if size > 1500 then flush() end
-
-        end
-
-    end
-
-    flush()
-
+    if not sendAllTo(sender,since,false,name) then return end
+    digServed[key]=GetTime()
     Comm.digStats.served = Comm.digStats.served + 1
 
 end)
@@ -1525,3 +1990,9 @@ ns.Listen("LOGIN", function()
     ns.After(3, function() Comm.RequestSync(false) end)
     ns.Every(600, prune)
 end)
+
+function Comm.Perf(reset)
+    if reset then stats={} return end
+    print("VPS Hub TX/RX",Comm.sent,Comm.received,"queue/jobs",queued,#jobs,"partial/bytes",openN,bytes,"bad",Comm.badMsg,"zipSaved",Comm.zipSaved)
+    for k,v in pairs(stats) do print(k,("%.2f"):format(v)) end
+end

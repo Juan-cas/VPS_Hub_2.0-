@@ -1597,7 +1597,7 @@ function MC.Draw(mt)
         return
     end
     bar.share:SetShown(ns.db and ns.db.dmapCal and ns.db.dmapCal[key] ~= nil and not ns.db.dmapCal[key].from)
-    local n, mates = 0, 0
+    local n = 0
     local function place(x, y, cr, cg, cb, name, me)
         local px, py = cal.ax * x + cal.bx, cal.ay * y + cal.by
         if px < -0.02 or px > 1.02 or py < -0.02 or py > 1.02 then return false end
@@ -1623,25 +1623,7 @@ function MC.Draw(mt)
         local cr, cg, cb = ns.classColor(cls)
         meShown = place(x, y, cr or 1, cg or 1, cb or 1, L["You"], true)
     end
-    local raid = IsInRaid and IsInRaid()
-    local num = raid and 40 or 4
-    for i = 1, num do
-        local u = (raid and "raid" or "party") .. i
-        if UnitExists and UnitExists(u) and not UnitIsUnit(u, "player") then
-            local ux, uy = mapPos(cal.map, u)
-            local full = GetUnitName and GetUnitName(u, true)
-            if not ux and full and ns.Map and ns.Map.pos then
-                local p = ns.Map.pos[full] or ns.Map.pos[ns.full and ns.full(full) or full]
-                if p and p.mapID == cal.map then ux, uy = p.x, p.y end
-            end
-            if ux then
-                local _, cls = UnitClass(u)
-                local cr, cg, cb = ns.classColor(cls)
-                if place(ux, uy, cr or 1, cg or 1, cb or 1, ns.displayName(full or u)) then mates = mates + 1 end
-            end
-        end
-    end
-    local t = meShown and ((L["You and %d group members on the map"]):format(mates)) or L["You are not on this map right now"]
+    local t = meShown and L["You"] or L["You are not on this map right now"]
     if cal.from then t = t .. "  |cff777777(" .. (L["calibration by %s"]):format(ns.displayName(cal.from)) .. ")|r" end
     bar.text:SetText(t)
     layout()
@@ -4078,30 +4060,6 @@ function DP.MyMapXY(dkey, floor)
     return toMap(tr, wx, wy, inst)
 end
 
--- Group: share own world position (only in instances)
-DP.party = {}
-local sendAcc = 0
-local sender = CreateFrame("Frame")
-sender:SetScript("OnUpdate", function(_, el)
-    sendAcc = sendAcc + el
-    if sendAcc < 2 then return end
-    sendAcc = 0
-    -- in dungeons and in front of them (subzone with dungeon map, e.g. Ruins of Lordaeron)
-    if not IsInGroup() or not curDungeon() or ns.db.settings.shareInstPos == false then return end
-    local wx, wy, inst = myWorld()
-    if not wx or not ns.Comm then return end
-    ns.Comm.SendEx({ ch = IsInRaid() and "RAID" or "PARTY" }, "DPOS", ("%.1f"):format(wx), ("%.1f"):format(wy), tostring(inst or 0))
-end)
-if ns.Comm then
-    ns.Comm.On("DPOS", function(sender, channel, x, y, inst)
-        -- only via the group channel, finite numbers
-        if channel ~= "PARTY" and channel ~= "RAID" and channel ~= "INSTANCE_CHAT" then return end
-        x, y, inst = SEC.Num(x, -1e6, 1e6), SEC.Num(y, -1e6, 1e6), SEC.Num(inst, 0, 1e7, true)
-        if not x or not y then return end
-        DP.party[sender] = { x = x, y = y, inst = inst, t = GetTime() }
-    end)
-end
-
 function DP.DrawDots(o)
     for _, dt in ipairs(o.dots) do dt:Hide() end
     local tr
@@ -4150,16 +4108,6 @@ function DP.DrawDots(o)
         local _, cls = UnitClass("player")
         local cr, cg, cb = ns.classColor(cls)
         dot(px, py, cr or 1, cg or 1, cb or 1, L["You"], true)
-    end
-    local now = GetTime()
-    for name, p in pairs(DP.party) do
-        local sh = ns.short(name)
-        if now - p.t < 8 and p.x and (UnitInParty(sh) or UnitInRaid(sh)) then
-            local px, py = toMap(tr, p.x, p.y, p.inst)
-            local m = ns.Radar and ns.Radar.byName and ns.Radar.byName[name]
-            local cr, cg, cb = ns.classColor(m and m.class or select(2, UnitClass(sh)))
-            dot(px, py, cr or 1, cg or 1, cb or 1, sh)
-        end
     end
 end
 
@@ -4239,9 +4187,6 @@ function DP.Test()
             end
         end
     end
-    local n = 0
-    for _, p in pairs(DP.party) do if GetTime() - p.t < 10 then n = n + 1 end end
-    ns.print("  Gruppe sendet Positionen: " .. n)
 end
 ns.slash.kartentest = function() DP.Test() end
 
@@ -4303,7 +4248,6 @@ ns.AddPageSettings("dungeons", dgSettings)
 ns.AppendPageSettings("dungeons", function(det, y)
     return ns.SettingsHelpers.shareBlock({
         { "Share dungeon paths", "shareTrace", "For self-explored dungeon maps", nil, true },
-        { "Dungeon position to your group", "shareInstPos", "Only to your own group, for the dungeon map", nil, true },
     })(det, y)
 end)
 end)

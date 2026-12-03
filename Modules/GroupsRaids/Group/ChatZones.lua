@@ -12,19 +12,6 @@ local P = ns.Party
 local function S() return ns.db and ns.db.settings or {} end
 local issecret = issecretvalue or function() return false end
 
-local roster, rosterAt = {}, 0
-local function readRoster()
-    if GetTime() - rosterAt < 20 then return end
-    rosterAt = GetTime()
-    roster = {}
-    if IsInGuild() and GetNumGuildMembers then
-        for i = 1, (GetNumGuildMembers() or 0) do
-            local name, _, _, lvl, _, zone = GetGuildRosterInfo(i)
-            name, lvl, zone = ns.safe(name), ns.safe(lvl), ns.safe(zone)
-            if name then roster[name:gsub("%-.*$", "")] = { lvl = lvl, zone = zone } end
-        end
-    end
-end
 local function infoFor(sender)
     local short = sender:gsub("%-.*$", "")
     if IsInRaid() then
@@ -34,9 +21,10 @@ local function infoFor(sender)
             if n and n:gsub("%-.*$", "") == short then return ns.safe(lvl), ns.safe(zone) end
         end
     end
-    readRoster()
-    local r = roster[short]
-    if r then return r.lvl, r.zone end
+    local radar = ns.Radar
+    local key = radar and ns.ResolveName(sender, true)
+    local r = key and radar.byName[key]
+    if r then return r.level, r.zone end
     for _, u in ipairs(P.Units()) do
         if UnitExists(u) then
             local n = ns.safe(UnitName(u))

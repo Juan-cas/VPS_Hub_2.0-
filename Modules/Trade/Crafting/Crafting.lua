@@ -85,8 +85,16 @@ local function computeHash(recipes)
     return ns.hash(table.concat(keys, ","))
 end
 
+-- 2026-12-02: scan replaces whole lists. Never persist cached wire strings.
+local owner, cachedHash
+local encoded=setmetatable({}, {__mode="k"})
 function Crafting.myHash()
-    return ns.char and computeHash(ns.char.recipes) or ""
+    local recipes=ns.char and ns.char.recipes
+    if not recipes then return "" end
+    if owner~=recipes or not cachedHash then
+        owner,cachedHash=recipes,computeHash(recipes)
+    end
+    return cachedHash
 end
 
 local function mirrorOwn()
@@ -145,6 +153,7 @@ local function scan()
     if n == 0 then return end
     local before = Crafting.myHash()
     ns.char.recipes[prof] = list
+    cachedHash=nil
     mirrorOwn()
     if Crafting.myHash() ~= before then
         ns.print(("%d Rezepte (%s) erfasst und fuer die Gilde freigegeben."):format(n, prof))
@@ -186,9 +195,14 @@ Comm.On("RREQ", function(sender)
     if answered[sender] and GetTime() - answered[sender] < 60 then return end
     answered[sender] = GetTime()
     for prof, list in pairs(ns.char.recipes) do
-        local rec = {}
-        for id, name in pairs(list) do rec[tostring(id)] = name end
-        Comm.Whisper(sender, "RDATA", prof, Comm.encodeRecord(rec))
+        local wire=encoded[list]
+        if not wire then
+            local rec={}
+            for id,name in pairs(list) do rec[tostring(id)]=name end
+            wire=Comm.encodeRecord(rec)
+            if #wire<=96000 then encoded[list]=wire end
+        end
+        Comm.Whisper(sender,"RDATA",prof,wire)
     end
     Comm.Whisper(sender, "RDONE", Crafting.myHash())
 end)
@@ -2998,7 +3012,7 @@ ns.Listen("LOGIN", function()
     Crafting.dirty = true
     ns.After(10, updateBadge)
 end)
-ns.Listen("ROSTER", function() ns.RefreshPage("crafting") end)
+ns.Listen("ROSTER", function() ns.RefreshPage("crafting") end, "Crafting refresh")
 
 
 -- from outside: open crafting exchange and search for an item (e.g. from "Consumables" in the profile)
@@ -3032,7 +3046,7 @@ ns.AddPageSettings("crafting", function(det, y)
     local H = ns.SettingsHelpers
     local S, toggle = H.S, H.toggle
     local s = S()
-    if s.craftStatusToasts == nil then s.craftStatusToasts = true end
+    if s.craftStatusToasts == nil then s.craftStatusToasts = false end
     if s.craftBadge == nil then s.craftBadge = true end
     if s.tipCrafters == nil then s.tipCrafters = true end
     det.t[#det.t + 1] = toggle(det, 14, y, "Updates on my orders", "craftStatusToasts", "Accepted, done, declined or returned - a notice when your own orders change", nil, 600)

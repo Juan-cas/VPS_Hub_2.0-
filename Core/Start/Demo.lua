@@ -531,32 +531,6 @@ local function playerPos()
 end
 local NEAR = { [5] = { -0.012, 0.008 }, [15] = { 0.010, -0.006 }, [19] = { 0.004, 0.014 } }
 
--- every 4 s: people keep walking, map dots stay fresh
-local function movePeople()
-    if not (Demo.IsActive() and ns.Map and ns.Map.pos) then return end
-    local st, t, now = state(), GetTime(), ns.now()
-    local pm, px, py = playerPos()
-    for i, s in ipairs(st) do
-        local full = nm(i)
-        if s.on then
-            s.x, s.y = s.x + s.dx, s.y + s.dy
-            if s.x < 0.15 or s.x > 0.85 then s.dx = -s.dx end
-            if s.y < 0.15 or s.y > 0.85 then s.dy = -s.dy end
-            if math.random() < 0.05 then s.dx, s.dy = (math.random() - 0.5) * 0.006, (math.random() - 0.5) * 0.006 end
-            local mapID, x, y = s.map, s.x, s.y
-            if NEAR[i] and pm then
-                local o = NEAR[i]
-                mapID, x, y = pm, px + o[1] + math.sin(t / 7 + i) * 0.003, py + o[2] + math.cos(t / 9 + i) * 0.003
-            end
-            ns.Map.pos[full] = { mapID = mapID, x = x, y = y, t = t, demo = true }
-            local pr = ns.db.members[full]
-            if pr then pr.seen = now end
-        else
-            ns.Map.pos[full] = nil
-        end
-    end
-    ns.Map.dirty = true
-end
 
 local liveN = 0
 local function liveId(kind) liveN = liveN + 1 return ("demo-live-%s-%d-%d"):format(kind, ns.now(), liveN) end
@@ -657,7 +631,6 @@ for _, e in ipairs(EVENTS) do weightSum = weightSum + e[1] end
 local nextEvent = 0
 local function tick()
     if not Demo.IsActive() then return end
-    movePeople()
     if GetTime() < nextEvent then return end
     nextEvent = GetTime() + math.random(15, 35)
     local r, acc = math.random() * weightSum, 0
@@ -686,7 +659,6 @@ function Demo.Load()
     ns.demoLoading = false
     if not ok then ns.err("Demo", err) end
     pcall(Demo.LocalizeAll)
-    movePeople()
     nextEvent = GetTime() + 8
     refreshAll()
     if ns.Admin and ns.Admin.ApplyBrand then pcall(ns.Admin.ApplyBrand, true) end   -- Logo: long demo guild name
@@ -712,7 +684,6 @@ function Demo.Remove()
             if ns.db.lvlHist then ns.db.lvlHist[nm(i)] = nil end
         end
     end
-    if ns.Map and ns.Map.pos then for name, p in pairs(ns.Map.pos) do if p.demo then ns.Map.pos[name] = nil end end end
     for _, d in ipairs(Demo.SEEDS) do if d.clean then pcall(d.clean) end end
     refreshAll()
     -- without a guild: the open guild page no longer exists now
@@ -753,7 +724,6 @@ ns.Listen("LOGIN", function()
             ns.print(L["Demo data updated to the latest version."])
         end
         pcall(Demo.LocalizeAll)
-        movePeople()
         refreshAll()
     end)
 end)

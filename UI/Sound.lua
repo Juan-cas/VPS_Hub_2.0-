@@ -664,7 +664,7 @@ ns.Listen("ROSTER", function()
         end
     end
     wasOnline = now
-end)
+end, "Guild presence sound")
 
 
 ------------------------------------------------------------------------

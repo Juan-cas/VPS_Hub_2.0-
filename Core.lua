@@ -4,8 +4,8 @@
 local ADDON, ns = ...
 local L = ns.L
 VPSHub = ns
-ns.version = "2.0.0"
-ns.versionDate = "30.11.2026"
+ns.version = "2.4.0-beta.9"
+ns.versionDate = "02.12.2026"
 ns.SUPPORT_URL = ""   -- Link for "Copy report" (e.g. Discord invite); empty = text only
 ns.WAGO_ID = ""       -- Wago project ID for Wago Analytics (empty = off)   -- Version date: update with EVERY new version (update notice in guild chat)
 ns.MEDIA = "Interface\\AddOns\\VPSHub\\Media\\"
@@ -205,6 +205,7 @@ end
 
 -- 0.5.774: C_GuildInfo.GuildRoster() is protected in the Forever client ("Oasis has been blocked ... UNKNOWN()", trace: GuildRoster right before).
 -- The guild list arrives from the server via GUILD_ROSTER_UPDATE anyway; the call now only runs with settings.rosterCall = true.
+local rosterRequestedAt
 function ns.RequestGuildRoster()
     local s = ns.db and ns.db.settings
     -- 0.5.788: ON by default again - the block demonstrably came from the Discord queries, not from here. Without the call
@@ -212,6 +213,13 @@ function ns.RequestGuildRoster()
     if s and s.rosterCall == false then return end
     -- 0.6.537: not in combat (Blocked UNKNOWN() for Daito 0.6.518 came right after GuildRoster, UNIT_AURA before) - after combat GUILD_ROSTER_UPDATE is enough
     if InCombatLockdown and InCombatLockdown() then return end
+    local now = GetTime()
+    if rosterRequestedAt and now - rosterRequestedAt < 5 then
+        if ns.prof then ns.prof.count("roster.requestsCoalesced") end
+        return
+    end
+    rosterRequestedAt = now
+    if ns.prof then ns.prof.count("roster.requests") end
     if C_GuildInfo and C_GuildInfo.GuildRoster then
         if ns.Trace then ns.Trace("C_GuildInfo.GuildRoster") end
         C_GuildInfo.GuildRoster()
@@ -557,8 +565,14 @@ end
 -- Simple hash (for "did something change?")
 ------------------------------------------------------------------------
 function ns.hash(str)
+    -- 2026-12-02: three djb2 steps; intermediate integer stays below 2^47.
     local h = 5381
-    for i = 1, #str do
+    local stop=#str-#str%3
+    for i=1,stop,3 do
+        local a,b,c=str:byte(i,i+2)
+        h=(h*35937+a*1089+b*33+c)%2147483647
+    end
+    for i = stop+1, #str do
         -- stay below 2^31 so %x formats safely even with 32-bit long
         h = (h * 33 + str:byte(i)) % 2147483647
     end
@@ -718,7 +732,7 @@ evFrame:SetScript("OnEvent", function(_, event, ...)
         for i = 1, #list do
             local t0 = debugprofilestop()
             local ok, e = xpcall(list[i], errTrace, ...)
-            ns.prof.add(list[i], event, debugprofilestop() - t0)
+            if ns.prof then ns.prof.add(list[i], event, debugprofilestop() - t0) end
             if not ok then ns.err(event, e) end
         end
         return
@@ -730,15 +744,21 @@ evFrame:SetScript("OnEvent", function(_, event, ...)
 end)
 
 local listeners = {}
-function ns.Listen(msg, fn)
+local listenerLabels = setmetatable({}, { __mode = "k" })
+function ns.Listen(msg, fn, label)
     listeners[msg] = listeners[msg] or {}
     table.insert(listeners[msg], fn)
+    if label then listenerLabels[fn] = label end
 end
 function ns.Fire(msg, ...)
     local list = listeners[msg]
     if not list then return end
     for i = 1, #list do
+        local start = ns.prof and (msg == "ROSTER" or msg == "ROSTER_SAMPLE" or msg == "STORE" or msg == "PROFILE") and debugprofilestop()
         local ok, e = xpcall(list[i], errTrace, ...)
+        if start and ns.prof and ns.prof.detail then
+            ns.prof.detail(msg .. " " .. (listenerLabels[list[i]] or ("subscriber " .. i)), debugprofilestop()-start)
+        end
         if not ok then ns.err(msg, e) end
     end
 end
@@ -756,15 +776,20 @@ local function timed(fn, what)
     if not ns.prof then return xpcall(fn, errTrace) end
     local t0 = debugprofilestop()
     local ok, e = xpcall(fn, errTrace)
-    ns.prof.add(fn, what, debugprofilestop() - t0)
+    if ns.prof then ns.prof.add(fn, what, debugprofilestop() - t0) end
     return ok, e
 end
-function ns.After(sec, fn)
-    local lbl = ns.prof and caller() or nil
+function ns.After(sec, fn, label, ownProfile)
+    local lbl = label or ((ns.prof or (type(sec) == "number" and sec > 0)) and caller() or nil)
     sec = tonumber(sec) or 0
     if sec ~= sec or sec < 0 then sec = 0 end   -- 0.5.660: C_Timer.After lehnt negative Zeiten ab (Fehlerbericht Comm GCREQ)
     C_Timer.After(sec, function()
-        local ok, e = timed(fn, lbl and ("Timer " .. lbl) or "Timer")
+        local ok, e
+        if ownProfile then
+            ok, e = xpcall(fn, errTrace)
+        else
+            ok, e = timed(fn, lbl and ("Timer " .. lbl) or "Timer (callback)")
+        end
         if not ok then ns.err("Timer", e) end
     end)
 end
@@ -790,21 +815,129 @@ do
     function ns.PerfStart(sec)
         sec = sec or 60
         local P = { t0 = debugprofilestop(), rows = {} }
+        P.counters, P.details, P.frameWork, P.framePeak = {}, {}, 0, 0
+        P.slowFrames, P.activeCallbacks = {}, {}
+        P.lowPerformance = ns.db and ns.db.settings and ns.db.settings.lowPerformance == true
+        P.frameBins = {}
+        local previousSlow
+        local function clientState()
+            local pieces = {}
+            local get = (C_CVar and C_CVar.GetCVar) or GetCVar
+            for _, key in ipairs({"maxFPS","maxFPSBk","useMaxFPS","useMaxFPSBk"}) do
+                local ok, value
+                if get then ok, value = pcall(get, key) end
+                pieces[#pieces+1] = key .. "=" .. ((ok and ns.safe(value)) or "?")
+            end
+            local focused = "?"
+            if type(IsWindowFocused) == "function" then
+                local ok, value = pcall(IsWindowFocused)
+                if ok and ns.safe(value) ~= nil then focused = tostring(value) end
+            end
+            return table.concat(pieces, " ") .. " focus=" .. focused
+        end
+        P.clientState = clientState
+        P.startClientState = clientState()
+        P.memory = {}
+        P.traceCounts = {}
+        local memoryRead
+        if type(collectgarbage) == "function" then
+            local ok, kb = pcall(collectgarbage, "count")
+            if ok and type(kb) == "number" then memoryRead = function() return collectgarbage("count") end end
+        end
+        local previousBoundary = P.t0
+        local sampleAt = P.t0
+        function P.activity(key, n)
+            P.traceCounts[key] = (P.traceCounts[key] or 0) + (n or 1)
+        end
+        function P.count(key, n)
+            P.counters[key] = (P.counters[key] or 0) + (n or 1)
+        end
+        function P.detail(key, ms)
+            local row = P.details[key] or { n = 0, ms = 0, max = 0 }
+            P.details[key] = row
+            row.n, row.ms, row.max = row.n + 1, row.ms + ms, math.max(row.max, ms)
+        end
         function P.add(fn, what, ms)
+            P.frameWork = P.frameWork + ms
             local w = where(fn)
             if w == "?" and ns.handlerSrc and ns.handlerSrc[fn] then w = ns.handlerSrc[fn] end
+            if w == "?" and what == "Timer (callback)" then w = tostring(fn) end
             local k = (w ~= "?" and (w .. "  ") or "") .. tostring(what)
+            if not P.rows[k] then P.keys=(P.keys or 0)+1 if P.keys>512 then k="..." end end
             local r = P.rows[k]
-            if not r then r = { k = k, ms = 0, n = 0, max = 0 } P.rows[k] = r end
+            if not r then r = { k = k, ms = 0, n = 0, max = 0, frameMS = 0, frameN = 0 } P.rows[k] = r end
+            if r.frameN == 0 then P.activeCallbacks[#P.activeCallbacks+1] = r end
+            r.frameMS, r.frameN = r.frameMS + ms, r.frameN + 1
             r.ms, r.n = r.ms + ms, r.n + 1
             if ms > r.max then r.max = ms end
         end
         ns.prof = P
         -- 0.5.625: count frame times (stutter = frame takes longer than 33 or 50 ms)
         P.frames, P.h33, P.h50, P.maxEl, P.sumEl = 0, 0, 0, 0, 0
-        P.fr = P.fr or CreateFrame("Frame")
+        ns.perfFrame = ns.perfFrame or CreateFrame("Frame")
+        P.fr=ns.perfFrame
+        P.fr:Show()
         P.fr:SetScript("OnUpdate", function(_, el)
             if ns.prof ~= P then return end
+            local boundary = debugprofilestop()
+            local interval = boundary - previousBoundary
+            if memoryRead and boundary - sampleAt >= 500 then
+                local ok, kb = pcall(memoryRead)
+                if ok and type(kb) == "number" then
+                    local last = P.memory[#P.memory]
+                    local entry = { time = boundary - P.t0, kb = kb, delta = last and (kb - last.kb) or 0,
+                        activities = P.traceCounts }
+                    if #P.memory >= 120 then table.remove(P.memory,1) end
+                    P.memory[#P.memory+1] = entry
+                    P.traceCounts = {}
+                    sampleAt = boundary
+                else memoryRead = nil end
+            end
+            if el > 0.033 then
+                local duration = el * 1000
+                local bin = math.min(101, math.floor(duration + 0.5))
+                local hist = P.frameBins[bin]
+                if not hist then hist = { n = 0, gaps = 0, gapSum = 0 } P.frameBins[bin] = hist end
+                hist.n = hist.n + 1
+                if previousSlow and previousSlow.bin == bin then
+                    hist.gaps = hist.gaps + 1
+                    hist.gapSum = hist.gapSum + boundary - previousSlow.at
+                end
+                P.lastSlow = P.lastSlow or {}
+                P.lastSlow.bin, P.lastSlow.at = bin, boundary
+                previousSlow = P.lastSlow
+                local frames = P.slowFrames
+                local slot = #frames + 1
+                if #frames >= 12 then
+                    slot = 1
+                    for i=2,#frames do if frames[i].ms < frames[slot].ms then slot = i end end
+                    if duration <= frames[slot].ms then slot = nil end
+                end
+                if slot then
+                    local top = {}
+                    for _, r in ipairs(P.activeCallbacks) do
+                        local pos = #top + 1
+                        while pos > 1 and top[pos-1].ms < r.frameMS do pos = pos - 1 end
+                        if pos <= 4 then
+                            table.insert(top, pos, { name = r.k, ms = r.frameMS, n = r.frameN })
+                            top[5] = nil
+                        end
+                    end
+                    frames[slot] = { ms = duration, work = P.frameWork, callbacks = top,
+                        at = boundary - P.t0, interval = interval, mem = P.memory[#P.memory],
+                        rx = P.traceCounts.rxBytes or 0, items = P.traceCounts.itemRequests or 0,
+                        refreshes = P.traceCounts.pageRefreshes or 0 }
+                end
+            end
+            previousBoundary = boundary
+            for i = #P.activeCallbacks, 1, -1 do
+                local r = P.activeCallbacks[i]
+                r.frameMS, r.frameN = 0, 0
+                P.activeCallbacks[i] = nil
+            end
+            P.boundaryOverhead = math.max(P.boundaryOverhead or 0, debugprofilestop() - boundary)
+            P.framePeak = math.max(P.framePeak, P.frameWork)
+            P.frameWork = 0
             P.frames, P.sumEl = P.frames + 1, P.sumEl + el
             if el > 0.033 then P.h33 = P.h33 + 1 end
             if el > 0.05 then P.h50 = P.h50 + 1 end
@@ -814,8 +947,8 @@ do
         if C_AddOnProfiler and C_AddOnProfiler.GetAddOnMetric and Enum and Enum.AddOnProfilerMetric then
             pcall(function() m0 = C_AddOnProfiler.GetAddOnMetric(ADDON, Enum.AddOnProfilerMetric.SessionAverageTime) end)
         end
-        ns.print(("Leistung: messe %d Sekunden ... (einfach normal weiterspielen)"):format(sec))
-        C_Timer.After(sec, function() ns.PerfStop(m0) end)
+        ns.print((tostring(ns.lang):lower():match("^en") and "Measuring for %d seconds. Keep playing." or "Midiendo durante %d segundos. Sigue jugando."):format(sec))
+        C_Timer.After(sec, function() if ns.prof==P then ns.PerfStop(m0) end end)
     end
     function ns.PerfStop()
         local P = ns.prof
@@ -825,22 +958,62 @@ do
         local list, total = {}, 0
         for _, r in pairs(P.rows) do list[#list + 1] = r total = total + r.ms end
         table.sort(list, function(a, b) return a.ms > b.ms end)
-        local out = { ("VPS Hub-Leistung: %.0f s gemessen, %.1f ms Rechenzeit in Ereignissen/Timern/Listen (%.2f ms pro Sekunde)"):format(dur, total, total / math.max(1, dur)) }
+        local out = { (tostring(ns.lang):lower():match("^en") and "VPS Hub %.0f s, events and timers %.1f ms (%.2f ms/s)" or "VPS Hub %.0f s, eventos y temporizadores %.1f ms (%.2f ms/s)"):format(dur, total, total / math.max(1, dur)) }
         if P.fr then P.fr:SetScript("OnUpdate", nil) end
         if (P.frames or 0) > 0 then
-            out[#out + 1] = ("Bilder: %.0f FPS im Schnitt, Ruckler: %d Bilder ueber 33 ms, %d ueber 50 ms, laengstes %.0f ms"):format(
+            out[#out + 1] = (tostring(ns.lang):lower():match("^en") and "Mean %.0f FPS, %d frames >33 ms, %d >50 ms, max %.0f ms" or "Media %.0f FPS, %d fotogramas >33 ms, %d >50 ms, máximo %.0f ms"):format(
                 P.frames / math.max(0.001, P.sumEl), P.h33, P.h50, P.maxEl * 1000)
         end
         if C_AddOnProfiler and C_AddOnProfiler.GetAddOnMetric and Enum and Enum.AddOnProfilerMetric then
             local M = Enum.AddOnProfilerMetric
             local function m(k) local ok, v = pcall(C_AddOnProfiler.GetAddOnMetric, ADDON, M[k]) return ok and v or nil end
             local ra, pk = m("RecentAverageTime"), m("PeakTime")
-            if ra or pk then out[#out + 1] = ("Blizzard-Messung (alles inkl. Fenster): zuletzt %.3f ms je Bild, Spitze %.1f ms"):format(ra or 0, pk or 0) end
+            if ra or pk then out[#out + 1] = (tostring(ns.lang):lower():match("^en") and "Blizzard recent %.3f ms/frame, API peak %.1f ms" or "Blizzard reciente %.3f ms/fotograma, pico API %.1f ms"):format(ra or 0, pk or 0) end
         end
         for i = 1, math.min(15, #list) do
             local r = list[i]
             out[#out + 1] = ("%2d. %6.1f ms  %5dx  max %5.1f  %s"):format(i, r.ms, r.n, r.max, r.k)
         end
+        pcall(function()
+            local api=C_AddOns or {}
+            local update=api.UpdateAddOnMemoryUsage or UpdateAddOnMemoryUsage
+            local get=api.GetAddOnMemoryUsage or GetAddOnMemoryUsage
+            if update and get then update() out[#out+1]=("VPS Hub %.0f KiB"):format(get(ADDON)) end
+        end)
+        out[#out+1] = ("Roster API: count=%s row=%s lastOnline=%s modernRequest=%s legacyRequest=%s"):format(
+            type(GetNumGuildMembers), type(GetGuildRosterInfo), type(GetGuildRosterLastOnline),
+            type(C_GuildInfo and C_GuildInfo.GuildRoster), type(GuildRoster))
+        out[#out+1] = ("VPS Hub profile frame bucket max %.2f ms (nested callbacks may overlap)"):format(math.max(P.framePeak, P.frameWork))
+        local keys = {}
+        for key in pairs(P.counters) do keys[#keys+1]=key end
+        table.sort(keys)
+        for _, key in ipairs(keys) do out[#out+1] = key .. " " .. P.counters[key] end
+        for key, row in pairs(P.details) do
+            out[#out+1] = ("%s %.2f ms / %d max %.2f"):format(key,row.ms,row.n,row.max)
+        end
+        out[#out+1] = ("Capture mode %s | profiler marker max %.2f ms"):format(
+            P.lowPerformance and "low" or "normal", P.boundaryOverhead or 0)
+        out[#out+1] = "Client start " .. P.startClientState
+        out[#out+1] = "Client end " .. P.clientState()
+        for ms=33,101 do
+            local bin = P.frameBins[ms]
+            if bin then out[#out+1] = ("Slow elapsed rounded bin %s ms: %d samples, consecutive mean spacing %.1f ms"):format(
+                ms == 101 and "101+" or ms, bin.n, bin.gaps > 0 and bin.gapSum / bin.gaps or 0) end
+        end
+        table.sort(P.slowFrames, function(a,b) return a.at < b.at end)
+        for _, frame in ipairs(P.slowFrames) do
+            out[#out+1] = ("Slow frame +%.0f ms, elapsed %.3f ms, marker interval %.3f ms, work %.2f ms, last heap sample +%.0f ms, traffic %d B, item %d, refresh %d"):format(
+                frame.at, frame.ms, frame.interval, frame.work, frame.mem and frame.mem.time or -1,
+                frame.rx, frame.items, frame.refreshes)
+            for _, r in ipairs(frame.callbacks) do out[#out+1] = ("  %.2f ms / %d %s"):format(r.ms,r.n,r.name) end
+        end
+        if P.queuePeak then out[#out+1] = ("Shared work peak pending after dispatch %d"):format(P.queuePeak) end
+        for _, reading in ipairs(P.memory) do
+            local a = reading.activities
+            out[#out+1] = ("Lua heap +%.0f ms %.0f KiB delta %+.1f KiB | received %d B, item requests %d, page refreshes %d"):format(
+                reading.time, reading.kb, reading.delta, a.rxBytes or 0, a.itemRequests or 0, a.pageRefreshes or 0)
+        end
+        if ns.Comm and ns.Comm.SyncReport then ns.Comm.SyncReport(out, P) end
         ns.db.perfReport = { ts = ns.now(), v = ns.version, lines = out }
         for i = 1, math.min(8, #out) do ns.print(out[i]) end
         if ns.Bugs and ns.Bugs.ShowCopy then pcall(ns.Bugs.ShowCopy, table.concat(out, "\n")) end
@@ -868,18 +1041,14 @@ end
 ------------------------------------------------------------------------
 local DEFAULT_SETTINGS = {
     topbarMode = "off",
-    shareMap = false,       -- 0.5.617 privacy: off by default
     shareRep = false,
-    wantAlarm = true,       -- Wish list alert (market)
+    wantAlarm = false,      -- Wish list alert (market) - VPS: notices start off, members switch them on
     xpFloat = true,         -- VPSHub XP as +XP on screen
     priceAnswer = true,     -- answer 'pc [Item]' in guild chat
     shareTrade = false,     -- share trade balance for the leaderboard (optional)
-    mapNames = true,
-    minimapDots = true,
     inactiveDays = 30,
-    deathToasts = true,
+    deathToasts = false,
     deathPins = true,
-    mapInterval = 8,
     toasts = true,
     announceMilestones = false,
     minimap = true,
@@ -944,6 +1113,27 @@ local function initDB()
     local fresh = next(db.settings) == nil
     ns.DEFAULT_SETTINGS = DEFAULT_SETTINGS   -- for "Reset page" in the settings
     applyDefaults(db.settings, DEFAULT_SETTINGS)
+    -- VPS: wrong Discord invite (c5AB5TRBb) was handed out in welcome texts - fix it once everywhere in the saved data
+    if not db.vpsLinkFix1 then
+        db.vpsLinkFix1 = true
+        local seen, fixed = {}, 0
+        local function walk(t, depth)
+            if depth > 12 or seen[t] then return end
+            seen[t] = true
+            for k, v in pairs(t) do
+                if type(v) == "string" then
+                    if v:find("c5AB5TRBb", 1, true) then t[k] = v:gsub("c5AB5TRBb", "c5CAb5TRBb") fixed = fixed + 1 end
+                elseif type(v) == "table" then walk(v, depth + 1) end
+            end
+        end
+        walk(db, 0)
+        db.vpsLinkFixed = fixed
+    end
+    -- VPS 2.0.1: fewer notices out of the box - optional notices start off (once also for existing installs)
+    if db.settings.vpsQuietNotices2 == nil then
+        db.settings.vpsQuietNotices, db.settings.vpsQuietNotices2 = true, true
+        for _, k in ipairs({ "deathToasts", "wantAlarm", "chrToastLevels", "campOwnToast", "pollEndToast", "craftStatusToasts", "cheerRoster", "welcomeNew", "entrancePopup", "campToasts" }) do db.settings[k] = false end
+    end
     -- 0.5.740: sharing quests should just work - turn off declining shared quests once (default was never on; whoever deliberately
     -- turns it back on keeps it). Group, raid and guild are never declined anyway.
     if db.settings.shareQuest740 == nil then
@@ -1063,7 +1253,21 @@ ns.slash.einsteiger = function()
     ns.print(ns.L["Beginner settings applied: calmer notices, fewer pages. Show pages again under Settings > Areas. Please /reload."])
 end
 ns.slash.leistung = function(a) if ns.prof then ns.PerfStop() else ns.PerfStart(tonumber(a) or 60) end end
-ns.slash.perf = ns.slash.leistung
+ns.slash.lowperf = function(a)
+    if a == "on" then ns.db.settings.lowPerformance = true
+    elseif a == "off" then ns.db.settings.lowPerformance = nil end
+    ns.print("VPS Hub low performance mode " .. (ns.db.settings.lowPerformance and "ON" or "OFF") .. " · /vps lowperf on|off")
+end
+ns.slash.perf = function(a)
+    if a=="start" then if not ns.prof then ns.PerfStart(60) end
+    elseif a=="stop" then ns.PerfStop()
+    elseif a=="reset" then ns.PerfStop() ns.db.perfReport=nil ns.Comm.Perf(true)
+    elseif a=="comm" then ns.Comm.Perf()
+    elseif a=="report" then
+        for _,line in ipairs(ns.db.perfReport and ns.db.perfReport.lines or {}) do print(line) end
+        ns.Comm.Perf()
+    else ns.slash.leistung(a) end
+end
 ns.slash.freischalten = function(arg)
     arg = tostring(arg or ""):lower()
     local on = ns.db.settings.unlockAll == true

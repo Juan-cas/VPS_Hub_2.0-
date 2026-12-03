@@ -13,7 +13,7 @@ local D = {}
 ns.Discover = D
 
 -- always visible
-D.CORE = { home = true, chat = true, radar = true, settings = true, discover = true, admin = true }
+D.CORE = { modules = true, notices = true, gamehelp = true, home = true, radar = true, settings = true, discover = true, admin = true }
 -- never hideable (no eye); chat and members can be hidden by the user
 D.LOCKED = { settings = true, admin = true, home = true }   -- 0.6.468: dashboard fixed again (once hidden it could not be brought back)   -- 0.5.550: dashboard and Discover can also be hidden
 -- Interests -> sections
@@ -23,7 +23,7 @@ D.INTERESTS = {
     { key = "level", text = "Me", sub = "My Journey, profile, bags, badges, VPS Hub rank", icon = "life", color = C.accent, group = "me" },
     { key = "group", text = "Play together", sub = "Quest partners, quest items, recruiting, campfires", icon = "groups", color = C.mint, group = "play" },
     { key = "raid", text = "Groups & Raids", sub = "Groups, dungeons, raids, loot, raid check", icon = "raid", color = C.red, group = "raid", addon = "VPSHub_GroupsRaids" },
-    { key = "trade", text = "Trade", sub = "Crafting, market, wishlist", icon = "crafting", color = C.amber, group = "trade", addon = "VPSHub_Trade" },
+    { key = "trade", text = "Trade", sub = "Crafting, cheap upgrades", icon = "crafting", color = C.amber, group = "trade", addon = "VPSHub_Trade" },
     { key = "collect", text = "Convenience", sub = "Comfort helpers, map extras, game chat, upgrade search", icon = "home", color = C.blue, group = "convenience", addon = "VPSHub_Convenience" },
 }
 local function navGroup(key)
@@ -995,7 +995,7 @@ local function switch(parent, onClick)
 end
 
 ns.RegisterPage({
-    key = "discover", title = "Discover", order = 0.5,
+    key = "discover", title = "Discover", order = 0.5, topbar = true,
     sub = "All VPS Hub areas at a glance - turn on what you need",
     build = function(p)
         p.seg = K.Segments(p, { { key = "all", text = L["All"] }, { key = "off", text = L["Still off"] }, { key = "on", text = L["Turned on"] } },
@@ -1003,8 +1003,6 @@ ns.RegisterPage({
         p.seg:SetPoint("TOPLEFT", 0, 0)
         p.btnAll = K.Button(p, L["Turn everything on"], 140, 24, "ghost", function() D.ShowAll() end)
         p.btnAll:SetPoint("TOPRIGHT", 0, 0)
-        p.btnPick = K.Button(p, L["Pick interests"], 140, 24, "ghost", function() D.ShowPicker() end)
-        p.btnPick:SetPoint("RIGHT", p.btnAll, "LEFT", -8, 0)
 
         p.info = K.Text(p, 11, C.muted)
         p.info:SetPoint("TOPLEFT", 0, -36)

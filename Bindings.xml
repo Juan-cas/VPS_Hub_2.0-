@@ -40,18 +40,6 @@
 	<Binding name="VPSHUB_INVITE">
 		VPSHub_KeyAction("VPSHUB_INVITE")
 	</Binding>
-	<Binding name="VPSHUB_GATHER_SYMBOLS">
-		VPSHub_KeyAction("VPSHUB_GATHER_SYMBOLS")
-	</Binding>
-	<Binding name="VPSHUB_GATHER_ARROW">
-		VPSHub_KeyAction("VPSHUB_GATHER_ARROW")
-	</Binding>
-	<Binding name="VPSHUB_GATHER_SPARKLE">
-		VPSHub_KeyAction("VPSHUB_GATHER_SPARKLE")
-	</Binding>
-	<Binding name="VPSHUB_GATHER_SWITCH">
-		VPSHub_KeyAction("VPSHUB_GATHER_SWITCH")
-	</Binding>
 	<Binding name="CLICK VPSHubQuestTargetButton:LeftButton">
 	</Binding>
 </Bindings>

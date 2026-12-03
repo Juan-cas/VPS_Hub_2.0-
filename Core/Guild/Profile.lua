@@ -426,7 +426,6 @@ local function build()
     end
     f.whisper = action("whisper", "social", L["Whisper"])
     f.invite = action("invite", "groups", L["Invite to group"])
-    f.mapBtn = action("map", "map", L["Show on map"])
     f.noteBtn = action("note", "checklist", L["Edit officer note"])
     f.chatBtn = action("chat", "announce", L["Mention in guild chat"])
     -- View talents (shared via Oasis or remembered when inspecting)
@@ -1113,13 +1112,6 @@ function Profile.Show(name)
     f.invite:SetScript("OnClick", function() if C_PartyInfo and C_PartyInfo.InviteUnit then pcall(C_PartyInfo.InviteUnit, chatName(name)) end end)
     local whyOff = me and L["That is you"] or L["Only when online"]
     f.whisper.why, f.invite.why = me and L["That is you"] or nil, whyOff
-    -- Show on the map (only online and if the position is known)
-    f.mapBtn.avail = ns.Map and ns.Map.ShowMember and true or false
-    f.mapBtn:SetEnabledState(online and true or false)
-    f.mapBtn.why = L["Only when online"]
-    f.mapBtn:SetScript("OnClick", function()
-        if not ns.Map.ShowMember(name, zone) then K.Toast(L["Position unknown"], ns.displayName(name), C.dim) end
-    end)
     -- Edit officer note (only with permission and a real guild entry)
     local canNote = ns.Members and ns.Members.CanEditOfficerNote and ns.Members.CanEditOfficerNote() and m and m.index and not m.demo
     f.noteBtn.avail = canNote and true or false

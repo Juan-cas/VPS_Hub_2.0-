@@ -95,7 +95,7 @@ end
 ns.On("GUILD_NEWS_UPDATE", function() ns.After(1, importNews) ns.RefreshPage("home") end)
 ns.On("GUILD_MOTD", function() ns.RefreshPage("home") end)
 -- Guild roster arrives delayed after login/reload -> redraw "Who is online" afterwards (0.5.536)
-ns.Listen("ROSTER", function() ns.Debounce("homeRoster", 1, function() ns.RefreshPage("home") end) end)
+ns.Listen("ROSTER", function() ns.Debounce("homeRoster", 1, function() ns.RefreshPage("home") end) end, "Home refresh")
 
 ------------------------------------------------------------------------
 -- Calendar (Blizzard guild events)
@@ -444,7 +444,6 @@ local function memberMenu(owner, m)
     end
     if ns.Profile and ns.Profile.Show then items[#items + 1] = { text = L["View profile"], fn = function() ns.Profile.Show(m.name) end } end
     if ns.Talents then items[#items + 1] = { text = L["View talents"], fn = function() ns.Talents.Show(m.name) end } end
-    if ns.Map and ns.Map.ShowMember then items[#items + 1] = { text = L["Show on map"], fn = function() ns.Map.ShowMember(m.name, m.zone, m.aname) end } end
     K.ShowMenu(owner, items, ns.displayName(m.name), 150)
 end
 
@@ -1208,11 +1207,6 @@ function Info.MapPoints()
         local ok, pos = pcall(C_Map.GetPlayerMapPosition, id, "player")
         local x, y = vecXY(ok and pos or nil)
         if id and x then add(me, id, x, y, true) end
-    end
-    if ns.Map and type(ns.Map.pos) == "table" then
-        for name, p in pairs(ns.Map.pos) do
-            if type(p) == "table" and p.mapID and (now - (p.t or 0)) < 300 and (not p.demo or demoOn()) then add(name, p.mapID, p.x, p.y) end
-        end
     end
     local best = (count[1415] or 0) > (count[1414] or 0) and 1415 or 1414
     return pts, best, count
@@ -3726,10 +3720,6 @@ ns.RegisterPage({
                                 K.ShowTip(self, { ns.Radar.Colored(self.who), m and (m.zone or "") or "", "|cff888888" .. L["Click: show on world map"] .. "|r" })
                             end)
                             d:SetScript("OnLeave", function() GameTooltip:Hide() end)
-                            d:SetScript("OnClick", function(self)
-                                local m = ns.Radar.byName and ns.Radar.byName[self.who]
-                                if ns.Map and ns.Map.ShowMember then ns.Map.ShowMember(self.who, m and m.zone, m and m.aname) end
-                            end)
                             pn.dots[n] = d
                         end
                         d.who = pt.name

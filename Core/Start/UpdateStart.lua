@@ -1,10 +1,6 @@
 -- Modified by Messihas and Momon for VPS Hub on 2026-11-30; see CHANGES.md. Upstream: OASIS 0.6.715.
 -- Modified for VPS Hub, an independent fork of OASIS 0.6.715 (2026-11-30).
--- Oasis: "New version - how would you like to start?"
--- On first login or /reload after a version change, Oasis asks once:
---   As before | All on | Only the essentials | Focus (leveling, playing together, raiding ...) | own profile
--- Brand-new users still get the tour/interest picker (not this window).
--- "Don't ask again": settings.updateAsk = false
+-- VPS Hub welcome screen and legacy section settings.
 local ADDON, ns = ...
 local L = ns.L
 local K, C = ns.K, ns.K.C
@@ -14,11 +10,6 @@ ns.UpdateStart = U
 local function S() return ns.db.settings end
 
 local win
-local function done(text)
-    S().startVersion = ns.version
-    if win then win:Hide() end
-    if text then K.Toast(L["VPS Hub is ready"], text, C.mint) end
-end
 local function relayout()
     if ns.LayoutNav then pcall(ns.LayoutNav) end
     if ns.UpdateMiniBar then pcall(ns.UpdateMiniBar) end
@@ -40,159 +31,121 @@ function U.Focus(key)
     if ns.Discover and ns.Discover.ApplyInterests then pcall(ns.Discover.ApplyInterests, { [key] = true }) end
 end
 
--- style: nil = normal, "primary" = main path (full accent area), "quiet" = secondary (grey, flat)
-local function card(parent, w, h, icon, title, sub, color, onClick, style)
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(w, h)
-    local primary, quiet = style == "primary", style == "quiet"
-    local textC = primary and { 1, 1, 1 } or (quiet and C.muted or C.text)
-    if primary then
-        b.bg = K.Fill(b, C.accent, 0.92)
-        K.Border(b, C.accent)
-    else
-        b.bg = K.Fill(b, C.panel)
-        if K.ApplySkin then K.ApplySkin(b, "panel", C.panel) else K.Border(b, C.line) end
-    end
-    b.hl = b:CreateTexture(nil, "HIGHLIGHT")
-    b.hl:SetAllPoints()
-    if primary then b.hl:SetColorTexture(1, 1, 1, 0.08) else b.hl:SetColorTexture(color[1], color[2], color[3], 0.08) end
-    local iconC = primary and { 1, 1, 1 } or (quiet and C.dim or color)
-    b.icon = K.Glyph(b, primary and 22 or (quiet and 14 or 18), (ns.ICONS and ns.ICONS[icon]) or (ns.MEDIA .. "icons\\" .. icon), iconC)
-    b.icon:SetPoint("TOPLEFT", primary and 16 or 12, primary and -16 or (quiet and -10 or -12))
-    b.t = K.Title(b, primary and 16 or (quiet and 12 or 13), textC)
-    b.t:SetPoint("LEFT", b.icon, "RIGHT", 8, 0)
-    b.t:SetPoint("RIGHT", -8, 0)
-    b.t:SetWordWrap(false)
-    b.t:SetText(title)
-    b.s = K.Text(b, primary and 12 or 10, primary and { 1, 1, 1 } or C.dim)
-    if primary then b.s:SetAlpha(0.85) end
-    b.s:SetPoint("TOPLEFT", primary and 16 or 12, primary and -46 or (quiet and -30 or -38))
-    b.s:SetPoint("RIGHT", -10, 0)
-    b.s:SetWordWrap(true)
-    b.s:SetJustifyV("TOP")
-    b.s:SetText(sub or "")
-    b:SetScript("OnClick", onClick)
-    if not primary then
-        b:SetScript("OnEnter", function(self) self.t:SetTextColor(color[1], color[2], color[3]); self.icon:SetVertexColor(color[1], color[2], color[3]) end)
-        b:SetScript("OnLeave", function(self) self.t:SetTextColor(textC[1], textC[2], textC[3]); self.icon:SetVertexColor(iconC[1], iconC[2], iconC[3]) end)
-    end
-    return b
-end
-
 local function build()
     local f = CreateFrame("Frame", "VPSHubUpdateStart", UIParent)
-    f:SetSize(600, 500)
+    f:SetSize(580, 320)
     f:SetPoint("CENTER", 0, 40)
-    f:SetFrameStrata("DIALOG")
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetToplevel(true)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:SetClampedToScreen(true)
-    K.Fill(f, C.bg)
-    K.Border(f, C.line)
-    if K.ApplySkin then K.ApplySkin(f, "panel", C.bg) end
-    -- Esc / X = as before
-    ns.EscClose("VPSHubUpdateStart")
-    f:HookScript("OnHide", function() if S().startVersion ~= ns.version then S().startVersion = ns.version end end)
-    f.logo = f:CreateTexture(nil, "ARTWORK")
-    f.logo:SetTexture(ns.MEDIA .. "logo64")
-    f.logo:SetSize(36, 36)
-    f.logo:SetPoint("TOPLEFT", 18, -16)
-    f.title = K.Title(f, 18, C.text)
-    f.title:SetPoint("TOPLEFT", f.logo, "TOPRIGHT", 12, -1)
-    f.sub = K.Text(f, 12, C.muted)
-    f.sub:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -5)
-    f.sub:SetText(L["How do you want to start? You can change everything later in the settings."])
-    local close = K.CloseButton(f, function() f:Hide() end, L["Keep as is"])
-    close:SetPoint("TOPRIGHT", -8, -8)
+    f:EnableMouse(true)
+    local veil = CreateFrame("Frame", nil, UIParent)
+    veil:SetAllPoints(UIParent)
+    veil:SetFrameStrata("FULLSCREEN_DIALOG")
+    K.Fill(veil, { 0, 0, 0, 0.62 })
+    veil:Hide()
+    f.veil = veil
+    f:HookScript("OnHide", function() veil:Hide() end)
 
-    -- Main path: As before (large, accent color) - everything else small below
-    local W3 = (600 - 36 - 16) / 3
-    local y = -74
-    local c1 = card(f, 564, 84, "checklist", L["Keep as is"],
-        L["Your settings, game aids and areas stay exactly the same. New things are only added."], C.accent,
-        function() done(L["Everything as before."]) end, "primary")
-    c1:SetPoint("TOPLEFT", 18, y)
-    c1.rec = K.Text(c1, 11, { 1, 1, 1 })
-    c1.rec:SetPoint("TOPRIGHT", -16, -18)
-    c1.rec:SetText(L["Recommended"])
-    c1.rec:SetAlpha(0.75)
-
-    local h0 = K.Text(f, 11, C.dim)
-    h0:SetPoint("TOPLEFT", 20, y - 104)
-    h0:SetText(K.Upper and K.Upper(L["Or choose areas again"]) or L["Or choose areas again"])
-    local W2 = (564 - 8) / 2
-    local c2 = card(f, W2, 50, "modules", L["Everything on"], L["Turn on all areas in the menu."], C.accent,
-        function() U.AllOn() done(L["All areas are turned on."]) end, "quiet")
-    c2:SetPoint("TOPLEFT", 18, y - 122)
-    local c3 = card(f, W2, 50, "home", L["Essentials only"], L["Chat, members, groups, raids, crafting."], C.blue,
-        function() U.Minimal() done(L["Only the most important areas are on."]) end, "quiet")
-    c3:SetPoint("LEFT", c2, "RIGHT", 8, 0)
-
-    local h = K.Text(f, 11, C.dim)
-    h:SetPoint("TOPLEFT", 20, y - 190)
-    h:SetText(K.Upper and K.Upper(L["Or by focus"]) or L["Or by focus"])
-    local list = (ns.Discover and ns.Discover.INTERESTS) or {}
-    for i, it in ipairs(list) do
-        local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
-        local c = card(f, W3, 50, it.icon or "home", L[it.text], L[it.sub], it.color or C.accent,
-            function() U.Focus(it.key) done((L["Focus: %s"]):format(L[it.text])) end, "quiet")
-        c:SetPoint("TOPLEFT", 18 + col * (W3 + 8), y - 208 - row * 58)
+    local radius = 16
+    local glass = ns.Insta and ns.Insta.Glass
+    if not (glass and pcall(glass, f, { 0.035, 0.035, 0.045, 0.97 }, { 1, 1, 1, 0.08 }, radius)) then
+        K.Fill(f, { 0.035, 0.035, 0.045, 0.97 })
+        K.Border(f, C.line)
     end
-    local note = K.Text(f, 10, C.dim)
-    note:SetPoint("TOPLEFT", 20, y - 208 - 2 * 58 - 2)
-    note:SetText(L["Settings and game aids are kept whatever you choose."])
-    -- several focuses: the familiar interests window
-    f.multi = K.Button(f, L["Choose several focuses ..."], 200, 24, "ghost", function()
-        done(nil)
-        if ns.Discover and ns.Discover.ShowPicker then ns.Discover.ShowPicker() end
-    end)
-    f.multi:SetPoint("BOTTOMLEFT", 18, 52)
-    -- own saved profile
-    f.preset = K.Button(f, L["Load own profile ..."], 180, 24, "ghost", function(self)
-        local items = {}
-        for name in pairs(ns.db.presets or {}) do
-            items[#items + 1] = { text = name, icon = ns.MEDIA .. "icons\\profile", fn = function()
-                if ns.SettingsIO and ns.SettingsIO.LoadPreset and ns.SettingsIO.LoadPreset(name) then
-                    done((L["Profile loaded: %s"]):format(name))
-                end
-            end }
+    for _, half in ipairs({ { "TOP", 0, 0.5, "tl", "tr" }, { "BOTTOM", 0.5, 1, "bl", "br" } }) do
+        local art = f:CreateTexture(nil, "ARTWORK", nil, -8)
+        art:SetPoint(half[1] .. "LEFT", 1, half[1] == "TOP" and -1 or 1)
+        art:SetPoint("RIGHT", -1, 0)
+        art:SetPoint(half[1] == "TOP" and "BOTTOM" or "TOP", f, "CENTER")
+        art:SetTexture(ns.MEDIA .. "art\\updatebg")
+        art:SetTexCoord(0, 1, half[2], half[3])
+        art:SetAlpha(0.22)
+        if K.RoundMask then pcall(K.RoundMask, art, f, radius, { half[4], half[5] }) end
+    end
+    if K.DotGrid then f.dots = K.DotGrid(f, 0.04, 10) end
+    if K.FrameLines then f.frameLines = K.FrameLines(f, radius) end
+    if ns.ART and K.ImageFrame then
+        local ok, frame = pcall(K.ImageFrame, f, 0.3)
+        if ok and frame then
+            f.imageFrame = frame
+            if K.ApplyFrameStyle then K.ApplyFrameStyle(f) end
         end
-        table.sort(items, function(a, b) return a.text < b.text end)
-        K.ShowMenu(self, items, L["Saved profiles"])
+    end
+    if not S().noAnim and K.Embers then
+        f.embers = K.Embers(f, { n = 20, col = C.accent, level = 1, size = 6, speed = 12, alpha = 0.7 })
+    end
+
+    local logo = f:CreateTexture(nil, "ARTWORK")
+    logo:SetTexture(ns.MEDIA .. "logo64")
+    logo:SetSize(52, 52)
+    logo:SetPoint("TOP", 0, -26)
+
+    local title = K.Title(f, 32, C.text)
+    title:SetPoint("TOP", logo, "BOTTOM", 0, -15)
+    title:SetText("VPS HUB 3.0")
+
+    local subtitle = K.Text(f, 17, C.text, "CENTER")
+    subtitle:SetPoint("TOP", title, "BOTTOM", 0, -12)
+    subtitle:SetWidth(500)
+    subtitle:SetWordWrap(true)
+    subtitle:SetText(L["One addon to rule them all."])
+
+    local begin = K.Button(f, L["Begin"], 172, 32, "primary", function()
+        f:Hide()
+        if ns.OpenMain then ns.OpenMain() end
     end)
-    f.preset.isDropdown = true
-    f.preset:SetPoint("LEFT", f.multi, "RIGHT", 8, 0)
-    -- don't ask again
-    f.never = K.Toggle(f, L["Don't ask again on new versions"], function() return S().updateAsk == false end,
-        function(v) if v then S().updateAsk = false else S().updateAsk = nil end end)   -- 0.6.125: could not be turned off
-    f.never:SetPoint("BOTTOMLEFT", 14, 16)
-    f.never:SetWidth(320)
-    win = f
+    begin:SetPoint("TOP", subtitle, "BOTTOM", 0, -22)
+
+    local note = K.Text(f, 12, C.muted, "CENTER")
+    note:SetPoint("BOTTOM", 0, 25)
+    note:SetWidth(500)
+    note:SetWordWrap(true)
+    note:SetText(L["An Oasis fork created by Messihas and Momon. We hope you enjoy it. The years go by, the DPS stays."])
+
+    local close = K.CloseButton(f, function() f:Hide() end, L["Close"])
+    close:SetPoint("TOPRIGHT", -8, -8)
+    ns.EscClose("VPSHubUpdateStart")
     return f
 end
 
 function U.Show()
-    -- same UI as the interest picker, with "Wie bisher"/"Nur das Noetigste"
-    S().startVersion = ns.version
-    if ns.Discover and ns.Discover.ShowPicker then ns.Discover.ShowPicker("update") end
+    if ns.inCombat() then return end
+    win = win or build()
+    win:Show()
+    win.veil:SetFrameLevel(math.max(0, win:GetFrameLevel() - 1))
+    win.veil:SetAlpha(1)
+    win.veil:Show()
+    win:Raise()
+    if not S().noAnim then
+        if K.Tween then
+            win.veil:SetAlpha(0)
+            K.Tween(win.veil, 0.25, function(q) win.veil:SetAlpha(q) end)
+        end
+        if K.FadeIn then K.FadeIn(win, 0, 12) end
+    end
+    S().vpsWelcome3Seen = true
 end
 ns.slash.start = U.Show
 
--- once per version (after login/reload), not on the very first start (tour + interests handle that)
+local function maybeWelcome()
+    if not S().vpsWelcome3Seen and not ns.inCombat() then U.Show() end
+end
+
+-- Open the full navigation on first login after upgrading from the section picker.
 ns.Listen("LOGIN", function()
     local s = S()
-    if s.startVersion == ns.version then return end
-    if s.startVersion == nil and not s.onboarded and not s.interestsDone then
-        s.startVersion = ns.version     -- brand new: tour/interests take care of it
-        return
+    if not s.groupedNavigationMigrated then
+        U.AllOn()
+        s.groupedNavigationMigrated = true
     end
-    if s.updateAsk == false then s.startVersion = ns.version return end
-    ns.After(6, function()
-        if ns.inCombat() then return end
-        U.Show()
-    end)
+    s.onboarded = true
+    s.interestsDone = s.interestsDone or ns.now()
+    s.startVersion = ns.version
+    if not s.vpsWelcome3Seen then ns.After(3, maybeWelcome) end
 end)
+ns.On("PLAYER_REGEN_ENABLED", function()
+    if ns.db then maybeWelcome() end
+end)
+
+ns.On("PLAYER_REGEN_DISABLED", function() if win then win:Hide() end end)

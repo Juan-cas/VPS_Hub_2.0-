@@ -226,7 +226,18 @@ local function parseNote(note)
         or n:match("^twink%s+" .. W) or n:match("^alt%s+" .. W)
 end
 
+local lastNotesRoster
 ns.Listen("ROSTER", function()
+    local roster = ns.Radar.roster
+    local previous = lastNotesRoster
+    lastNotesRoster = roster
+    if previous and #previous == #roster then
+        local unchanged = true
+        for i, member in ipairs(roster) do
+            if previous[i].name ~= member.name or previous[i].note ~= member.note then unchanged = false break end
+        end
+        if unchanged then return end
+    end
     local byShort = {}
     for _, m in ipairs(ns.Radar.roster) do byShort[ns.short(m.name):lower()] = m.name end
     wipe(ns.db.altNotes)
@@ -243,7 +254,7 @@ ns.Listen("ROSTER", function()
             if full and full ~= m.name then ns.db.altNotes[m.name] = full end
         end
     end
-end)
+end, "Alt notes")
 
 ------------------------------------------------------------------------
 -- Display helper: "Mira (Anna)"
@@ -312,9 +323,9 @@ local function rememberMe()
     cls = ns.safe(cls)
     if cls then ns.char.class = cls end
     local R = ns.Radar
-    if R and R.myProfile then
-        local ok, p = pcall(R.myProfile)
-        if ok and p and p.profs and p.profs ~= "" then ns.char.profs = p.profs end
+    if R and R.MyProfessionString then
+        local ok, profs = pcall(R.MyProfessionString)
+        if ok and profs and profs ~= "" then ns.char.profs = profs end
     end
 end
 
@@ -580,8 +591,8 @@ local function tryAsk(tries)
     Alts.ShowAsk()
 end
 ns.Listen("LOGIN", function()
-    ns.After(2, rememberMe)
-    ns.After(30, rememberMe)
+    ns.After(2, rememberMe, "Alts: remember class and professions")
+    ns.After(30, rememberMe, "Alts: refresh class and professions")
     ns.After(8, function() tryAsk(0) end)
 end)
 ns.slash.twink = function() Alts.ShowAsk() end
@@ -613,4 +624,4 @@ ns.Listen("ROSTER", function()
         end
     end
     if n > 0 then ns.debug("Twink-Eintraege ohne Gilde entfernt:", n) end
-end)
+end, "Legacy alt cleanup")

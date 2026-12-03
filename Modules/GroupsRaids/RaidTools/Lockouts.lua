@@ -259,9 +259,9 @@ function LK.Scan()
     local old = ns.char.lk or {}
     local _, cls = UnitClass("player")
     local rl = ""
-    if ns.Radar and ns.Radar.myProfile then
-        local ok, p = pcall(ns.Radar.myProfile)
-        if ok and p and p.rl then rl = p.rl end
+    if ns.Radar and ns.Radar.MyRoleString then
+        local ok, roles = pcall(ns.Radar.MyRoleString)
+        if ok and roles then rl = roles end
     end
     local snap = { ts = ns.now(), lvl = ns.safe(UnitLevel("player")) or old.lvl or 0, class = ns.safe(cls) or old.class or "",
         rl = rl ~= "" and rl or old.rl or "", a = readUnlocks(old.a), s = readSaved() }
@@ -278,7 +278,7 @@ end
 function LK.QueueScan(delay)
     if scanQueued then return end
     scanQueued = true
-    ns.After(delay or 2, LK.Scan)
+    ns.After(delay or 2, LK.Scan, "Lockouts: scan saved instances and attunements")
 end
 local function request()
     ns.Trace("RequestRaidInfo")

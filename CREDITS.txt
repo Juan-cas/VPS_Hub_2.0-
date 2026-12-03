@@ -37,3 +37,6 @@ This package excludes the OASIS dashboard banners, OASIS branding replaced
 by VPS artwork, the Midas banner, Deathroll artwork, Guildotchi sounds and
 the two custom raster maps described in Media/CREDITS_MAPS.txt.
 See THIRD_PARTY_NOTICES.md for the current distribution audit.
+
+
+Upgrade Broker 0.1.15 (Copyright (c) 2026 muffe, MIT). See Libs/LICENSE-UPGRADEBROKER.txt. CheapUpgrades.lua adapts the variant link fields and the time-sliced replicate and delayed item loading approach from Scanner.lua. The VPS Hub interface, PIF scoring and legacy guild protocol remain in use.

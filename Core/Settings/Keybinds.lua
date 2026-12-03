@@ -18,28 +18,20 @@ KB.ACTIONS = {
     { cmd = "VPSHUB_EMOJI", text = "Emoji picker", icon = "smile" },
     { cmd = "VPSHUB_HOME", text = "Dashboard", icon = "home", page = "home" },
     { cmd = "VPSHUB_MEMBERS", text = "Members", icon = "social", page = "radar" },
-    { cmd = "VPSHUB_CHAT", text = "Chat", icon = "announce", page = "chat" },
+    { cmd = "VPSHUB_CHAT", text = "Guild chat", icon = "announce", page = "chat" },
     { cmd = "VPSHUB_GROUPS", text = "Groups", icon = "groups", page = "groups" },
     { cmd = "VPSHUB_RAID", text = "Raids", icon = "raid", page = "raid" },
     { cmd = "VPSHUB_PROFILE", text = "Profile", icon = "profile", page = "insta" },
     { cmd = "VPSHUB_BLIZZGUILD", text = "Blizzard guild window", icon = "social" },
     { cmd = "VPSHUB_INVITE", text = "Invite player to guild", icon = "social" },
     -- 0.6.593: gathering helpers (Oasis - Convenience)
-    { cmd = "VPSHUB_GATHER_SYMBOLS", text = "Gathering symbols on the minimap", icon = "map", gather = "gatherSymbols" },
-    { cmd = "VPSHUB_GATHER_ARROW", text = "Arrow to the nearest node", icon = "map", gather = "gatherArrow" },
-    { cmd = "VPSHUB_GATHER_SPARKLE", text = "Sparkles on herbs and ore nearby", icon = "map", gather = "gatherSparkle" },
-    { cmd = "VPSHUB_GATHER_SWITCH", text = "Switch finders automatically", icon = "map", gather = "gatherSwitch" },
 }
 -- Names for WoW's key bindings (only once all texts are loaded - LocaleData481 comes after it in the toc)
 -- 0.6.595: gathering keys only when Oasis - Convenience is there (in WoW's own list they carry the add-on name)
-function KB.Actions()
-    local out = {}
-    for _, a in ipairs(KB.ACTIONS) do if not a.gather or ns.GatherSight then out[#out + 1] = a end end
-    return out
-end
+function KB.Actions() return KB.ACTIONS end
 local function names()
     for _, a in ipairs(KB.ACTIONS) do
-        _G["BINDING_NAME_" .. a.cmd] = L[a.text] .. ((a.gather and not ns.GatherSight) and " (VPS Hub - Convenience)" or "")
+        _G["BINDING_NAME_" .. a.cmd] = L[a.text]
     end
 end
 names()
@@ -58,11 +50,10 @@ function KB.Run(cmd)
                 if ns.GuildTools then ns.GuildTools.OpenBlizzard() end
             elseif cmd == "VPSHUB_INVITE" then
                 if ns.GuildTools then ns.GuildTools.AskInvite() end
-            elseif a.gather then
-                if ns.GatherSight then ns.GatherSight.Toggle(a.gather)
-                else K.Toast(L[a.text], L["Needs the add-on VPS Hub - Convenience"], C.amber or C.accent) end
             elseif cmd == "VPSHUB_EMOJI" then
                 if ns.Emoji and ns.Emoji.TogglePicker then ns.Emoji.TogglePicker() end
+            elseif cmd == "VPSHUB_CHAT" then
+                ns.ShowPage("chat")
             elseif a.page then
                 local open = ns.MainShown and ns.MainShown() and ns.CurrentPage and ns.CurrentPage() == a.page
                 if open then ns.HideMain() elseif ns.Expand then ns.Expand(a.page) else ns.ShowPage(a.page) end

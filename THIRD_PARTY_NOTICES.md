@@ -84,3 +84,10 @@ The fork
 retains the leveling order and converts the original path codes to node
 IDs from WoW Forever client build 1.60.1.71139 (via https://wago.tools/).
 See `Modules/GroupsRaids/Talents/LevelingData.lua`.
+
+## Libs/PIF
+
+Item scoring engine used with the author's permission. Not to be redistributed separately.
+
+
+Upgrade Broker 0.1.15 (Copyright (c) 2026 muffe, MIT). See Libs/LICENSE-UPGRADEBROKER.txt. CheapUpgrades.lua adapts the variant link fields and the time-sliced replicate and delayed item loading approach from Scanner.lua. The VPS Hub interface, PIF scoring and legacy guild protocol remain in use.

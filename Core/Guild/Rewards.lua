@@ -169,11 +169,17 @@ end
 ------------------------------------------------------------------------
 -- XP bonus (weekly tasks) and XP weekend
 ------------------------------------------------------------------------
+local rankPending
 function RW.GiveXP(n, reason)
     ns.db.rankBonus = (ns.db.rankBonus or 0) + n
     if ns.Rank then
         ns.Rank.Float(("+%d %s"):format(n, L["VPS Hub XP"]) .. (reason and ("  |cffffffff" .. reason .. "|r") or ""))
-        ns.After(0.5, function() ns.Rank.Update(false, true) end)
+        if not rankPending then
+            rankPending = true
+            ns.After(0.5, function()
+                ns.Rank.RunEvaluation(false, true, false, function() rankPending = nil end)
+            end, "Rewards: update rank after XP grant")
+        end
     end
 end
 -- Double XP: set by the guild leadership (time, until when)
@@ -217,7 +223,7 @@ local function stats()
     local ok, s = pcall(ns.Badges.accountStats)
     return ok and s or {}
 end
-function RW.Week()
+function RW.Week(snapshot)
     local W = ns.db.weekly
     local key = weekKey()
     if not W or W.week ~= key then
@@ -230,7 +236,7 @@ function RW.Week()
             if not used[idx] then used[idx] = true picks[#picks + 1] = idx end
             i = i + 1
         end
-        local s = stats()
+        local s = snapshot or stats()
         local base = {}
         for _, idx in ipairs(picks) do base[idx] = s[RW.POOL[idx].stat] or 0 end
         W = { week = key, picks = picks, base = base, done = {} }
@@ -254,11 +260,16 @@ function RW.Credit(stat, partner, n)
         W.seen[key] = true
     end
     W.prog[stat] = (W.prog[stat] or 0) + (n or 1)
-    RW.CheckTasks()
+    for _, idx in ipairs(W.picks) do
+        if not W.done[idx] and RW.POOL[idx].stat == stat then
+            RW.CheckTasks()
+            break
+        end
+    end
 end
-function RW.Tasks()
-    local W = RW.Week()
-    local s = stats()
+function RW.Tasks(snapshot, week)
+    local s = snapshot or stats()
+    local W = week or RW.Week(s)
     local out = {}
     for _, idx in ipairs(W.picks) do
         local t = RW.POOL[idx]
@@ -269,11 +280,19 @@ function RW.Tasks()
     end
     return out
 end
-function RW.CheckTasks()
+function RW.CheckTasks(sharedStats)
     if not (ns.db and ns.Badges and ns.Badges.accountStats) then return end
-    local W = RW.Week()
+    local W = RW.Week(sharedStats)
+    if W.allDone then return end
     local all = true
-    for _, t in ipairs(RW.Tasks()) do
+    local snapshot
+    for _, idx in ipairs(W.picks) do
+        if not W.done[idx] and not RW.STRICT[RW.POOL[idx].stat] then
+            snapshot = sharedStats or stats()
+            break
+        end
+    end
+    for _, t in ipairs(RW.Tasks(snapshot or {}, W)) do
         if t.have >= t.need and not W.done[t.idx] then
             W.done[t.idx] = true
             if ns.Sound then ns.Sound.Next("badge") end
