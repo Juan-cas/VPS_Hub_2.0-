@@ -56,53 +56,6 @@ function O.MissingEnchants(name)
 end
 
 ------------------------------------------------------------------------
--- Raid attendance: the raid leader records the raid day on every boss kill (mains)
-------------------------------------------------------------------------
-local function raidNames()
-    local out, seen = {}, {}
-    for i = 1, (GetNumGroupMembers() or 0) do
-        local n = ns.safe(GetRaidRosterInfo(i))
-        if n then
-            local m = mainOf(ns.fullName(n))
-            if not seen[m] then seen[m] = true out[#out + 1] = m end
-        end
-    end
-    return out
-end
-ns.On("ENCOUNTER_END", function(_, encName, _, _, success)
-    if ns.safe(success) ~= 1 then return end
-    local inInst, kind = IsInInstance()
-    if not (inInst and kind == "raid" and IsInRaid() and UnitIsGroupLeader("player")) then return end
-    local inst = ns.safe(GetInstanceInfo()) or "?"
-    local day = date("%Y-%m-%d")
-    local id = day .. "@" .. inst
-    local old = Store.Get("attend", id)
-    local names = raidNames()
-    -- whoever was already recorded stays in (someone leaves before the last boss)
-    local set = {}
-    if old and old.n then for n in old.n:gmatch("[^,]+") do set[n] = true end end
-    for _, n in ipairs(names) do set[n] = true end
-    local list = {}
-    for n in pairs(set) do list[#list + 1] = n end
-    table.sort(list)
-    Store.Put("attend", { id = id, d = day, inst = inst, n = table.concat(list, ","), b = ((old and old.b) or 0) + 1,
-        last = ns.safe(encName) or "", ts = ns.now() })
-end)
--- attendance of the last days: rate 0..1, attended, total
-function O.Attendance(name, days)
-    local since = ns.now() - (days or 28) * 86400
-    local m = mainOf(name)
-    local total, here = 0, 0
-    for _, r in ipairs(Store.List("attend")) do
-        if (r.ts or 0) >= since then
-            total = total + 1
-            if ("," .. (r.n or "") .. ","):find("," .. m .. ",", 1, true) then here = here + 1 end
-        end
-    end
-    return total > 0 and here / total or nil, here, total
-end
-
-------------------------------------------------------------------------
 -- guild log from system messages (everyone sees them, same message = one entry)
 ------------------------------------------------------------------------
 local PATTERNS
@@ -279,12 +232,11 @@ function O.Snapshot()
     local roster = {}
     for _, m in ipairs((ns.Radar and ns.Radar.roster) or {}) do
         local pr = ns.db.members[m.name]
-        local rate = O.Attendance(m.name)
         roster[#roster + 1] = {
             name = m.name, level = m.level, class = m.class, rank = m.rank, online = m.online and true or false,
             offDays = m.offDays and math.floor(m.offDays * 10) / 10 or nil, zone = m.zone,
             ilvl = pr and tonumber(pr.ilvl) or nil, xp = pr and tonumber(pr.xp) or nil, profs = pr and pr.profs or nil,
-            main = mainOf(m.name), oasis = pr ~= nil, attendance = rate and math.floor(rate * 100) or nil,
+            main = mainOf(m.name), oasis = pr ~= nil,
         }
     end
     local function list(coll, fields)
@@ -301,12 +253,9 @@ function O.Snapshot()
     ns.db.export = {
         v = 1, ts = ns.now(), by = ns.me(), guild = ns.Admin and ns.Admin.GuildName() or (GetGuildInfo("player")),
         roster = roster,
-        attendance = list("attend", { "d", "inst", "n", "b", "last" }),
         loot = list("loot", { "item", "who", "ts", "boss", "inst", "link" }),
         -- guild leadership data only when an officer exports
         -- 0.5.617 privacy: log, ban list and applicants never go to the website
-        events = list("events", { "id", "title", "ts", "kind" }),
-        signups = list("signups", { "id", "status", "role", "who" }),
     }
     if ns.Export then ns.Export.Merge(ns.db.export) end
     return ns.db.export

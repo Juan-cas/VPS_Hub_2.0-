@@ -335,45 +335,6 @@ local function seedStore()
     for k, j in ipairs({ { 19, 2 }, { 15, 5 }, { 11, 0.3 } }) do
         put("chronicle", { id = "demo-join-" .. k, kind = "guild", who = nm(j[1]), tk = "tritt der Gilde bei - willkommen!", ts = now - j[2] * 86400 })
     end
-    -- Events + sign-ups
-    local ev = {
-        { "demo-ev1", "Burg Schattenfang", "Burg Schattenfang", 2 * 3600, 5 },
-        { "demo-ev2", "Scharlachrotes Kloster: Friedhof + Bibliothek", "Scharlachrotes Kloster", 26 * 3600, 5 },
-        { "demo-ev3", "Gildenabend: Todeswuerfeln in Orgrimmar", "", 3 * 86400, 40 },
-    }
-    for _, e in ipairs(ev) do put("events", { id = e[1], title = e[2], inst = e[3], ts = now + e[4], max = e[5], who = nm(1) }) end
-    -- Raid evenings (20-man): next Friday almost full, the following week just started
-    put("events", { id = "demo-raid1", title = "Barrow Deeps - Wochenraid", inst = "Barrow Deeps", ts = now + 2 * 86400 + 5400, max = 20, kind = "raid",
-        desc = "Flaschen + Reparatur mitbringen, Invite 19:45", who = nm(6) })
-    put("events", { id = "demo-raid2", title = "Barrow Deeps - Wochenraid", inst = "Barrow Deeps", ts = now + 9 * 86400 + 5400, max = 20, kind = "raid",
-        desc = "Flaschen + Reparatur mitbringen, Invite 19:45", who = nm(6) })
-    put("events", { id = "demo-raid3", title = "Onyxias Hort - Gildenraid", inst = "Onyxias Hort", ts = now + 5 * 86400 + 5400, max = 40, kind = "raid",
-        desc = "Feuerschutz + Feuerwiderstand mitbringen, Taktik-Karte vorher ansehen", who = nm(1) })
-    for k, r in ipairs({ { 1, "tank" }, { 9, "tank" }, { 2, "heal" }, { 14, "heal" }, { 10, "heal" }, { 4, "dps" }, { 16, "dps" }, { 20, "dps" }, { 18, "dps", "maybe" } }) do
-        local p = PEOPLE[r[1]]
-        put("signups", { id = "demo-raid3@" .. nm(r[1]), ev = "demo-raid3", who = nm(r[1]), role = r[2], status = r[3] or "yes", class = p[2], lvl = p[3], ilvl = 20 + p[3], u = now - k * 2400 })
-    end
-    local rsu = {
-        { 1, "tank" }, { 9, "tank" }, { 2, "heal" }, { 10, "heal" }, { 14, "heal" }, { 23, "heal", "maybe" }, { 4, "dps" }, { 6, "dps" },
-        { 12, "dps" }, { 16, "dps" }, { 18, "dps" }, { 13, "dps" }, { 3, "dps" }, { 22, "dps", "maybe" }, { 20, "dps" }, { 17, "heal" },
-        { 21, "tank", "no" },
-    }
-    for k, r in ipairs(rsu) do
-        local p = PEOPLE[r[1]]
-        put("signups", { id = "demo-raid1@" .. nm(r[1]), ev = "demo-raid1", who = nm(r[1]), role = r[2], status = r[3] or "yes", class = p[2], lvl = p[3], ilvl = 20 + p[3], u = now - k * 1700 })
-        if k <= 6 then
-            put("signups", { id = "demo-raid2@" .. nm(r[1]), ev = "demo-raid2", who = nm(r[1]), role = r[2], status = "yes", class = p[2], lvl = p[3], ilvl = 20 + p[3], u = now - k * 900 })
-        end
-    end
-    -- Raid interest (roles + preferred days)
-    for k, r in ipairs({ { 5, "hd", "35" }, { 7, "thd", "157" }, { 8, "d", "5" }, { 15, "t", "356" }, { 19, "h", "35" }, { 24, "d", "57" }, { 11, "td", "6" } }) do
-        put("raidint", { id = "ri-" .. nm(r[1]), roles = r[2], days = r[3], by = nm(r[1]), u = now - k * 5400 })
-    end
-    local su = { { "demo-ev1", 1, "tank" }, { "demo-ev1", 2, "heal" }, { "demo-ev1", 4, "dps" }, { "demo-ev2", 3, "dps" }, { "demo-ev2", 6, "dps" } }
-    for _, s in ipairs(su) do
-        local p = PEOPLE[s[2]]
-        put("signups", { id = s[1] .. "@" .. nm(s[2]), ev = s[1], who = nm(s[2]), role = s[3], status = "yes", class = p[2], lvl = p[3] })
-    end
     -- Wanted
     put("wants", { id = "demo-want1", itemID = 4306, name = "Seidenstoff", qty = 40, note = "fuer Taschen", who = nm(2), created = now - 5000 })
     put("wants", { id = "demo-want2", itemID = 2589, name = "Leinenstoff", qty = 20, note = "", who = nm(8), created = now - 9000 })
@@ -402,13 +363,6 @@ local function seedStore()
     put("loot", { id = "demo-loot1", item = ITEMS.smite, who = nm(1), src = "Die Todesminen", zone = "Die Todesminen", mapID = 0, ts = now - 2400, quality = 3 })
     put("loot", { id = "demo-loot2", item = ITEMS.crescent, who = nm(3), src = "Die Hoehlen des Wehklagens", zone = "Die Hoehlen des Wehklagens", mapID = 0, ts = now - 11000, quality = 3 })
     put("loot", { id = "demo-loot3", item = ITEMS.shadowfang, who = nm(6), src = "Burg Schattenfang", zone = "Burg Schattenfang", mapID = 0, ts = now - 60000, quality = 3 })
-    -- Raid awards of the last evenings (loot log / my loot)
-    for k, d in ipairs({ { 16, 7, 13 }, { 4, 4, 13 }, { 12, 5, 6 }, { 14, 2, 6 }, { 9, 1, 6 }, { 10, 3, 20 } }) do
-        local it = LIVE_LOOT[d[2]] and LIVE_LOOT[d[2]][2]
-        if it then
-            put("loot", { id = "demo-raidloot" .. k, item = it, who = nm(d[1]), src = "Vergabe", zone = "Barrow Deeps", mapID = 0, ts = now - d[3] * 86400 + k * 1200, quality = 4 })
-        end
-    end
     -- Deaths
     local deaths = { { 1, 1413, 0.52, 0.31, "Brachland", "Kolkar-Pirscher", 3600 }, { 3, 1442, 0.47, 0.62, "Steinkrallengebirge", "Sturz", 7000 },
         { 3, 1413, 0.44, 0.58, "Brachland", "Rasiermaehne", 50000 }, { 8, 1411, 0.41, 0.18, "Durotar", "Brennende Klinge", 80000 },
@@ -417,34 +371,6 @@ local function seedStore()
         put("deaths", { id = "demo-death" .. i, who = nm(d[1]), mapID = d[2], x = math.floor(d[3] * 10000), y = math.floor(d[4] * 10000), zone = d[5], inst = false, killer = d[6], lvl = PEOPLE[d[1]][3], ts = now - d[7] })
     end
     seedBank(now, me)
-    -- Points: three raid evenings (attendance), awarded loot, weekly decay
-    local raiders = { 1, 2, 4, 6, 9, 10, 12, 14, 16, 18, 13, 3 }
-    local nights = {
-        { 20, "Barrow Deeps", { "Grabwächter Moradin", "Die Knochenhexe", "Varrok der Verschlinger" } },
-        { 13, "Barrow Deeps", { "Grabwächter Moradin", "Die Knochenhexe", "Varrok der Verschlinger" } },
-        { 6, "Barrow Deeps", { "Grabwächter Moradin", "Die Knochenhexe" } },
-    }
-    for n, night in ipairs(nights) do
-        local t0 = now - night[1] * 86400
-        local present = {}
-        for _, i in ipairs(raiders) do if (i + n) % 5 ~= 0 then present[#present + 1] = nm(i) end end
-        local who = table.concat(present, ",")
-        put("points", { id = "demo-pts-start-" .. n, kind = "ep", who = who, amount = 10, reason = L["On time"], start = true, raid = night[2], ts = t0, by = nm(1) })
-        for b, boss in ipairs(night[3]) do
-            put("points", { id = "demo-pts-boss-" .. n .. "-" .. b, kind = "ep", who = who, amount = 10, reason = boss, raid = night[2], ts = t0 + b * 1800, by = nm(1) })
-        end
-        put("points", { id = "demo-pts-end-" .. n, kind = "ep", who = who, amount = 10, reason = L["Stayed until the end"], raid = night[2], ts = t0 + 3 * 3600, by = nm(1) })
-        if n < 3 then put("points", { id = "demo-pts-decay-" .. n, kind = "decay", pct = 10, ts = t0 + 3 * 86400, by = nm(1) }) end
-    end
-    local drops = {
-        { 6, ITEMS.shadowfang, 150, "need", 20 }, { 2, ITEMS.crescent, 150, "need", 20 }, { 9, ITEMS.smite, 150, "need", 13 },
-        { 16, LIVE_LOOT[7][2], 100, "need", 13 }, { 4, LIVE_LOOT[4][2], 40, "need", 13 }, { 12, LIVE_LOOT[5][2], 10, "greed", 6 },
-        { 14, LIVE_LOOT[2][2], 40, "need", 6 },
-    }
-    for k, d in ipairs(drops) do
-        put("points", { id = "demo-pts-gp-" .. k, kind = "gp", who = nm(d[1]), amount = d[3], item = d[2], choice = d[4], ts = now - d[5] * 86400 + 5000, by = nm(1) })
-    end
-    put("points", { id = "demo-pts-adj-1", kind = "adj", who = nm(10), ep = 20, gp = 0, reason = L["Prepared flasks and buffs for everyone"], ts = now - 6 * 86400, by = nm(1) })
     -- Group finder
     put("lfg", { id = "demo-lfg2", who = nm(9), title = "Zul'Farrak", note = "Treffpunkt Gadgetzan", layout = "thddd", m = nm(9) .. ":t," .. nm(12) .. ":d," .. nm(18) .. ":d," .. nm(16) .. ":d", tank = false, heal = true, dps = false, size = 5, count = 4, auto = true, open = true, lvl = 44, class = "WARRIOR", exp = now + 40 * 60 })
     put("lfg", { id = "demo-lfg3", who = nm(19), title = "Questen im Brachland", note = "", layout = "thddd", m = nm(19) .. ":h", tank = true, heal = false, dps = true, size = 5, count = 1, auto = true, open = true, lvl = 12, class = "SHAMAN", exp = now + 25 * 60 })
@@ -461,7 +387,7 @@ end
 ------------------------------------------------------------------------
 local function refreshAll()
     if ns.Radar and ns.Radar.Reload then pcall(ns.Radar.Reload) end
-    for _, key in ipairs({ "home", "radar", "chronicle", "raid", "wants", "polls", "deaths", "groups", "map" }) do
+    for _, key in ipairs({ "home", "radar", "chronicle", "wants", "polls", "deaths", "groups", "map" }) do
         ns.RefreshPage(key)
     end
     if ns.UpdateMiniBar then ns.UpdateMiniBar() end

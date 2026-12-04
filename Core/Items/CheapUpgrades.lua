@@ -344,6 +344,21 @@ end
 local reader = CreateFrame("Frame")
 reader:Hide()
 
+local function finishReading()
+    CU.scanning = nil
+    reader:Hide()
+    if CU.recalculateAfterScan then
+        CU.recalculateAfterScan = nil
+        CU.Invalidate()
+    end
+end
+
+local autoScanToken = 0
+local stopped = false
+local function auctionVisible()
+    return AuctionHouseFrame and AuctionHouseFrame:IsShown()
+end
+
 local function startWaiting(recover)
     if not ns.db or CU.scanning then return end
     local sc = { i = 0, n = 0, player = UnitName("player"), items = {}, loads = {}, waiting = {}, kept = 0, unique = 0, variants = 0, ids = {} }
@@ -354,22 +369,30 @@ local function startWaiting(recover)
     reader:Show()
     ns.After(90, function()
         if CU.scanning == sc and sc.n == 0 then
-            CU.scanning = nil
             CU.scanStatus = "No auction data received."
+            finishReading()
         end
     end)
-end
-if C_AuctionHouse and C_AuctionHouse.ReplicateItems and hooksecurefunc then
-    hooksecurefunc(C_AuctionHouse, "ReplicateItems", function() startWaiting() end)
 end
 function CU.Scan()
     if not CU.CanScan() then return false end
     local ok = pcall(C_AuctionHouse.ReplicateItems)
-    if ok then startWaiting() end
+    if ok then stopped = false; startWaiting() end
     return ok
 end
 ns.On("AUCTION_HOUSE_SHOW", function()
-    if S().cuAutoScan == true then ns.After(1.5, CU.Scan) end
+    stopped = false
+    autoScanToken = autoScanToken + 1
+    local token = autoScanToken
+    if S().cuAutoScan == true and CU.CanScan() then
+        ns.After(1.5, function()
+            if token == autoScanToken and not stopped and auctionVisible() and not CU.Scan() and CU.needsRating then
+                CU.Invalidate()
+            end
+        end)
+    elseif CU.needsRating then
+        CU.Invalidate()
+    end
 end)
 
 function CU.ReadLast()
@@ -378,6 +401,7 @@ function CU.ReadLast()
         ah.GetNumReplicateItems and ah.GetReplicateItemInfo) then return false end
     local n = ah.GetNumReplicateItems() or 0
     if n <= 0 then return false end
+    stopped = false
     startWaiting(true)
     CU.scanning.n = n
     reader:Show()
@@ -414,6 +438,7 @@ end
 reader:SetScript("OnUpdate", function(self)
     local sc = CU.scanning
     if not sc then self:Hide() return end
+    if not auctionVisible() then CU.Stop("Auction scan stopped when the window closed.") return end
     local now = GetTime()
     if sc.nextPass and now < sc.nextPass then return end
     local ah = C_AuctionHouse
@@ -427,9 +452,8 @@ reader:SetScript("OnUpdate", function(self)
     local count = ah.GetNumReplicateItems() or 0
     if count ~= sc.n then
         if count > sc.n then sc.n = count return end
-        CU.scanning = nil
         CU.scanStatus = "Auction data became unavailable."
-        self:Hide()
+        finishReading()
         return
     end
     local stop = budget()
@@ -469,8 +493,7 @@ reader:SetScript("OnUpdate", function(self)
         end
         ns.print(L[CU.scanStatus])
     end
-    CU.scanning = nil
-    self:Hide()
+    finishReading()
     ns.RefreshPage("cheapup")
 end)
 ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
@@ -481,9 +504,7 @@ ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
     if n > 0 then sc.n = n reader:Show() end
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
-    if CU.scanning then CU.scanStatus = "Auction scan stopped when the window closed." end
-    CU.scanning = nil
-    reader:Hide()
+    CU.Stop("Auction scan stopped when the window closed.")
 end)
 
 ------------------------------------------------------------------------
@@ -621,19 +642,40 @@ local GROUP_OF = {}
 for _, g in ipairs(CU.GROUPS) do for loc in pairs(g.locs) do GROUP_OF[loc] = g.key end end
 CU.results = {}    -- variant key -> rating and exact offer
 local queue, qpos, waiting, counts = {}, 1, {}, {}
+local staged, waitingIndex = {}, 1
+function CU.Stop(status)
+    local busy = CU.scanning or (CU.pending or 0) > 0
+    stopped = true
+    autoScanToken = autoScanToken + 1
+    CU.scanning, CU.recalculateAfterScan, CU.itemReady = nil, nil, nil
+    reader:Hide()
+    CU.worker:Hide()
+    staged, queue, waiting, qpos, waitingIndex = {}, {}, {}, 1, 1
+    CU.pending = 0
+    if busy then
+        CU.needsRating = true
+        CU.scanStatus = status or "Scan and rating stopped."
+        ns.RefreshPage("cheapup")
+    end
+end
 function CU.Invalidate()
+    if stopped or not auctionVisible() then CU.needsRating = true return end
+    CU.needsRating = nil
+    if CU.scanning then CU.recalculateAfterScan = true return end
     pifCtx = nil
     wipe(goodScore)
-    wipe(CU.results)
-    queue, qpos = {}, 1
+    staged, CU.itemReady = {}, nil
+    queue, qpos, waitingIndex = {}, 1, 1
     waiting, counts = {}, {}
     local t = prices()
     if S().cuOrder == nil and S().cuRich then S().cuOrder = 2 end
     local snapshot = t.snapshot
-    local source = snapshot and time() - snapshot.at <= 86400 and snapshot.items
-        or (CU.partial and CU.partial.items) or t.sharedVariants
+    if not snapshot or time() - snapshot.at > 86400 then snapshot = CU.partial end
+    local source = snapshot and snapshot.items or t.sharedVariants
     for key, entry in pairs(source or {}) do
-        if not entry.shared or time() - entry.at <= 21600 then queue[#queue + 1] = { key = key, entry = entry } end
+        if not entry.shared or time() - entry.at <= 21600 then
+            queue[#queue + 1] = { key = key, entry = entry, at = entry.at or snapshot.at }
+        end
     end
     CU.pending = #queue
     if CU.worker then CU.worker:Show() end
@@ -716,7 +758,7 @@ function CU.Compare(link, loc)
     return pct, gain, old, new
 end
 
-local function evaluate(entry)
+local function evaluate(entry, at)
     local link = entry.link
     local name, fullLink, quality, _, minLevel, _, _, _, loc, icon = C_Item.GetItemInfo(link)
     if entry.shared and fullLink and CU.VariantKey(fullLink) == CU.VariantKey(link) then link = fullLink end
@@ -742,7 +784,7 @@ local function evaluate(entry)
     if pct < (S().cuMinimum or 0) then return "threshold" end
     return "upgrade", { link = link, id = entry.id, pct = pct, gain = gain, group = GROUP_OF[loc],
         n = name, q = quality, level = minLevel or 0, icon = icon, price = entry.buyout,
-        old = old, new = new, shared = entry.shared, at = entry.at or ((prices().snapshot and time() - prices().snapshot.at <= 86400) and prices().snapshot.at or CU.partial.at), value = gain * 10000 / entry.buyout }
+        old = old, new = new, shared = entry.shared, at = at, value = gain * 10000 / entry.buyout }
 end
 
 local function requested(job)
@@ -753,21 +795,21 @@ local function requested(job)
     job.retry = GetTime() + 1
     waiting[#waiting + 1] = job
 end
-local waitingIndex = 1
 ns.On("GET_ITEM_INFO_RECEIVED", function(id)
     -- Poll at most once per second as a fallback for clients that omit this event.
     CU.itemReady = CU.itemReady or {}
     if CU.pending and CU.pending > 0 and id then CU.itemReady[id] = true end
 end)
 CU.worker:SetScript("OnUpdate", function(self)
-    if InCombatLockdown() then return end
+    if not auctionVisible() then CU.Stop("Auction scan stopped when the window closed.") return end
+    if CU.scanning or InCombatLockdown() then return end
     local stop = budget()
     local now = GetTime()
     local function rate(job)
-        local reason, result = evaluate(job.entry)
+        local reason, result = evaluate(job.entry, job.at)
         if reason == "pending" and (not job.untilAt or now < job.untilAt) then requested(job) return end
         counts[reason] = (counts[reason] or 0) + 1
-        if result then CU.results[job.key] = result end
+        if result then staged[job.key] = result end
     end
     while qpos <= #queue and debugprofilestop() < stop do
         rate(queue[qpos])
@@ -791,9 +833,7 @@ CU.worker:SetScript("OnUpdate", function(self)
     if CU.pending == 0 then
         self:Hide()
         queue, qpos, waitingIndex, CU.itemReady = {}, 1, 1, nil
-        ns.RefreshPage("cheapup")
-    elseif not CU.lastRefresh or now - CU.lastRefresh >= 1 then
-        CU.lastRefresh = now
+        CU.results, staged = staged, {}
         ns.RefreshPage("cheapup")
     end
 end)
@@ -823,22 +863,11 @@ function CU.All(group)
     return out
 end
 
-local wornReload = 0
-ns.On("GET_ITEM_INFO_RECEIVED", function(itemID)
-    if not ns.db or not itemID then return end
-    for sl = 1, 18 do
-        if GetInventoryItemID("player", sl) == itemID then
-            if GetTime() - wornReload > 5 then wornReload = GetTime() ns.After(1, function() CU.Invalidate() end) end
-            return
-        end
-    end
-end)
 for _, ev in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "CHARACTER_POINTS_CHANGED" }) do
     ns.On(ev, function() if ns.db then CU.Invalidate() end end)
 end
 ns.Listen("LOGIN", function()
     ns.After(8, function() CU.Prune() CU.Invalidate() end)
-    ns.After(45, function() CU.Invalidate() end)   -- again once talents, gear and item data have all settled
 end)
 
 ------------------------------------------------------------------------
@@ -1175,11 +1204,19 @@ ns.RegisterPage({
         local silver = K.Text(p, 11, C.muted)
         silver:SetPoint("LEFT", p.maxS, "RIGHT", 4, 0)
         silver:SetText(L["silver"])
-        p.scan = K.Button(p, L["Scan auction house"], 190, 24, "primary", function() CU.Scan() p:UpdateStatus() end)
+        p.scan = K.Button(p, L["Scan auction house"], 190, 24, "primary", function()
+            if CU.scanning or (CU.pending or 0) > 0 then CU.Stop() else CU.Scan() end
+            p:UpdateStatus()
+        end)
         p.scan:SetPoint("TOPLEFT", 0, -31)
         p.recalc = K.Button(p, L["Update suggestions"], 165, 24, "ghost", function()
             CU.Prune()
-            if not CU.ReadLast() and not CU.scanning then
+            if not auctionVisible() or CU.scanning or (CU.pending or 0) > 0 then return end
+            stopped = false
+            CU.scanStatus = nil
+            local snapshot = prices().snapshot
+            local haveSnapshot = snapshot and time() - snapshot.at <= 86400
+            if haveSnapshot or not CU.ReadLast() then
                 CU.Invalidate()
                 if CU.pending == 0 then
                     CU.scanStatus = AuctionHouseFrame and AuctionHouseFrame:IsShown()
@@ -1237,7 +1274,10 @@ ns.RegisterPage({
                 for _, row in ipairs(self.rows) do row.buy:SetEnabled(buying) end
             end
             local sc, left = CU.scanning, CU.ScanLeft()
-            self.scan:SetEnabled(not not CU.CanScan())
+            local busy = sc ~= nil or (CU.pending or 0) > 0
+            self.scan:SetLabel(L[busy and "Stop" or "Scan auction house"])
+            self.scan:SetEnabled(busy or not not CU.CanScan())
+            self.recalc:SetEnabled(not busy and not not auctionVisible())
             local status = L["Ready to scan."]
             if sc then
                 status = sc.n == 0 and L["Waiting for the server..."] or (L["Reading the scan... %d / %d"]):format(sc.i, sc.n)
@@ -1260,14 +1300,16 @@ ns.RegisterPage({
                 if sc.n == 0 then
                     progressText, fraction = L["Waiting for the server..."], 0
                 elseif sc.i < sc.n then
-                    fraction = sc.i / sc.n
-                    progressText = (L["Reading offers: %d%%"]):format(math.floor(fraction * 100))
+                    sc.highWater = math.max(sc.highWater or 0, sc.i / sc.n * 0.94)
+                    fraction = sc.highWater
+                    progressText = (L["Reading offers: %d%%"]):format(math.floor(sc.i / sc.n * 100))
                 else
-                    progressText, fraction = L["Waiting for item links..."], 0
+                    progressText, fraction = L["Waiting for item links..."], 0.95
                 end
             elseif pending > 0 then
-                fraction = variants / (variants + pending)
-                progressText = (L["Rating equipment: %d%%"]):format(math.floor(fraction * 100))
+                local ratedFraction = variants / (variants + pending)
+                fraction = 0.95 + 0.05 * ratedFraction
+                progressText = (L["Rating equipment: %d%%"]):format(math.floor(ratedFraction * 100))
             end
             self.progress:SetShown(progressText ~= nil)
             if progressText then
@@ -1279,6 +1321,9 @@ ns.RegisterPage({
             self.metrics:SetText((L["Rated: %d | Variants: %d | Pending: %d | Upgrades: %d | Scan: %s"]):format(
                 rated, sc and sc.variants or (variants + (CU.pending or 0)), (CU.pending or 0) + (sc and #sc.waiting or 0), upgrades, snapshot and ((snapshot.partial and "~" or "") .. date("%d/%m %H:%M", snapshot.at)) or "-"))
         end
+        p:SetScript("OnHide", function()
+            if CU.scanning or (CU.pending or 0) > 0 then CU.Stop() end
+        end)
         p:SetScript("OnUpdate", function(self, elapsed)
             self.tick = (self.tick or 0) + elapsed
             if self.tick < 1 then return end

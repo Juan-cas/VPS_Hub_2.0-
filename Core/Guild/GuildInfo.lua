@@ -112,7 +112,6 @@ function Info.CalendarEvents()
     end
     return out
 end
-ns.On("CALENDAR_UPDATE_GUILD_EVENTS", function() ns.RefreshPage("home") ns.RefreshPage("raid") end)
 
 ------------------------------------------------------------------------
 -- Inactive members
@@ -135,7 +134,7 @@ local KIND_COLOR = {
     duel = C.red, badge = C.accent, news = { 0.55, 0.68, 0.85 },
 }
 local KIND_ICON = {
-    level = "badges", loot = "wants", boss = "raid", guild = "radar",
+    level = "badges", loot = "wants", boss = "chronicle", guild = "radar",
     badge = "badges", news = "chronicle",
 }
 
@@ -194,36 +193,8 @@ local function suggestions()
 end
 
 -- "Up next": events (with sign-ups), Double XP, birthdays, open group searches
-local function signupInfo(ev)
-    if not (ns.Raid and ev.id and not ev.cal) then return "" end
-    local n, t, h = 0, 0, 0
-    for _, sg in ipairs(ns.Raid.Signups(ev.id)) do
-        if sg.status == "yes" then
-            n = n + 1
-            if sg.role == "tank" then t = t + 1 elseif sg.role == "heal" then h = h + 1 end
-        end
-    end
-    local maxs = (ev.max or 0) > 0 and ("|cff777777/" .. ev.max .. "|r") or ""
-    return "  |cff888888·|r  " .. n .. maxs .. "  |cff6199ff" .. t .. "T|r |cff66db9e" .. h .. "H|r"
-end
-local function eventList()
-    local list = {}
-    if ns.Raid then
-        for _, e in ipairs(ns.Raid.Events()) do list[#list + 1] = e end
-        if ns.Raid.CalendarOnly then for _, e in ipairs(ns.Raid.CalendarOnly()) do list[#list + 1] = e end end
-    end
-    table.sort(list, function(a, b) return (a.ts or 0) < (b.ts or 0) end)
-    return list
-end
 local function upcoming()
     local out = {}
-    local list = eventList()
-    for i = 1, math.min(3, #list) do
-        local e = list[i]
-        local k = ns.Raid.KIND and ns.Raid.KIND[e.kind or ((e.max or 5) > 5 and "raid" or "dungeon")]
-        out[#out + 1] = { ts = e.ts, icon = ns.ICONS.raid, page = "raid", ev = (not e.cal) and e or nil, color = k and k.color or C.amber,
-            text = (e.title or "?") .. signupInfo(e) }
-    end
     local RW = ns.Rewards
     local until2 = RW and RW.DoubleUntil and RW.DoubleUntil()
     local ps = RW and RW.DoublePlanned and RW.DoublePlanned()
@@ -259,26 +230,6 @@ local function upcoming()
     return out
 end
 
--- Short remaining time: "2T 4h" / "3h 05m" / "12m" / "jetzt"
-local function countdown(sec)
-    sec = math.floor(sec or 0)
-    if sec <= 0 then return L["now"] end
-    local d, h, m = math.floor(sec / 86400), math.floor(sec % 86400 / 3600), math.floor(sec % 3600 / 60)
-    if d > 0 then return (L["%dd %dh"]):format(d, h) end
-    if h > 0 then return (L["%dh %02dm"]):format(h, m) end
-    return (L["%dm"]):format(math.max(1, m))
-end
--- next raid (otherwise next event)
-local function nextRaid()
-    local now, first = ns.now(), nil
-    for _, e in ipairs(eventList()) do
-        if (e.ts or 0) > now - 1800 then
-            first = first or e
-            if e.kind == "raid" or (not e.kind and (e.max or 5) > 5) then return e, true end
-        end
-    end
-    return first, false
-end
 -- unread guild chat messages (from the navigation badge)
 local function chatUnread()
     local s = tostring(ns._badges and ns._badges.chat or "")
@@ -946,37 +897,6 @@ function Info.CountdownTarget()
     local now = ns.now()
     local rel = RELEASE_UTC[region()] or RELEASE_UTC.eu
     if now < rel then return rel, L["Launch"], nil end
-    local ev, isRaid = nextRaid()
-    if ev and isRaid and (ev.ts or 0) > now then return ev.ts, ev.title or L["Next raid"], ev end
-end
--- Guild readiness: level 60, Onyxia unlocked (lockouts), raid preparation green (RaidPrep)
-function Info.Readiness()
-    local total, n60, names = 0, 0, {}
-    for _, m in ipairs((ns.Radar and ns.Radar.roster) or {}) do
-        total = total + 1
-        if (m.level or 0) >= 60 then n60 = n60 + 1 names[#names + 1] = m.name end
-    end
-    local out = { total = total, lvl60 = n60 }
-    local LK = ns.Lockouts
-    if LK and LK.StateOf then
-        local n = 0
-        for _, name in ipairs(names) do
-            local ok, st = pcall(LK.StateOf, name, "ony", 60)
-            if ok and (st == "free" or st == "bound") then n = n + 1 end
-        end
-        out.unlocked = n
-    end
-    local RP = ns.RaidPrep
-    if RP and RP.Participants then
-        local okE, ev = pcall(function() return RP.NextEvent and RP.NextEvent() or nil end)
-        local ok, list = pcall(RP.Participants, okE and ev or nil)
-        if ok and type(list) == "table" and #list > 0 then
-            local g = 0
-            for _, x in ipairs(list) do if x.rec and x.rec.light == "g" and not x.old then g = g + 1 end end
-            out.prepG, out.prepN = g, #list
-        end
-    end
-    return out
 end
 
 -- Greeting with context since the last visit
@@ -989,12 +909,9 @@ local function awayText(sec)
 end
 function Info.WelcomeText(last)
     local now = ns.now()
-    local lv, evn, chat = 0, 0, 0
+    local lv, chat = 0, 0
     for _, e in ipairs(Store.List("chronicle")) do
         if e.kind == "level" and not e.rank and (e.ts or 0) > last and not ns.isMe(e.who or "") then lv = lv + 1 end
-    end
-    for _, e in ipairs(Store.List("events")) do
-        if (e.created or e.u or 0) > last and (e.ts or 0) > now then evn = evn + 1 end
     end
     for _, m in ipairs(ns.db.gchat or {}) do
         if type(m) == "table" and (m.ts or 0) > last and m.k ~= "sys" and not ns.isMe(m.s or "") then chat = chat + 1 end
@@ -1002,7 +919,6 @@ function Info.WelcomeText(last)
     if demoOn() and chat == 0 then chat = 14 end   -- Demo: sample value, the demo chat is not recorded
     local parts = {}
     if lv > 0 then parts[#parts + 1] = lv == 1 and L["1 level-up in the guild"] or (L["%d level-ups in the guild"]):format(lv) end
-    if evn > 0 then parts[#parts + 1] = evn == 1 and L["1 new event"] or (L["%d new events"]):format(evn) end
     if chat > 0 then parts[#parts + 1] = chat == 1 and L["1 chat message"] or (L["%d chat messages"]):format(chat) end
     local s = (L["You were away for %s."]):format(awayText(now - last))
     if #parts > 0 then return s .. " " .. L["Since then:"] .. " " .. table.concat(parts, ", ") end
@@ -1662,7 +1578,7 @@ ns.RegisterPage({
         local defs = {
             { ns.ICONS.radar, "Online now", C.mint, "radar" },
             { ns.ICONS.social or ns.ICONS.radar, "Members", C.blue, "radar" },
-            { ns.ICONS.raid, "Next event", C.accent, "raid" },
+            { ns.ICONS.groups, "Groups", C.accent, "groups" },
             { ns.MEDIA .. "icons\\announce", "Guild message", C.amber, "radar", 2 },   -- double width
         }
         for i, d in ipairs(defs) do
@@ -2429,7 +2345,6 @@ ns.RegisterPage({
 
         -- Countdown: days : hours : min : sec as flip digits, guild readiness on the right
         local cd = page()
-        cd:SetScript("OnClick", function() ns.ShowPage("raid") end)
         cd.groups = {}
         do local sk = K.Skin and K.Skin("panel") cd.round = sk and sk.fill == "round_fill" or false end
         local LBL = { "days", "h", "min", "s" }
@@ -2548,37 +2463,12 @@ ns.RegisterPage({
             self.when:Hide()
         end
         cd:SetScript("OnEnter", function(self)
-            if self.whenText then K.ShowTip(self, { self.title or L["Raid countdown"], self.whenText }) end
+            if self.whenText then K.ShowTip(self, { self.title or L["Launch countdown"], self.whenText }) end
         end)
         cd:SetScript("OnLeave", function() GameTooltip:Hide() end)
         cd.done = K.Text(cd, 12, C.amber)
         cd.done:SetPoint("TOPLEFT", 0, -6)
         cd.done:Hide()
-        cd.bars = CreateFrame("Frame", nil, cd)
-        cd.bars:SetPoint("TOPLEFT", cd.digitsW + 22, 2)
-        cd.bars:SetPoint("BOTTOMRIGHT", 0, 0)
-        cd.rows = {}
-        for i = 1, 3 do
-            local r = CreateFrame("Frame", nil, cd.bars)
-            r:SetHeight(18)
-            r:SetPoint("TOPLEFT", 0, -(i - 1) * 19)
-            r:SetPoint("RIGHT", 0, 0)
-            r.t = K.Text(r, 9, C.muted)
-            r.t:SetPoint("TOPLEFT", 0, 0)
-            r.t:SetWordWrap(false)
-            r.v = K.Text(r, 9, C.text, "RIGHT")
-            r.v:SetPoint("TOPRIGHT", 0, 0)
-            r.track = r:CreateTexture(nil, "ARTWORK")
-            r.track:SetPoint("BOTTOMLEFT", 0, 2) r.track:SetPoint("BOTTOMRIGHT", 0, 2)
-            r.track:SetHeight(3)
-            r.track:SetColorTexture(1, 1, 1, 0.07)
-            r.fill = r:CreateTexture(nil, "ARTWORK", nil, 1)
-            r.fill:SetPoint("LEFT", r.track, "LEFT")
-            r.fill:SetHeight(3)
-            r.fill:SetWidth(1)
-            r.ratio = 0
-            cd.rows[i] = r
-        end
         hl.cd = cd
 
         -- Daily goal: three rings of light dots (steps, XP, weekly tasks), full = fireworks
@@ -2756,8 +2646,6 @@ ns.RegisterPage({
             if r.cols.text.SetMaxLines then r.cols.text:SetMaxLines(2) end
             r.b1 = K.Button(r, "", 50, 20, "ghost")
             r.b1:SetPoint("RIGHT", r.chev, "LEFT", -6, 0)
-            r.b2 = K.Button(r, "", 50, 20, "ghost")
-            r.b2:SetPoint("RIGHT", r.b1, "LEFT", -3, 0)
             r:SetScript("OnClick", function(self)
                 local a = self.item
                 if not a then return end
@@ -2770,19 +2658,9 @@ ns.RegisterPage({
             r:SetScript("OnLeave", function() GameTooltip:Hide() end)
             return r
         end, function(r, a, idx)
-            r.b1:Hide() r.b2:Hide()
+            r.b1:Hide()
             r.cols.text:SetPoint("RIGHT", r.chev, "LEFT", -12, 0)
-            if a.ev and ns.Raid then
-                local mine = ns.Raid.MySignup(a.ev.id)
-                local st = mine and mine.status
-                r.b2:SetLabel(st == "yes" and ("|cff66db9e" .. L["In"] .. "|r") or L["Sign up"])
-                r.b1:SetLabel(st == "no" and ("|cffe64040" .. L["Declined"] .. "|r") or L["Decline"])
-                r.b2:SetScript("OnClick", function() ns.Raid.SignUp(a.ev, nil, "yes") ns.RefreshPage("home") end)
-                r.b1:SetScript("OnClick", function() ns.Raid.SignUp(a.ev, nil, "no") ns.RefreshPage("home") end)
-                r.b1:SetWidth(50)
-                r.b1:Show() r.b2:Show()
-                r.cols.text:SetPoint("RIGHT", r.b2, "LEFT", -4, 0)
-            elseif a.lfg and ns.Groups and not ns.isMe(a.lfg.who) then
+            if a.lfg and ns.Groups and not ns.isMe(a.lfg.who) then
                 local g = a.lfg
                 local asked = ns.Groups.joined and ns.Groups.joined[g.id]
                 r.b1:SetLabel(asked and ("|cff888888" .. L["Asked"] .. "|r") or L["Join"])
@@ -2844,7 +2722,7 @@ ns.RegisterPage({
         nextBox.list:SetPoint("TOPLEFT", 6, -44)
         nextBox.list:SetPoint("BOTTOMRIGHT", -6, 8)
         nextBox.list.empty:SetText("")
-        nextBox.empty = emptyState(nextBox, ns.ICONS.raid, C.amber, L["Nothing planned - how about an event?"],
+        nextBox.empty = emptyState(nextBox, ns.ICONS.raid, C.amber, L["No upcoming activity"],
             { { "Create event", "raid" }, { "Find group", "groups" } })
         p.nextBox = nextBox
         -- 0.6.182: background images with their own decorative frame (guild module): left dark oasis, right camp with torches.
@@ -3131,9 +3009,7 @@ ns.RegisterPage({
                 self.hl.empty:SetPoint("RIGHT", -14, 0)
                 -- Countdown: readiness only if there is room to the right of the digits
                 local inner2 = hw - 24
-                local relOnly = self.hl.cd.ev == nil   -- Release countdown: without readiness bar
-                self.hl.cd.bars:SetShown(not relOnly and inner2 - self.hl.cd.digitsW - 22 >= 130)
-                self.hl.cd:Center(relOnly)
+                self.hl.cd:Center(true)
                 -- Records: two large fields side by side, arrows left/right, dots below
                 local rec = self.hl.rec
                 local AW = 18
@@ -3303,7 +3179,6 @@ ns.RegisterPage({
             local b = self.ban
             b.clock:SetText(ns.weekday(ns.now()) .. ", " .. date(L["%m/%d %H:%M"], ns.now()))
             local t3 = self.tiles[3]
-            if t3 and t3.ev then t3.value:SetText(countdown((t3.ev.ts or 0) - ns.now())) end
             self:UpdateCountdown()
             -- Daily goal live (steps counted every second), only when visible
             if self.hl.goal:IsVisible() then self:UpdateGoal(false) end
@@ -3813,7 +3688,6 @@ ns.RegisterPage({
             hl.head.text:SetText(K.Upper(hd[1] or L["Guild highlight"]) .. (hd[3] or ""))
             hl.head:SetCount((not hl.narrow) and hd[2] or nil)
             if changed then
-                if key == "count" then self:AnimReadiness() end
                 if key == "goal" then self:UpdateGoal(true) end
                 local pg = (key == "motd" and hl.mo) or (key == "count" and hl.cd) or (key == "goal" and hl.goal) or (key == "rec" and hl.rec) or hl.wk
                 if animOn() and pg:IsShown() then K.FadeIn(pg, 0) end
@@ -3838,14 +3712,13 @@ ns.RegisterPage({
                 cd.checked = now
                 cd.target, cd.title, cd.ev = Info.CountdownTarget()
                 cd.whenText = (cd.target and not cd.ev) and (L["Start"] .. ": " .. date("%d.%m.%Y, %H:%M", cd.target) .. " " .. L["(your local time)"]) or nil
-                cd.bars:SetShown(cd.ev ~= nil and cd.bars:IsShown())
-                cd:Center(cd.ev == nil)
+                cd:Center(true)
                 local on = cd.target ~= nil and S().dashCountdown ~= false
                 if (hl.avail.count == true) ~= on then
                     hl.avail.count = on
                     if not on and hl.tab == "count" then self:SetHlTab("tasks") else self:SetHlTab(hl.tab or "count") end
                 end
-                hl.heads.count = { cd.title or L["Raid countdown"], cd.target and date("%d.%m.%Y %H:%M", cd.target) or nil,
+                hl.heads.count = { cd.title or L["Launch countdown"], cd.target and date("%d.%m.%Y %H:%M", cd.target) or nil,
                     -- Glass: start time subtly after the title (instead of its own row in the card)
                     (cd.round and cd.target) and ("   |cff8c8c94" .. date("%d.%m. %H:%M", cd.target) .. "|r") or nil }   -- Player's local time
                 if hl.tab == "count" then
@@ -3864,46 +3737,6 @@ ns.RegisterPage({
                     g.t:SetText(s)
                     if anim and g.inited then g.flip = 0 else g.flip = 1 g.t:ClearAllPoints() g.t:SetPoint("CENTER", g.tx or 0, g.ty or 0) g.t:SetAlpha(1) end
                     g.inited = true
-                end
-            end
-        end
-        -- Readiness (values) + bar
-        function p:SetReadiness(r)
-            local rows = self.hl.cd.rows
-            local defs = {
-                { L["Level 60"], r.lvl60, math.max(1, r.total), C.amber, true },
-                { L["Onyxia attuned"], r.unlocked, math.max(1, r.lvl60), C.violet or C.accent, r.unlocked ~= nil },
-                { L["Raid prep green"], r.prepG, math.max(1, r.prepN or 1), C.mint, r.prepG ~= nil },
-            }
-            local i = 0
-            for _, d in ipairs(defs) do
-                if d[5] then
-                    i = i + 1
-                    local row = rows[i]
-                    row.t:SetText(d[1])
-                    row.v:SetText((d[2] or 0) .. " / " .. (d == defs[1] and r.total or d[3]))
-                    row.fill:SetColorTexture(d[4][1], d[4][2], d[4][3], 0.95)
-                    row.ratio = math.min(1, (d[2] or 0) / d[3])
-                    row:ClearAllPoints()
-                    row:SetPoint("TOPLEFT", 0, -(i - 1) * 19)
-                    row:SetPoint("RIGHT", 0, 0)
-                    row:Show()
-                    local w = row.track:GetWidth() or 120
-                    if w < 10 then w = 120 end
-                    row.fill:SetWidth(math.max(1, w * row.ratio))
-                end
-            end
-            for j = i + 1, #rows do rows[j]:Hide() end
-        end
-        function p:AnimReadiness()
-            if not animOn() then return end
-            for k, row in ipairs(self.hl.cd.rows) do
-                if row:IsShown() then
-                    local w = row.track:GetWidth() or 120
-                    if w < 10 then w = 120 end
-                    local target = math.max(1, w * (row.ratio or 0))
-                    row.fill:SetWidth(1)
-                    K.Tween(row.fill, 1.1, function(q) row.fill:SetWidth(math.max(1, target * ease(q))) end, nil, 0.15 + k * 0.12)
                 end
             end
         end
@@ -4087,15 +3920,7 @@ ns.RegisterPage({
         local on = computeOnline()
         p.onlineList = on
         local nOn = #on
-        local ev, isRaid = nextRaid()
         local parts = { (L["%d online"]):format(nOn) }
-        if ev then
-            local left = (ev.ts or 0) - ns.now()
-            local fmt = isRaid and L["next raid in %s"] or L["next event in %s"]
-            parts[#parts + 1] = left > 0 and fmt:format(countdown(left)) or ((ev.title or "?") .. " " .. L["running"])
-        else
-            parts[#parts + 1] = L["no event planned"]
-        end
         local unread = chatUnread()
         if unread > 0 then parts[#parts + 1] = (L["%d new in guild chat"]):format(unread) end
         ban.line2:SetText(table.concat(parts, "  |cff888888·|r  "))
@@ -4181,18 +4006,10 @@ ns.RegisterPage({
         t[2]:Set(R.total or 0, nil, nil, doAnim)
         t[2].tip = { L["Members"], (L["%d inactive for %d+ days"]):format(ina, ns.db.settings.inactiveDays or 30) }
         local t3 = t[3]
-        if ev then
-            t3.ev = ev
-            t3.page = "raid"
-            t3:Set(countdown((ev.ts or 0) - ns.now()), ev.title or "?", nil, false)
-            t3.tip = { ev.title or "?", ns.fmtWhen and ns.fmtWhen(ev.ts) or "", "|cff888888" .. L["Click: events"] .. "|r" }
-        else
-            t3.ev = nil
-            local lfg = ns.Groups and #ns.Groups.Active() or 0
-            t3.page = lfg > 0 and "groups" or "raid"
-            t3:Set(lfg > 0 and lfg or "–", lfg > 0 and (lfg == 1 and L["group looking"] or L["groups looking"]) or L["nothing planned"], nil, doAnim and lfg > 0)
-            t3.tip = { L["Next event"], L["Nothing planned - how about an event?"] }
-        end
+        local lfg = ns.Groups and #ns.Groups.Active() or 0
+        t3.page = "groups"
+        t3:Set(lfg, lfg == 1 and L["group looking"] or L["groups looking"], nil, doAnim)
+        t3.tip = { L["Groups"], L["Open groups"] }
         local t4 = t[4]
         t4:Set("", nil, nil, false)
         t4.value:Hide()
@@ -4333,10 +4150,6 @@ ns.RegisterPage({
         if not hasTasks then p.hl.heads.tasks = { L["Guild highlight"], nil } end
 
         -- Raid countdown (readiness), daily goal, records, pulse
-        if ns.db.settings.dashCountdown ~= false then
-            local okR, r = pcall(Info.Readiness)
-            if okR and r then p:SetReadiness(r) end
-        end
         p.hl.cd.checked = 0
         p:UpdateCountdown()
         p:UpdateGoal(false)
@@ -4354,7 +4167,6 @@ ns.RegisterPage({
             if fresh and has then hl.tab = nil hl.rotT = -10 end
         end
         p:SetHlTab(p.hl.tab or (p.hl.avail.motd and "motd") or "count")
-        if doAnim and p.hl.tab == "count" then p:AnimReadiness() end
 
         ----------------------------------------------------------------
         -- Up next: announcements, MOTD (if an announcement is shown above), events, for you
@@ -4449,7 +4261,7 @@ local function addSettings()
         end
         for _, d in ipairs({
             { "dashHero", "Hero of the week in the banner", "Most active member of the week as a second figure next to your character" },
-            { "dashCountdown", "Raid countdown", "Running clock until raid launch with guild readiness" },
+            { "dashCountdown", "Launch countdown", "Show the game launch countdown" },
             { "dashTicker", "Live ticker in the banner", "Scrolling band with the latest events at the bottom of the banner" },
             { "dashWelcome", "Welcome with recap", "Once per session: what happened since your last visit" },
         }) do

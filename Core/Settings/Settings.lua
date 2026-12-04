@@ -31,7 +31,6 @@ local NEEDS = {
     mapDungeons = "VPSHub_Convenience", mapDanger = "VPSHub_Convenience", mapPoi = "VPSHub_Convenience", mapQuestGivers = "VPSHub_Convenience",
     mapTrails = "VPSHub_Convenience", mapTrailsGuild = "VPSHub_Convenience", trailSession = "VPSHub_Convenience",
     shareTrace = "VPSHub_GroupsRaids", shareInstPos = "VPSHub_GroupsRaids", shareCombat = "VPSHub_GroupsRaids",
-    wrShare = "VPSHub_GroupsRaids", lkShare = "VPSHub_GroupsRaids",
     shareTrade = "VPSHub_Trade", wantsBagHint = "VPSHub_Trade", 
 }
 function ns.SettingAvailable(key)
@@ -147,7 +146,7 @@ local descInline = false
 -- 0.6.485: only toggles from toggle lists (tooltips, map) - on freely built pages (sound, design, window)
 -- gaps remained or boxes overlapped
 local ADV = {
-    tipWanted = true, tipBank = true, srTooltip = true, srTooltipGroupOnly = true,
+    tipWanted = true, tipBank = true,
     mapHeat = true, mapReveal = true,
 }
 local function advHidden(key) return ADV[key] and not (ns.db and ns.db.settings.setAll) end
@@ -192,7 +191,6 @@ local function toggle(p, x, y, label, key, desc, after, w)
 end
 local TILE_PARENT = {
     tipWanted = "tipOasis", tipBank = "tipOasis",
-    srTooltipGroupOnly = "srTooltip",
 }
 local function tileGrid(f, list, y, cols)
     cols = f.tileCols or cols or 2
@@ -749,9 +747,8 @@ local AREA_SCOPE = {
     insta = "social", chat = "social", community = "social", groups = "social",
     social = "social", allies = "social", scout = "social", camp = "social",
     radar = "guild", chronicle = "guild", polls = "guild", board = "guild", goals = "guild",
-    bank = "guild", deaths = "guild", raid = "guild", raidlead = "guild", loot = "guild",
+    bank = "guild", deaths = "guild",
     buffs = "guild", tactics = "guild", trade = "guild", wants = "guild",
-    raidboard = "guild", lockouts = "guild", softres = "guild",
 }
 for parent, children in pairs(AREA_CHILDREN) do
     for _, child in ipairs(children) do
@@ -2056,7 +2053,7 @@ end
 ------------------------------------------------------------------------
 -- 0.5.617: privacy - everything concerning yourself can be toggled in one place
 local PRIV_ON = { "shareDeaths", "shareTrace", "sharePerf", "shareCombat", "rtShare", "rtTrack",
-    "trackPlay", "scoutSeen", "wrShare", "lkShare", "profShareGear", "profShareQuests", "shareErrors", "campAuto", "cpProfCD",
+    "trackPlay", "scoutSeen", "profShareGear", "profShareQuests", "shareErrors", "campAuto", "cpProfCD",
     "chatSounds", "entrancePopup", "soundEntrance" }   -- 0.6.112: sound defaults (previously only set the section page)
 ns.Listen("DB_READY", function()
     local s = ns.db and ns.db.settings
@@ -2434,20 +2431,20 @@ end
 ------------------------------------------------------------------------
 -- Display names of the saved collections
 local STORE_NAMES = {
-    events = "Events", signups = "Sign-ups", chronicle = "Chronicle",
+    chronicle = "Chronicle",
     loot = "Loot", campCatalog = "Buff catalog", campfires = "Campfire", wants = "Wish list",
     lfg = "Group searches", duels = "Dice games", notices = "Announcements", guildcfg = "Gilden-Einstellungen",
     audit = "Leadership log", bank = "Guild bank tabs", banklog = "Guild bank log",
     bankworth = "Bank value history", deaths = "Graveyard", links = "Links", points = "Loot points",
-    posts = "Oasigram posts", prices = "Market prices", raidplan = "Raid plans", rep = "Player book ratings",
+    posts = "Oasigram posts", prices = "Market prices", rep = "Player book ratings",
     votes = "Poll votes", polls = "Polls", likes = "Likes", comments = "Comments", follows = "Follows",
     flights = "Flight points", mapcal = "Map events", wtrain = "Weapon masters", rpreq = "Reputation requests", invites = "Invites",
-    reacts = "Reactions", lfgreq = "Group requests", chatpin = "Pinned in chat", attend = "Raid attendance", formers = "Former members",
+    reacts = "Reactions", lfgreq = "Group requests", chatpin = "Pinned in chat", formers = "Former members",
     tactics = "Boss tactics", nodes = "Gather nodes", bans = "Bans", sndmute = "Sound mutes", recruits = "Recruits", sres = "Reservations",
-    trace = "Dungeon traces", raidint = "Raid interest", bugs = "Bug reports", ggoals = "Guild goals", ggcontrib = "Guild goal contributions",
+    trace = "Dungeon traces", bugs = "Bug reports", ggoals = "Guild goals", ggcontrib = "Guild goal contributions",
     talents = "Talents", scout = "Recruiting suggestions", perf = "Performance samples", combat = "Combat records", profcd = "Profession cooldowns",
     coll_chars = "Collections: characters", coll_mounts = "Collections: mounts", coll_pets = "Collections: pets", coll_toys = "Collections: toys",
-    gearmatch = "Upgrade Exchange", lockouts = "Raid Lockouts", qitems = "Quest items", rtweek = "Raid Time",
+    gearmatch = "Upgrade Exchange", qitems = "Quest items",
 }
 local function buildStatus(f)
     -- 0.5.570: glass cards with header, data list fits into the card (previously 30 rows ran off the bottom, headings were missing)
@@ -2504,7 +2501,7 @@ local function buildStatus(f)
     f.devLead:HookScript("OnShow", function(self) self:Refresh() end)
     f.devLead:HookScript("OnEnter", function(self)
         K.ShowTip(self, { L["Leadership rights (developer)"],
-            L["On this PC you are treated like the guild master: guild leadership, officer and raid leader settings are unlocked."],
+            L["On this PC you are treated like the guild master: guild leadership and officer settings are unlocked."],
             L["Others do NOT see changes saved for the guild - their VPS Hub checks your real rank."] })
     end)
     f.devLead:HookScript("OnLeave", function() GameTooltip:Hide() end)
@@ -3271,7 +3268,6 @@ local TIP_LINES = {
     { key = "tipAhPrice", text = "|cffbbbbbbAH:|r 12s 40c", where = "item" },
     { key = "tipWanted", text = "|cff66db9eWanted by:|r Mira, Toran", where = "item", master = true },
     { key = "tipBank", text = "|cff66db9eGuild bank:|r 14", where = "item", master = true },
-    { key = "srTooltip", text = "|cffe8b44aReserved:|r Arven (Thursday)", where = "item" },
     { key = "vpsHubMark", text = "|cffff5a3cVPS Hub|r", where = "player" },
     { key = "allyTooltip", text = "|cffe8b44a* * * *|r  |cffbbbbbbgood healer|r", where = "player" },
 }
@@ -3389,8 +3385,6 @@ local function buildTips(f)
         { "Last auction house price", "tipAhPrice", "The cheapest price VPS Hub saw at the auction house (not with Midas or Auctionator - they show theirs)", nil, true },
         { "Wanted by in item tooltip", "tipWanted", "Who in the guild has the item on their wishlist", nil, true },
         { "Guild bank stock in item tooltip", "tipBank", "Shows in the tooltip how many are in the guild bank", nil, true },
-        { "Show reservations in item tooltip", "srTooltip", "Shows in the item tooltip who reserved the item for an upcoming event", nil, true },
-        { "Tooltip line only in a group", "srTooltipGroupOnly", "The reservation line only appears while you are in a group or raid" },
     }, y, 1)
     c:SetHeight(-y + 4)
     y = y - 18
@@ -4110,7 +4104,6 @@ ns.Settings = { SetTab = ns.OpenSettingsTab, Remeasure = remeasureAll }
 ns.Listen("BRAND", function() ns.RefreshPage("settings") end)
 
 -- English commands as alias
-ns.slash.award = ns.slash.vergabe
 ns.slash.campfire = ns.slash.lagerfeuer
 ns.slash.roll = ns.slash.wuerfeln
 ns.slash.sound = function() ns.Settings.SetTab("sound") end

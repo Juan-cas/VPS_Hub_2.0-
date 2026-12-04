@@ -974,7 +974,6 @@ ns.RegisterPage({
         soon.weeklyHost = host()
         soon.lifeHost = host()
         soon.dailyHost = host()
-        soon.lootHost = host()
 
         -- Daily goal (formerly on the dashboard): large rings + three rows with bar
         do
@@ -1059,7 +1058,7 @@ ns.RegisterPage({
             local top = hasSub and self.TOP_SUB or self.TOP
             local hosts = { stats = self.view, rank = self.rankHost, prof = self.profHost, weapons = self.weapHost, daily = self.dailyHost }
             local shown
-            for key, h in pairs({ stats = self.view, rank = self.rankHost, prof = self.profHost, weapons = self.weapHost, skills2 = self.skillHost, weekly = self.weeklyHost, life = self.lifeHost, daily = self.dailyHost, loot = self.lootHost }) do
+            for key, h in pairs({ stats = self.view, rank = self.rankHost, prof = self.profHost, weapons = self.weapHost, skills2 = self.skillHost, weekly = self.weeklyHost, life = self.lifeHost, daily = self.dailyHost }) do
                 h:ClearAllPoints()
                 h:SetPoint("TOPLEFT", 0, top)
                 h:SetPoint("BOTTOMRIGHT")
@@ -1080,16 +1079,6 @@ ns.RegisterPage({
                 if not ok then ns.err("Profil/Berufe", e) end
             end
             if k == "daily" then self.dailyHost:Update(user) end
-            if k == "loot" then
-                if ns.Raid and ns.Raid.ShowMyLoot then
-                    local ok, e = pcall(ns.Raid.ShowMyLoot, self.lootHost)
-                    if not ok then ns.err("Profil/Beute", e) end
-                elseif not self.lootHost.off then
-                    self.lootHost.off = K.Text(self.lootHost, 12, C.dim, "CENTER")
-                    self.lootHost.off:SetPoint("TOP", 0, -80)
-                    self.lootHost.off:SetText(L["The raid tools module is off."])
-                end
-            end
             if self.StyleHosts then ns.After(0.05, function() pcall(self.StyleHosts, self) end) ns.After(0.6, function() pcall(self.StyleHosts, self) end) end
             if LIFE[k] then
                 local def = ns.PageDef("life")

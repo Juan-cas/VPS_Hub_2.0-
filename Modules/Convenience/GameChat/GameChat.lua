@@ -1325,7 +1325,6 @@ end
 ns.On("PLAYER_TARGET_CHANGED", function() noteUnit("target") end)
 ns.On("UPDATE_MOUSEOVER_UNIT", function() noteUnit("mouseover") end)
 ns.On("GROUP_ROSTER_UPDATE", scanGroup)
-ns.On("GUILD_ROSTER_UPDATE", scanGuild)
 ns.On("FRIENDLIST_UPDATE", scanFriends)
 ns.On("WHO_LIST_UPDATE", scanWho)
 ns.On("PLAYER_REGEN_ENABLED", function()

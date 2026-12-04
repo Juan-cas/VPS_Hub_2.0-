@@ -2093,15 +2093,6 @@ ns.RegisterPage({
             end
         end)
         dv.lfg:SetPoint("BOTTOMRIGHT", -12, 12)
-        dv.event = K.Button(banner, L["Plan as event"], 130, 24, "ghost", function()
-            local d = D.Get(S.dungeon)
-            if d and ns.Raid then
-                ns.Raid.prefill = { title = d.name, inst = d.name .. (d.level ~= "" and (" (" .. d.level .. ")") or "") }
-                ns.ShowPage("raid")
-                ns.Raid.SetTab("events")
-            end
-        end)
-        dv.event:SetPoint("RIGHT", dv.lfg, "LEFT", -6, 0)
         dv.journal = K.Button(banner, L["Dungeon journal"], 120, 24, "ghost", function()
             -- FojjiCore loaded: open its journal at the selected boss (maps, routes, drop chances are there)
             if ns.Fojji and ns.Fojji.Dungeon(S.dungeon) then
@@ -2119,7 +2110,7 @@ ns.RegisterPage({
             end
         end)
         dv.journal:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        dv.journal:SetPoint("RIGHT", dv.event, "LEFT", -6, 0)
+        dv.journal:SetPoint("RIGHT", dv.lfg, "LEFT", -6, 0)
         banner:SetScript("OnSizeChanged", function(self, w)
             w = w or self:GetWidth() or 750
             dv.title:SetWidth(math.max(160, w - 420))

@@ -367,23 +367,20 @@ ns.Listen("LOGIN", function() glowQuietUntil = (GetTime and GetTime() or 0) + 20
 --   Raids (events, loot, reservations, rules, IDs) | Raid preparation (tactics, map, evening check, buffs, reports) | Raid leadership
 -- The former entries "Loot" and "Buff monitor" are now tabs; ns.ShowPage("loot"/"buffs") works unchanged.
 local HUBS = {
-    raid = { "raid", "loot", "softres", "lootrules", "lockouts" },
-    tactics = { "tactics", "raidboard", "raidprep", "buffs", "wipes" },
-    raidlead = { "raidlead", "raidprepteam", "raidcheck", "raidtime" },
     -- Trade groups market, wish list and upgrade exchange
-    trade = { "trade", "wants", "gearmatch" },
+    trade = { "trade", "wants" },
     -- 0.6.443: developer and error reports in one navigation item
     dev = { "dev", "bugs" },
     -- 0.6.450: bulletin board with the guild goals as second tab
     board = { "board", "goals" },
 }
 -- name of the navigation item or the first tab, if it should differ from the page title
-local HUB_NAV = { admin = "Administrator", raid = "Events", raidlead = "Raid leadership", kader = "Raid roster|navigation", tactics = "Raid preparation", trade = "Market & wishes" }
+local HUB_NAV = { admin = "Administrator", trade = "Market & wishes" }
 local function navLabel(key)
     local label = L[key]
     return (label:gsub("|navigation$", ""))
 end
-local HUB_TAB = { dev = "Tools", board = "Notice board", raid = "Events", tactics = "Tactics", raidprep = "Raid night check", buffs = "Buffs", loot = "Loot", lockouts = "Lockouts", lootrules = "Rules" }
+local HUB_TAB = { dev = "Tools", board = "Notice board" }
 function ns.HubNavTitle(key) return HUB_NAV[key] end
 ns.PAGE_HUBS = HUBS
 local HUB_OF = {}
@@ -394,8 +391,7 @@ function ns.HubOf(key) return HUB_OF[key] end
 local SECTIONS = {   -- VPS: 7 areas by player activity, each = one sidebar entry + tabs on top (OneForAll-style)
     { key = "start", text = "Start", pages = { "board", "home" } },
     { key = "me", text = "My character", pages = { "insta", "bags" } },
-    { key = "play", text = "Dungeons & groups", pages = { "dungeons", "groups", "party", "social", "questitems" } },
-    { key = "raid", text = "Raid|navigation", pages = { "raid", "kader", "tactics", "fight", "raidlead" } },
+    { key = "play", text = "Dungeons & groups", pages = { "dungeons", "groups", "party", "social", "questitems", "fight" } },
     { key = "guild", text = "Guild", pages = { "radar", "polls", "bank", "admin" } },
     { key = "help", text = "Help & settings", pages = { "gamehelp", "notices", "modules", "uiscale" } },
 }
@@ -526,7 +522,13 @@ function ns.PageDef(key) return pages[key] end
 function ns.SoundifySoon()
     if ns.Debounce then ns.Debounce("vpsSoundify", 0.5, function() if main and main:IsShown() and K.SoundifyTree then K.SoundifyTree(main) end end) end
 end
+local retiredPages = {
+    raid = true, raidlead = true, kader = true, loot = true, lootrules = true,
+    tactics = true, raidboard = true, raidprep = true, raidprepteam = true,
+    raidcheck = true, raidtime = true, lockouts = true, softres = true, buffs = true, wipes = true,
+}
 local function showPage(key)
+    if retiredPages[key] then key = "home" end
     if key == "crafting" then key = "cheapup" end -- old links
     ns.SoundifySoon()
     if key == "utilities" then key = "console" end
@@ -1371,7 +1373,7 @@ local function buildMain()
     local function syncState()
         local last = ns.db.meta.lastSync or 0
         local age = last > 0 and (ns.now() - last) or nil
-        local busy = ns.Comm.syncing and GetTime() - ns.Comm.syncing < 12
+        local busy = ns.Comm.syncing ~= nil
         local c = busy and C.accent or (age and age < 1800 and C.mint) or (age and age < 86400 and C.muted) or C.amber
         sync.icon:SetVertexColor(C.muted[1], C.muted[2], C.muted[3])
         local idle = (age and ns.ago(last)) or (ns.Comm.noAnswer and L["nobody online"]) or L["never"]
@@ -1381,7 +1383,7 @@ local function buildMain()
     local angle = 0
     sync:SetScript("OnUpdate", function(self, el)
         self.t = (self.t or 0) + el
-        local busy = ns.Comm.syncing and GetTime() - ns.Comm.syncing < 12
+        local busy = ns.Comm.syncing ~= nil
         if busy then
             angle = (angle - el * 5) % (math.pi * 2)
             self.icon:SetRotation(angle)
@@ -1392,8 +1394,9 @@ local function buildMain()
         if self.t > 1 then self.t = 0 syncState() end
     end)
     sync:SetScript("OnClick", function()
-        ns.Comm.RequestSync(true)
-        if ns.Radar then ns.Radar.SendHello() end
+        local sent, reason = ns.Comm.RequestSync(true, nil, true)
+        ns.print(L[sent and "Full sync requested." or reason])
+        if sent and ns.Radar then ns.Radar.SendHello() end
         syncState()
     end)
     sync:SetScript("OnEnter", function(self)
@@ -1403,6 +1406,8 @@ local function buildMain()
         lines[#lines + 1] = (last > 0 and ("|cff66db9e" .. ns.ago(last) .. "|r") or L["never"])
             .. (ns.db.meta.lastSyncFrom and ("  ·  " .. ns.Radar.Colored(ns.db.meta.lastSyncFrom)) or "")
         lines[#lines + 1] = (L["%d with VPS Hub online right now"]):format(math.max(0, (ns.Radar.withAddon or 1) - 1))
+        local state = ns.Comm.syncing and "syncing ..." or ns.Comm.syncStatus
+        if state then lines[#lines + 1] = L[state] end
         lines[#lines + 1] = "|cff777777" .. L["Click: full sync now"] .. "|r"
         if IsShiftKeyDown() then
             lines[#lines + 1] = " "
@@ -1621,10 +1626,10 @@ end
 local NAV_GROUPS = {
     { key = "start", text = "Start", pages = { "board", "home" } },
     { key = "me", text = "My character", pages = { "insta", "bags" } },
-    { key = "play", text = "Dungeons & groups", pages = { "dungeons", "groups", "party", "social", "questitems" } },
-    { key = "raid", text = "Raid|navigation", addon = "VPSHub_GroupsRaids", color = { 0.95, 0.5, 0.4 }, pages = { "raid", "kader", "tactics", "fight", "raidlead" } },
+    { key = "play", text = "Dungeons & groups", pages = { "dungeons", "groups", "party", "social", "questitems", "fight" } },
     { key = "guild", text = "Guild", pages = { "radar", "polls", "bank", "admin" } },
     { key = "upgradenav", text = "", pages = { "cheapup" }, nohead = true },
+    { key = "gearmatchnav", text = "", pages = { "gearmatch" }, nohead = true },
     { key = "help", text = "Help & settings", pages = { "gamehelp", "notices", "modules", "uiscale" } },
     { key = "guidenav", text = "", pages = { "guide" }, nohead = true },   -- VPS: guide as its own sidebar entry
     { key = "dev", text = "Developer", pages = { "dev", "bugs" } },   -- only visible in developer mode
@@ -1701,7 +1706,6 @@ function ns.NavMenu(owner, def)
         { text = ic(fav and "star_on" or "star_off", 1, 0.82, 0.3) .. (fav and L["Remove from favourites"] or L["Add to favourites"]), fn = function() ns.NavSetFav(def.key, not fav) end },
         { text = ic(ICONS[def.key] or "home") .. L["Open"], fn = function() showPage(def.key) end },
     }
-    if def.key == "raid" then table.remove(items, 1) end
     if ns.AreaHasSettings and ns.OpenAreaSettings and ns.AreaHasSettings(def.key) then
         items[#items + 1] = {
             text = ic("settings") .. L["Settings of this area"],
@@ -1812,7 +1816,7 @@ function ns.LayoutNav()
     -- favorites (right-click) are in their own group at the very top and only there
     local isFav = {}
     for _, k in ipairs(S.navFav or {}) do
-        if k ~= "dungeons" and k ~= "groups" and k ~= "party" and k ~= "board" and k ~= "raid" and k ~= "talents" then isFav[k] = true end
+        if k ~= "dungeons" and k ~= "groups" and k ~= "party" and k ~= "board" and k ~= "talents" then isFav[k] = true end
     end
     -- own order per group (dragging); while dragging the provisional order applies
     local function ordered(gkey, items)

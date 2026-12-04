@@ -28,9 +28,6 @@ local GROUPS = {
         { key = "campZoneOnly", label = "Only notify on campfires in my zone", def = false },
     } },
     { title = "Groups, raids and loot", items = {
-        { key = "raidNewEventToast", label = "Notify about new raid events", def = true },
-        { key = "raidReminder", label = "Reminder 15 min before my raids", def = true },
-        { key = "raidWinToast", label = "Notify when I receive an item", def = true },
         { key = "socialQuestHint", label = "Notice when someone accepts the same quest", def = true },
         { key = "allyWarnGroup", label = "Warn when a badly rated player joins the group", def = true },
         { key = "allyWarnWhisper", label = "Warn when a badly rated player whispers you", def = true },

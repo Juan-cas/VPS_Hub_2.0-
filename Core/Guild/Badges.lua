@@ -1813,7 +1813,6 @@ ns.Listen("STORE", function(coll, rec, old)
     local mine = ns.isMe(rec.by or rec.who or rec.from or "")
     if not old and mine then
         if coll == "polls" then Badges.Add("pollsCreated", 1)
-        elseif coll == "events" then Badges.Add("eventsCreated", 1)
         elseif coll == "wants" then Badges.Add("wantsPosted", 1)
 
         end

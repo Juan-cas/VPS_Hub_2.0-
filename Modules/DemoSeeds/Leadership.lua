@@ -66,21 +66,6 @@ local function seed(ctx)
     ctx.put("bans", { id = "demo-ban-2", name = "Goldspam", reason = "Goldverkaeufer, fluestert Mitglieder an", by = nm(14), ts = now - 15 * 86400 })
     ctx.put("sndmute", { id = "demo-sm-1", name = short(20), full = nm(20), reason = "Zu viele Sounds im Gildenchat", by = nm(9), ts = now - 2 * 86400 })
 
-    -- Raid attendance: four evenings, not always the same people
-    local RAIDS = {
-        { 2, "Geschmolzener Kern", "Ragnaros", 10, { 1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14, 16, 18, 19, 21, 22, 23 } },
-        { 5, "Onyxias Hort", "Onyxia", 1, { 1, 2, 3, 5, 6, 7, 9, 10, 12, 14, 16, 18, 21, 22 } },
-        { 9, "Geschmolzener Kern", "Majordomus Exekutus", 9, { 1, 2, 4, 5, 6, 9, 10, 12, 13, 14, 16, 19, 21, 22, 23 } },
-        { 16, "Zul'Gurub", "Hakkar", 10, { 2, 3, 4, 5, 7, 9, 10, 13, 14, 16, 18, 19 } },
-    }
-    for _, r in ipairs(RAIDS) do
-        local day = date("%Y-%m-%d", now - r[1] * 86400)
-        local names = {}
-        for _, i in ipairs(r[5]) do if P[i] then names[#names + 1] = nm(i) end end
-        table.sort(names)
-        putNew("attend", { id = day .. "@" .. r[2], d = day, inst = r[2], n = table.concat(names, ","), b = r[4], last = r[3], ts = now - r[1] * 86400 })
-    end
-
     -- Bank value of the last 30 days: grows slowly, with a purchase in between
     local worth = 1840000
     for d = 30, 0, -1 do

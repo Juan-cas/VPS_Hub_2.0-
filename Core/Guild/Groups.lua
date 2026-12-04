@@ -1019,12 +1019,7 @@ ns.RegisterPage({
         p.toolBar:SetHeight(30)
         p.markBtn = K.Button(p.toolBar, L["Auto marker"], 110, 26, "ghost", function() if ns.Marker then ns.Marker.Toggle() end end)
         p.markBtn:SetPoint("TOPLEFT", 0, 0)
-        p.buffBtn = K.Button(p.toolBar, L["Buff monitor"], 120, 26, "ghost", function() if ns.BuffMonitor then ns.BuffMonitor.Toggle() end end)
-        p.buffBtn:SetPoint("TOPRIGHT", 0, 0)
-        p.toolBar:SetScript("OnSizeChanged", function(self, w)
-            local half = math.floor(((w or 260) - 6) / 2)
-            p.markBtn:SetWidth(half) p.buffBtn:SetWidth(half)
-        end)
+        p.markBtn:SetPoint("RIGHT", 0, 0)
         local oh = K.Header(p, L["Open groups"])
         oh:SetPoint("TOPLEFT", 0, -8)
         oh:SetWidth(300)
@@ -1305,13 +1300,6 @@ ns.RegisterPage({
         mt.none:SetWidth(420)
         mt.none:SetWordWrap(true)
         mt:Hide()
-        -- Planned dungeons: events from "Raids & Loot" (cards + list come from Raid.lua)
-        p.planBtn = K.Button(p, L["Scheduled"], 124, 22, "ghost", function()
-            ns.db.settings.grpPlanned = not ns.db.settings.grpPlanned
-            ns.RefreshPage("groups")
-        end)
-        -- right-aligned at the end of the left column (list is 470 wide), level with the heading
-        p.planBtn:SetPoint("TOPRIGHT", p, "TOPLEFT", 470, -4)
 
         -- right: own group (steps 1 target, 2 role, 3 go; running: status card)
         p:HookScript("OnShow", function(self) self.fresh2 = true end)
@@ -1698,8 +1686,7 @@ ns.RegisterPage({
         -- suitable online members (only when nobody is searching right now)
         local mt = p.mates
         if mt then
-            local planned = ns.db.settings.grpPlanned and true or false
-            local show = #active == 0 and #live == 0 and not planned
+            local show = #active == 0 and #live == 0
             mt:SetShown(show)
             if show then
                 -- Target: chosen > typed > recommended for my level
@@ -1747,36 +1734,6 @@ ns.RegisterPage({
                 mt:SetHeight(#list > 0 and (70 + math.min(8, #list) * 30) or 150)
             end
             p.fresh2 = false
-        end
-        local R = ns.Raid
-        if R and R.BuildEventList and R.Upcoming and R.IsGroupEvent then
-            if not p.plan then
-                p.plan = R.BuildEventList(p)
-                p.plan:SetPoint("TOPLEFT", 0, -50)
-                p.plan:SetPoint("BOTTOMLEFT", 0, 0)
-                p.plan:SetWidth(470)
-                p.plan.empty:SetText(L["No dungeons planned yet."])
-                p.planNew = K.Button(p, L["Create event"], 130, 20, "primary", function()
-                    R.prefill = { kind = "dungeon", max = 5 }
-                    ns.ShowPage("raid")
-                    R.SetTab("new")
-                end)
-                p.planNew:SetPoint("TOPLEFT", 0, -26)
-            end
-            local evs = {}
-            for _, e in ipairs(R.Upcoming()) do if R.IsGroupEvent(e) then evs[#evs + 1] = e end end
-            local on = ns.db.settings.grpPlanned and true or false
-            local cal = "|T" .. ns.MEDIA .. "icons\\pin:12:12:0:0|t "
-            p.planBtn:SetLabel(on and ("< " .. L["Open groups"]) or (cal .. (L["Planned (%d)"]):format(#evs)))
-            p.planBtn:SetAlpha((on or #evs > 0) and 1 or 0.6)
-            p.list:SetShown(not on)
-            p.ohInfo:SetShown(not on)
-            p.plan:SetShown(on)
-            p.planNew:SetShown(on)
-            K.LockButton(p.planNew, function() return R.CanLead and R.CanLead() end, "raidlead")
-            if on then p.plan:SetData(evs) end
-        elseif p.planBtn then
-            p.planBtn:Hide()
         end
         local nReq = 0
         for id in pairs(Groups.joined or {}) do if Groups.joined[id] and GetTime() - Groups.joined[id].t < 120 then nReq = nReq + 1 end end
@@ -2173,7 +2130,6 @@ end
 
 
 ------------------------------------------------------------------------
--- Buff monitor: moved to Modules\RaidTools\BuffMonitor.lua (ns.BuffMonitor, toc right after Groups.lua)
 ------------------------------------------------------------------------
 
 

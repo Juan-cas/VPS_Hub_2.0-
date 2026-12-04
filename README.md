@@ -26,3 +26,9 @@ confirmation that their release textures are the editable source.
 THIRD_PARTY_NOTICES.md and SOURCE-AUDIT.md track the separate pending
 data provenance checks. Two raster maps remain excluded pending
 confirmation of their rights chain.
+
+## Datos históricos de RaidTools / RaidTools historical data
+
+Cierra el juego y copia `WTF/Account/<cuenta>/SavedVariables/VPSHub.lua` antes de actualizar. Tras iniciar beta.21 y cerrar el juego, la tabla `VPSHubV2DB.retiredRaid` contiene los datos archivados. Conserva una copia completa del archivo como exportación. Si quieres liberar memoria, y ya verificaste la copia, puedes retirar exclusivamente la entrada `retiredRaid` de la tabla VPSHubV2DB con el cliente cerrado. La beta no importa los datos en VPS Raid.
+
+Quit WoW and back up `WTF/Account/<account>/SavedVariables/VPSHub.lua` before updating. After running beta.21 and closing WoW, keep a copy of the complete file to export the archived `VPSHubV2DB.retiredRaid` table. Once the backup is verified, removing only the `retiredRaid` entry while WoW is closed frees its memory at the next login. This beta does not import it into VPS Raid.

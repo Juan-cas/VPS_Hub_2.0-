@@ -124,28 +124,16 @@ end
 local bar
 -- pages that can be a button in the bar (selection in the settings, tab "Bar")
 local QUICK_ALL = { "home", "insta", "chat", "radar", "chronicle", "polls", "groups", "social", "allies", "dungeons", "camp",
-    "raid", "buffs", "trade", "wants", "bank", "deaths", "badges" }
-local QUICK_DEFAULT = { home = true, chat = true, groups = true, dungeons = true, raid = true, mark = true }
+    "trade", "wants", "bank", "deaths", "badges" }
+local QUICK_DEFAULT = { home = true, chat = true, groups = true, dungeons = true, mark = true }
 ns.MINI_QUICK_ALL, ns.MINI_QUICK_DEFAULT = QUICK_ALL, QUICK_DEFAULT
 function ns.MiniQuickOn(key)
     local sel = ns.db and ns.db.settings.miniPages
     if sel == nil then return QUICK_DEFAULT[key] or false end
-    -- former own button "Buff monitor window" is now the buff monitor button itself
-    if key == "buffs" and sel.buffmon then return true end
     return sel[key] and true or false
 end
 local QUICK = {}
 for _, k in ipairs(QUICK_ALL) do QUICK[#QUICK + 1] = { key = k } end
--- buff monitor in the bar: opens the small floating window instead of the large page
-for _, q in ipairs(QUICK) do
-    if q.key == "buffs" then
-        q.tip = { "Buff monitor", "Click: window on/off", "Right-click: page in the VPS Hub window" }
-        q.fn = function(btn)
-            if btn == "RightButton" then ns.Expand("buffs") return end
-            if ns.BuffMonitor and ns.BuffMonitor.Toggle then ns.BuffMonitor.Toggle() end
-        end
-    end
-end
 -- action instead of page: auto marker (only visible in a group)
 QUICK[#QUICK + 1] = { key = "mark", action = true, icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8",
     tip = { "Auto marker", "Left-click: mark enemies (again = remove)", "Right-click: clear marks", "Shift + click: auto marker window" },

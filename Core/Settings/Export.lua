@@ -15,7 +15,7 @@ Export.SCHEMA = 1
 
 -- these collections are exported (the rest stays in the game)
 Export.COLLECTIONS = {
-    "events", "signups", "raidplan", "sres", "attend", "points", "loot",
+    "loot",
     "bank", "bankworth", "wants", "chronicle",
     "polls", "notices", "duels",   -- 0.5.617: without bank log, votes with names, death locations, campfires
 }

@@ -646,7 +646,7 @@ local function build()
     f.info = CreateFrame("Frame", nil, over)
     f.info:SetPoint("TOPLEFT", 16, -126)
     f.info:SetPoint("RIGHT", over, "RIGHT", -16, 0)
-    f.info:SetHeight(96)
+    f.info:SetHeight(68)
     glass(f.info, { 1, 1, 1, 0.025 }, { 1, 1, 1, 0.07 }, 10)
     local function infoRow(y, lab)
         local l = K.Text(f.info, 11, C.muted)
@@ -660,7 +660,6 @@ local function build()
     end
     f.vChars = infoRow(-12, L["Characters"])
     f.vNote = infoRow(-40, L["Note"])
-    f.vLoot = infoRow(-68, L["Loot"])
     f.charHit = CreateFrame("Frame", nil, f.info)
     f.charHit:SetPoint("TOPLEFT", 6, -6)
     f.charHit:SetPoint("RIGHT", -6, 0)
@@ -668,15 +667,6 @@ local function build()
     f.charHit:EnableMouse(true)
     f.charHit:SetScript("OnEnter", function(self) if f.charLines then K.ShowTip(self, f.charLines) end end)
     f.charHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    f.lootHit = CreateFrame("Frame", nil, f.info)
-    f.lootHit:SetPoint("TOPLEFT", 6, -62)
-    f.lootHit:SetPoint("RIGHT", -6, 0)
-    f.lootHit:SetHeight(24)
-    f.lootHit:EnableMouse(true)
-    f.lootHit:SetScript("OnEnter", function(self)
-        if f.who and ns.LootMaster and ns.LootMaster.StatsTip then K.ShowTip(self, ns.LootMaster.StatsTip({ L["Loot"] }, f.who)) end
-    end)
-    f.lootHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.noteHit = CreateFrame("Frame", nil, f.info)
     f.noteHit:SetPoint("TOPLEFT", 6, -34)
     f.noteHit:SetPoint("RIGHT", -6, 0)
@@ -1082,12 +1072,6 @@ function Profile.Show(name)
     for _, s in ipairs(t) do f.charLines[#f.charLines + 1] = s end
     f.vNote:SetText(m and m.note ~= "" and m.note or "|cff666666-|r")
     f.noteFull = m and m.note or ""
-    if ns.LootMaster and ns.LootMaster.Stats then
-        local st = ns.LootMaster.Stats(name)
-        f.vLoot:SetText(st.total > 0 and ((L["%d items  ·  %d in 30 days"]):format(st.total, st.d30) .. (st.last and ("  ·  " .. st.last) or "")) or "|cff666666-|r")
-    else
-        f.vLoot:SetText("|cff666666-|r")
-    end
 
     -- Chronicle of all characters of this player
     local set = {}

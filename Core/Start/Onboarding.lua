@@ -12,7 +12,7 @@ local K, C = ns.K, ns.K.C
 local OB = {}
 ns.Onboarding = OB
 
-OB.CORE = { home = true, chat = true, radar = true, groups = true, social = true, raid = true, raidcheck = true, settings = true }
+OB.CORE = { home = true, chat = true, radar = true, groups = true, social = true, settings = true }
 
 local function S() return ns.db.settings end
 local function navPages()
@@ -55,7 +55,7 @@ end
 local STEPS = {
     { title = "Welcome to VPS Hub", text = "Your guild's hub. In 30 seconds you will know your way around - here is what matters.",
       target = function() return mainF() end },
-    { title = "The navigation", text = "All areas, grouped by topic: guild, playing together, raids and trade. Click a heading to collapse its group.",
+    { title = "The navigation", text = "All areas, grouped by topic: guild, playing together and trade. Click a heading to collapse its group.",
       target = function() local m = mainF() return m and m.side end },
     { title = "Quest together", text = "Shows at a glance who in the guild has the same quests and is online right now - one click invites them.",
       target = function() return navOf("social") or navOf("groups") or (mainF() and mainF().side) end, page = "social" },

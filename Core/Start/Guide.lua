@@ -8,10 +8,10 @@ local GUIDES = {
         title = "Getting started",
         items = {
             { title = "Open VPS Hub", text = "Type /vps or /vpshub, or click the minimap button. Use the sections you need and enable the notifications you want." },
-            { title = "Navigation", text = "The sidebar has seven sections. Opening a section shows its pages across the top. Some pages have their own tabs. Use sidebar search to jump to a page." },
+            { title = "Navigation", text = "The sidebar groups related pages. Opening a section shows its pages across the top. Some pages have their own tabs. Use sidebar search to jump to a page." },
             { page = "modules", title = "Show the pages you use", text = "In Help and settings, open Modules to show or hide pages, manage optional modules, and choose a background refresh frequency." },
-            { title = "Looking for something specific?", text = "For quests and entrances, open Dungeons. For a party, use Group Finder. To sign up for a raid, open Events under Raid. To vote, open Polls under Guild." },
-            { title = "Shared information", text = "Much of the information comes from members who have shared data through the addon. Raid leaders and officers have additional actions." },
+            { title = "Looking for something specific?", text = "For quests and entrances, open Dungeons. For a party, use Group Finder. To vote, open Polls under Guild." },
+            { title = "Shared information", text = "Much of the information comes from members who have shared data through the addon. Officers have additional actions." },
         },
     },
     {
@@ -32,28 +32,19 @@ local GUIDES = {
     {
         title = "Dungeons and groups",
         items = {
-            { page = "dungeons", title = "Dungeons", text = "View levels, bosses, loot, quests, requirements and maps. The group button opens Group Finder. Use Events to schedule a run." },
+            { page = "dungeons", title = "Dungeons", text = "View levels, bosses, loot, quests, requirements and maps. The group button opens Group Finder." },
             { page = "groups", title = "Group finder", text = "Choose a category and role, request a spot, and wait for an invitation. To host, create a group, review requests, invite players and close the listing when full." },
+            { page = "fight", title = "Combat rankings", text = "Review recorded damage, healing and damage taken. The figures depend on the combat data available." },
             { page = "party", title = "My group", text = "See your current party and shared quests. Ask a member to share a quest. Paladin blessings and rolls may also be available." },
             { page = "social", title = "Quest together", text = "Find guild members on the same quests and whisper them to form a party. You can receive a notification when someone accepts the same quest." },
             { page = "questitems", title = "Quest items", text = "Find people who offer a quest item or mark items you can share. Check whether the item is tradeable before arranging a trade." },
         },
     },
     {
-        title = "Raid",
-        items = {
-            { page = "raid", title = "Events", text = "Open an event, check the date, instance and spots, then sign up with your role. A signup requests a spot. Loot, soft reserves, rules and lockouts have their own tabs." },
-            { page = "kader", title = "Raid roster", text = "Manage fixed teams, starters, substitutes and absences. Sign up for individual events as usual." },
-            { page = "tactics", title = "Preparation", text = "Review tactics by boss and role, the tactics map, personal readiness, buffs and attempt reports." },
-            { page = "fight", title = "Combat rankings", text = "Review recorded damage, healing and damage taken. The figures depend on the combat data available." },
-            { page = "raidlead", title = "Raid leadership", text = "With permission, create events, assign groups, manage loot and points, and check raid readiness." },
-        },
-    },
-    {
         title = "Guild",
         items = {
             { page = "radar", title = "Members", text = "Browse guild members and shared profiles. Search by name, zone or profession." },
-            { page = "polls", title = "Polls", text = "Open an active poll and cast one vote. Authorized users can create polls with up to six options and enable secret voting. Use Events to sign up for raids." },
+            { page = "polls", title = "Polls", text = "Open an active poll and cast one vote. Authorized users can create polls with up to six options and enable secret voting." },
             { page = "bank", title = "Guild bank", text = "Browse guild bank tabs, stocks and activity. Use the in-game bank to deposit or withdraw." },
             { page = "admin", title = "Management", text = "Guild and addon administration tools are available to officers." },
         },
@@ -62,7 +53,7 @@ local GUIDES = {
         title = "Help and settings",
         items = {
             { page = "gamehelp", title = "Game helpers", text = "Find quest, vendor, repair, game chat and client options, plus macros and talent builds." },
-            { page = "notices", title = "Notifications", text = "Choose notifications for logins, groups, raids, loot, trade, polls and goals." },
+            { page = "notices", title = "Notifications", text = "Choose notifications for logins, groups, trade, polls and goals." },
             { page = "modules", title = "Modules", text = "Show or hide pages independently of optional modules. Module changes take effect after reloading." },
             { page = "uiscale", title = "Interface", text = "Set the global scale as low as 40%, adjust individual UI elements, apply a preset or share your settings." },
             { title = "Settings", text = "Use the gear icon for appearance, windows, minimap, sound, privacy and performance settings. These settings are personal." },

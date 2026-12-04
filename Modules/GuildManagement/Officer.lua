@@ -12,7 +12,7 @@ if ns.ICONS then ns.ICONS.officer = ns.MEDIA .. "icons\\rights" end
 
 local TABS = {
     { key = "inactive", text = "Purge" }, { key = "protected", text = "Protected" }, { key = "psettings", text = "Purge settings" }, { key = "recruits", text = "Applicants" }, { key = "ads", text = "Ads" }, { key = "find", text = "Find players" }, { key = "rstats", text = "Settings & stats" },
-    { key = "gear", text = "Gear" }, { key = "attend", text = "Attendance" }, { key = "audit", text = "Log" },
+    { key = "gear", text = "Gear" }, { key = "audit", text = "Log" },
     { key = "bans", text = "Ban list" }, { key = "sndmute", text = "Sound mute" }, { key = "export", text = "Export" }, { key = "crest", text = "Crest" },
 }
 local page
@@ -913,68 +913,6 @@ REFRESH.gear = function(f)
 end
 
 ------------------------------------------------------------------------
--- Attendance
-------------------------------------------------------------------------
-BUILD.attend = function(f)
-    f.info = K.Text(f, 11, C.muted)
-    f.info:SetPoint("TOPLEFT", 0, 0)
-    f.info:SetPoint("RIGHT", f, "RIGHT", 0, 0)
-    heads(f, -30, { { "Player", 10 }, { "Rate", 220 }, { "Raid days", 420 } })
-    f.list = makeList(f, -46, 28, {
-        { "name", 10, 200 }, { "pct", 380, 40, 12, C.text, "RIGHT" }, { "days", 420, 120, 12, C.muted },
-    }, function(r, e)
-        r.cols.name:SetText(cname(e.name))
-        r.cols.pct:SetText(math.floor(e.rate * 100) .. " %")
-        r.cols.days:SetText(e.here .. " / " .. e.total)
-        local col = e.rate >= 0.75 and C.mint or (e.rate >= 0.5 and C.amber or C.red)
-        r.bar:SetColorTexture(col[1], col[2], col[3], 0.85)
-        r.bar:SetWidth(math.max(1, 150 * e.rate))
-    end, function(r)
-        r.track = r:CreateTexture(nil, "ARTWORK")
-        r.track:SetColorTexture(1, 1, 1, 0.06)
-        r.track:SetSize(150, 6)
-        r.track:SetPoint("LEFT", 220, 0)
-        r.bar = r:CreateTexture(nil, "ARTWORK", nil, 1)
-        r.bar:SetHeight(6)
-        r.bar:SetPoint("LEFT", r.track, "LEFT")
-    end)
-    f.list.empty:SetText(L["No raid days recorded yet. The raid leader (with VPS Hub) records them automatically on every boss kill."])
-end
-REFRESH.attend = function(f)
-
-    local recs = ns.Store.List("attend", function(r) return (r.ts or 0) >= ns.now() - 28 * 86400 end)
-    f.info:SetText((L["Last 4 weeks: %d raid days recorded. Counted per main (alts count too)."]):format(#recs))
-    local seen, out = {}, {}
-    for _, r in ipairs(recs) do
-        for n in (r.n or ""):gmatch("[^,]+") do
-            if not seen[n] then
-                seen[n] = true
-                local rate, here, total = O.Attendance(n, 28)
-                if rate then out[#out + 1] = { name = n, rate = rate, here = here, total = total } end
-            end
-        end
-    end
-    table.sort(out, function(a, b) if a.rate ~= b.rate then return a.rate > b.rate end return a.name < b.name end)
-    f.list:SetData(out)
-end
-
-------------------------------------------------------------------------
--- Log
-------------------------------------------------------------------------
-local KIND_COL = { promote = C.mint, demote = C.amber, kick = C.red, join = C.blue, leave = C.dim }
-BUILD.audit = function(f)
-    local n = K.Text(f, 10, C.dim)
-    n:SetPoint("TOPLEFT", 0, 0)
-    n:SetText(L["Promotions, demotions, kicks, joins and leaves - collected by all VPS Hub users (180 days)."])
-    f.list = makeList(f, -24, 26, { { "when", 10, 150, 11, C.dim }, { "text", 170, 600, 12 } }, function(r, e)
-        r.cols.when:SetText(date(L["%m/%d %H:%M"], e.ts or 0))
-        local c = KIND_COL[e.kind] or C.text
-        r.cols.text:SetText(K.hex(c) .. O.AuditText(e) .. "|r")
-    end)
-    f.list.empty:SetText(L["No entries yet."])
-end
-REFRESH.audit = function(f) f.list:SetData(O.Audit()) end
-
 ------------------------------------------------------------------------
 -- Ban list
 ------------------------------------------------------------------------
@@ -1107,10 +1045,6 @@ local function discordText(snap)
     table.sort(top, function(a, b) return (a.level or 0) > (b.level or 0) end)
     lines[#lines + 1] = "**Top-Level**"
     for i = 1, math.min(10, #top) do lines[#lines + 1] = ("%d. %s – %s"):format(i, ns.short(top[i].name), top[i].level or "?") end
-    if #snap.attendance > 0 then
-        lines[#lines + 1] = ""
-        lines[#lines + 1] = ("**Raidtage erfasst:** %d"):format(#snap.attendance)
-    end
     return table.concat(lines, "\n")
 end
 BUILD.export = function(f)

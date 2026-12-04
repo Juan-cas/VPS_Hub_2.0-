@@ -372,7 +372,8 @@ local function evaluatePhase(label, fn, ...)
     return result
 end
 function Rank.RunEvaluation(silent, noDouble, checkTasks, finished)
-    ns.RunWork("Rank.evaluate", function(checkpoint)
+    ns.RunWork("Rank.evaluate", function(checkpoint, setPhase)
+        setPhase("Titles")
         local badges = ns.Badges
         local holders = badges and badges.UniqueHolders(checkpoint, TITLE_XP)
         if badges and not holders then
@@ -380,9 +381,12 @@ function Rank.RunEvaluation(silent, noDouble, checkTasks, finished)
             if finished then finished() end
             return
         end
+        setPhase("Rank.stats")
         local stats = badges and evaluatePhase("Rank.stats", badges.accountStats)
+        setPhase("Rank.XP and level")
         evaluatePhase("Rank.XP and level", Rank.Update, silent, noDouble, stats, holders)
         if checkTasks and ns.Rewards then
+            setPhase("Rewards.weekly")
             evaluatePhase("Rewards.weekly", ns.Rewards.CheckTasks, stats)
         end
         if finished then finished() end

@@ -1,3 +1,33 @@
+## 2.4.0-beta.22
+
+### Español
+
+- Corrige el error de Rank al leer tareas semanales guardadas con índices de versiones anteriores.
+- Migra las tareas a identificadores estables y conserva las completadas, las recompensas y las estadísticas. La inscripción a eventos retirada se sustituye por entregar 10 misiones.
+- Registra los últimos fallos del planificador con fase, mensaje, ubicación, traza cuando esté disponible y número de repeticiones. Consulta el historial con `/vps workerrors`.
+
+### English
+
+- Fixes a Rank evaluation error caused by weekly tasks saved with indices from older versions.
+- Migrates tasks to stable IDs and preserves completed goals, rewards and statistics. The retired event signup goal is replaced with turning in 10 quests.
+- Records recent scheduler errors with phase, message, location, repeat count and a stack trace where available. View the history with `/vps workerrors`.
+
+## 2.4.0-beta.21
+
+### Español
+
+- Separa las herramientas de organización de bandas, preparación y reparto de botín de VPS Hub.
+- Conserva el descubrimiento de botín propio que alimenta el Diario de mazmorras, el buscador de objetos y las insignias.
+- Conserva el control de XP doble en Administración y mueve las clasificaciones de combate a Mazmorras y grupos.
+- Archiva los datos históricos de RaidTools fuera del Store activo y admite lotes mixtos de clientes antiguos.
+
+### English
+
+- Removes raid organization, preparation and loot distribution tools from VPS Hub.
+- Preserves personal loot discovery for the Dungeon Journal, item search and badges.
+- Retains Double XP controls in Administration and moves combat rankings to Dungeons & Groups.
+- Archives old RaidTools data outside the active Store and supports mixed batches from legacy clients.
+
 # VPS Hub 2.4.0-beta.9 · cambios VPS (navegación, guía, interfaz y rendimiento)
 
 ## Navegación

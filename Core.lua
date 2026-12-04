@@ -4,7 +4,7 @@
 local ADDON, ns = ...
 local L = ns.L
 VPSHub = ns
-ns.version = "2.4.0-beta.14"
+ns.version = "2.4.0-beta.22"
 ns.versionDate = "02.12.2026"
 ns.SUPPORT_URL = ""   -- Link for "Copy report" (e.g. Discord invite); empty = text only
 ns.WAGO_ID = ""       -- Wago project ID for Wago Analytics (empty = off)   -- Version date: update with EVERY new version (update notice in guild chat)
@@ -1034,6 +1034,7 @@ do
                 frame.rx, frame.items, frame.refreshes)
             for _, r in ipairs(frame.callbacks) do out[#out+1] = ("  %.2f ms / %d %s"):format(r.ms,r.n,r.name) end
         end
+        if ns.AppendWorkErrors then ns.AppendWorkErrors(out) end
         if P.queuePeak then out[#out+1] = ("Shared work peak pending after dispatch %d"):format(P.queuePeak) end
         for _, reading in ipairs(P.memory) do
             local a = reading.activities
@@ -1112,8 +1113,7 @@ local BEGINNER = {
     dashStill = true, dashTicker = false, dashHero = false, hideMidasAd = true, calmStart = true,
     xpFloat = false, priceAnswer = false, announceMilestones = false, lfgAuto = false, greetOn = false,
 }
-local BEGINNER_HIDDEN = { "raidlead", "loot", "lootrules", "softres", "wipes", "tactics", "raidboard", "raidcheck", "lockouts",
-    "buffs", "gearmatch", "scout", "fight", "rares", "sammlung", "goals" }
+local BEGINNER_HIDDEN = { "gearmatch", "scout", "fight", "rares", "sammlung", "goals" }
 function ns.ApplyBeginner(st)
     for k, v in pairs(BEGINNER) do st[k] = v end
     st.hiddenPages = st.hiddenPages or {}
@@ -1198,6 +1198,72 @@ local function initDB()
     db.store = db.store or {}          -- replicated guild collections
     db.chars = db.chars or {}
     db.meta = db.meta or { lastSync = 0 }
+    -- Archive retired raid data once; the archive is outside the replicated Store.
+    local archived = db.retiredRaid
+    local function archive()
+        if not archived then
+            archived = { collections = {}, awards = {}, settings = {} }
+            db.retiredRaid = archived
+        end
+        return archived
+    end
+    for name in pairs(ns.RetiredCollections or {}) do
+        if name ~= "orders" and db.store[name] ~= nil then
+            local collections = archive().collections
+            if collections[name] == nil then collections[name] = db.store[name] end
+            db.store[name] = nil
+        end
+    end
+    for _, snapshot in pairs({ export = db.export, localExport = db.localExport }) do
+        if type(snapshot) == "table" then
+            for _, field in ipairs({ "collections", "counts" }) do
+                local source = snapshot[field]
+                if type(source) == "table" then
+                    for name in pairs(ns.RetiredCollections or {}) do
+                        if name ~= "orders" and source[name] ~= nil then
+                            local a = archive()
+                            a.snapshots = a.snapshots or {}
+                            a.snapshots[field] = a.snapshots[field] or {}
+                            a.snapshots[field][name] = a.snapshots[field][name] or source[name]
+                            source[name] = nil
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for id, record in pairs(db.store.loot or {}) do
+        if type(record) == "table" and record.src == "Vergabe" then
+            archive().awards[id] = record
+            db.store.loot[id] = nil
+        end
+    end
+    for _, key in ipairs({ "raidReminder", "raidNewEventToast", "raidWinToast", "raidPointsPrompt",
+        "raidEvFilter", "lootHelper", "rcChatNames", "buffAuto", "grpPlanned", "wrShare", "lkShare", "srTooltip", "srTooltipGroupOnly" }) do
+        if db.settings[key] ~= nil then
+            archive().settings[key] = db.settings[key]
+            db.settings[key] = nil
+        end
+    end
+    for _, key in ipairs({ "raidBoards", "pointsRaid", "lmPlus", "gdkp", "rtObs" }) do
+        if db[key] ~= nil then
+            local a = archive()
+            a.account = a.account or {}
+            a.account[key], db[key] = db[key], nil
+        end
+    end
+    for name, character in pairs(db.chars) do
+        if type(character) == "table" then
+            for _, key in ipairs({ "lk", "reminded", "rpToastDay", "rpRaid", "rpRole" }) do
+                if character[key] ~= nil then
+                    local a = archive()
+                    a.characters = a.characters or {}
+                    a.characters[name] = a.characters[name] or {}
+                    a.characters[name][key], character[key] = character[key], nil
+                end
+            end
+        end
+    end
     -- Retire the shared recipe exchange, preserving personal profession levels and rewards.
     db.recipes, db.reagents, db.ordersHidden, db.store.orders = nil, nil, nil, nil
     for _, snapshot in pairs({ export = db.export, localExport = db.localExport }) do
@@ -1217,7 +1283,10 @@ local function initDB()
     for _, key in ipairs({ "hiddenPages", "pageMeta", "pageOpts", "lastVisit", "seenPages" }) do
         if type(st[key]) == "table" then st[key].crafting = nil end
     end
-    if type(st.modOff) == "table" then st.modOff.VPSHub_Crafting, st.modOff.VPSHub_Handwerk = nil, nil end
+    if type(st.modOff) == "table" then
+        st.modOff.VPSHub_Crafting, st.modOff.VPSHub_Handwerk = nil, nil
+        st.modOff.VPSHub_RaidTools, st.modOff.VPSHub_Raidwerkzeuge = nil, nil
+    end
     ns.db = db
     local me = ns.me()
     if me then
@@ -1340,7 +1409,7 @@ SlashCmdList.VPSHUB = function(msg)
     if fn then
         fn(rest)
     else
-        ns.print(L["Commands: /vps, /vps award <item link>, /vps campfire [note], /vps sync"])
+        ns.print(L["Commands: /vps, /vps campfire [note], /vps sync"])
     end
 end
 ns.slash.debug = function()

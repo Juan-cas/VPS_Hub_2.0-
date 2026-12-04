@@ -65,7 +65,7 @@ Sound.EVENTS = {
     { key = "group", text = "New group search in the guild", def = "ni_ton" },
     { key = "wants", text = "Wishlist / offers", def = "muenze" },
     { key = "event", text = "New event", def = "trommel" },
-    { key = "loot", text = "Loot award in raid", def = "wow_raidwarn" },
+    { key = "loot", text = "Loot notification", def = "wow_raidwarn" },
     { key = "poll", text = "New poll", def = "ni_glockenspiel" },
     { key = "rankup", text = "VPS Hub rank up", def = "fanfare" },
     { key = "levelup", text = "Character level up", def = "erfolg" },

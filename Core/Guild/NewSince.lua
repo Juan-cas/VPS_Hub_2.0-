@@ -12,7 +12,6 @@ ns.NewSince = NS
 -- Page -> collection + time fields (first one present counts)
 local SOURCES = {
     chronicle = { coll = "chronicle", time = { "ts", "created", "u" } },
-    raid      = { coll = "events",    time = { "created", "u" } },
     polls     = { coll = "polls",     time = { "created", "u" } },
     wants     = { coll = "wants",     time = { "created", "u" } },
     bank      = { coll = "banklog",   time = { "ts", "u" } },

@@ -169,39 +169,13 @@ function Admin.ShowCrown()
     -- Crown visible to everyone; without permission the page is visibly locked (dimmed with a padlock)
     return true
 end
--- Raid roles (assigned in guild leadership): "lead" | "assist" | nil
-local function inList(str, name)
-    if not name then return false end
-    for n in tostring(str or ""):gmatch("[^,]+") do
-        n = n:gsub("^%s+", ""):gsub("%s+$", "")
-        if ns.SameName(n, name) then return true end
-    end
-    return false
-end
--- Raid roles: "lead" | "assist" | nil
--- a) named in guild leadership (guild options rlead/rassi)
--- b) automatically by guild rank (guild options rleadRank/rassiRank: 0 = off, N = ranks 1..N)
--- Also applies to other names (sender check for transmitted data).
-local function rankWithin(name, opt)
-    local v = tonumber(ns.GuildOpt and ns.GuildOpt(opt)) or 0
-    if v <= 0 then return false end
-    local r = rankOf(name)
-    return r ~= nil and r + 1 <= v
-end
-function Admin.RaidRole(name)
-    name = name or ns.me()
-    if inList(ns.GuildOpt and ns.GuildOpt("rlead"), name) or rankWithin(name, "rleadRank") then return "lead" end
-    if inList(ns.GuildOpt and ns.GuildOpt("rassi"), name) or rankWithin(name, "rassiRank") then return "assist" end
-end
 ------------------------------------------------------------------------
 -- Permission levels: dev > lead (guild leadership) > officer > raidlead > raidassist > member
 -- c) in an active raid: Blizzard raid leader = raidlead, Blizzard assistant = raidassist
 ------------------------------------------------------------------------
 Admin.LEVEL = { member = 0, raidassist = 1, raidlead = 2, officer = 3, lead = 4, dev = 5 }
 Admin.FEATURES = {
-    ["raid.events"] = "raidlead", ["raid.plan"] = "raidlead", ["raid.tactics.edit"] = "raidlead", ["raid.loot"] = "raidlead",
-    ["raid.plan.sort"] = "raidassist", ["raid.board"] = "raidassist", ["raid.readycheck"] = "raidassist", ["raid.announce"] = "raidassist",
-    ["loot.config"] = "officer", ["officer"] = "officer", ["admin"] = "lead",
+    ["officer"] = "officer", ["admin"] = "lead",
 }
 local function realOfficer()
     return C_GuildInfo and C_GuildInfo.IsGuildOfficer and C_GuildInfo.IsGuildOfficer() and true or false
@@ -212,10 +186,6 @@ function Admin.Role()
     if Admin.TestMode() then return "dev" end
     if Admin.CanManage() then return "lead" end
     if realOfficer() or (ns.isOfficer and ns.isOfficer()) then return "officer" end
-    local rr = Admin.RaidRole(ns.me())
-    local inRaid = IsInRaid and IsInRaid()
-    if rr == "lead" or (inRaid and UnitIsGroupLeader and UnitIsGroupLeader("player")) then return "raidlead" end
-    if rr == "assist" or (inRaid and UnitIsGroupAssistant and UnitIsGroupAssistant("player")) then return "raidassist" end
     return "member"
 end
 -- required level of a feature ("officer.xyz" -> officer, "admin.xyz" -> lead)
@@ -225,22 +195,6 @@ function Admin.Need(feature)
 end
 function Admin.Can(feature)
     return (Admin.LEVEL[Admin.Role()] or 0) >= (Admin.LEVEL[Admin.Need(feature)] or 99)
-end
--- Backward compatible: IsRaidLead = full raid leader rights, CanRaidPlan = sort raid planner (from assistant)
-function Admin.IsRaidLead() return Admin.Can("raid.events") end
-function Admin.CanRaidPlan() return Admin.Can("raid.plan.sort") end
--- Overview for guild leadership: who has which raid level
-function Admin.RaidStaffText()
-    local lead, assist = {}, {}
-    for _, m in ipairs(ns.Radar and ns.Radar.roster or {}) do
-        local r = Admin.RaidRole(m.name)
-        if r == "lead" then lead[#lead + 1] = ns.displayName(m.name) elseif r == "assist" then assist[#assist + 1] = ns.displayName(m.name) end
-    end
-    table.sort(lead) table.sort(assist)
-    local none = "|cff777777" .. L["nobody"] .. "|r"
-    return L["Raid leaders"] .. ": " .. (#lead > 0 and table.concat(lead, ", ") or none) .. "\n"
-        .. L["Raid assistants"] .. ": " .. (#assist > 0 and table.concat(assist, ", ") or none) .. "\n|cff888888"
-        .. L["Guild leadership and officers have all raid leader rights. In a running raid, the raid leader and assistants count for the duration of the raid."] .. "|r"
 end
 function Admin.IsGM()
     if IsGuildLeader and IsGuildLeader() then return true end
@@ -253,7 +207,7 @@ end
 -- and, in an active raid, Blizzard leader/assistant. Developer rights NEVER apply to others.
 -- Returns Admin.MayAuthor: true | false | nil (guild roster not loaded yet -> check again later)
 ------------------------------------------------------------------------
-for k, v in pairs({ events = "raidlead", raidplan = "raidassist", tactics = "raidlead", polls = "officer", points = "officer",
+for k, v in pairs({ polls = "officer",
     notices = "lead", guildcfg = "lead", formers = "officer", audit = "officer", notes = "officer", bans = "officer", sndmute = "officer", recruits = "officer" }) do
     if Admin.FEATURES[k] == nil then Admin.FEATURES[k] = v end
 end
@@ -330,11 +284,6 @@ function Admin.RoleOf(name)
         if ri == 0 or ri <= Admin.LeaderRank() then return "lead", "Gildenrang " .. ri .. " (Leitung bis " .. Admin.LeaderRank() .. ")" end
         local fl = rankFlagOfficer(ri)
         if rankIsOfficer(ri) then return "officer", "Gildenrang " .. ri .. (fl ~= nil and " (Rang-Recht Offizierschat)" or " (Ersatz-Option offRank)") end
-        local rr = Admin.RaidRole(name)
-        if rr == "lead" then return "raidlead", "Schlachtzugsleiter (Liste/Rang)" end
-        local b = blizzRaidRole(name)
-        if b then return b, "im Raid (Blizzard)" end
-        if rr == "assist" then return "raidassist", "Assistenz (Liste/Rang)" end
         return "member", "Gildenrang " .. ri
     end
     local b = blizzRaidRole(name)
@@ -428,23 +377,7 @@ local function auditPlausible(rec)
     return false
 end
 -- Someone who is "raid leader" only via a Blizzard raid may not write persistent guild data
--- (otherwise anyone could form a raid and change the guild's events/tactics/plans)
-local function blizzOnly(actor)
-    local _, why = Admin.RoleOf(actor)
-    return type(why) == "string" and why:find("Blizzard", 1, true) ~= nil
-end
-local function lasting(r, actor)
-    if r and blizzOnly(actor) then return false end
-    return r
-end
 Admin.AUTH = {
-    events = function(rec, actor)
-        return lasting(level(actor, "events", function(n) return rankWithinLimit(n, ns.GuildOpt and ns.GuildOpt("rdEvRank")) end), actor)
-    end,
-    signups = selfRule("who"),
-    raidplan = function(rec, actor) return lasting(level(actor, "raidplan"), actor) end,
-    tactics = function(rec, actor) return lasting(level(actor, "tactics", Admin.IsMyPartyLeader), actor) end,
-    rpreq = function(rec, actor) return lasting(level(actor, "tactics", Admin.IsMyPartyLeader), actor) end,
     polls = function(rec, actor, old)
         local allowed = level(actor, "polls")
         if allowed then return true end
@@ -455,15 +388,6 @@ Admin.AUTH = {
     end,
     votes = selfRule("who", nil, true),
     avotes = memberRule(),
-    points = function(rec, actor)
-        -- the points settings themselves (who may award points) officers only, not delegated points managers
-        if rec and rec.id == "points-cfg" then return lasting(level(actor, "points"), actor) end
-        return level(actor, "points", function(n)
-            local lim = ns.Points and ns.Points.Cfg and tonumber(ns.Points.Cfg().rank)
-            local ri = rankOf(n)
-            return lim and ri ~= nil and ri <= lim
-        end)
-    end,
     notices = function(rec, actor) return level(actor, "notices") end,
     guildcfg = function(rec, actor)
         -- each leader writes only their own record gcfg-<Name>
@@ -496,20 +420,8 @@ Admin.AUTH = {
         if not rosterKnown() then return nil end
         return auditPlausible(rec)
     end,
-    -- Attendance is written by the raid leader: only officers or named raid leaders/assistants (list/rank)
-    attend = function(rec, actor, old)
-        if not Admin.InGuildList(actor) then return false end
-        if rec.del then return level(actor, "officer") end
-        if officerOk(actor) then return true end
-        local rr = Admin.RaidRole and Admin.RaidRole(actor)
-        return rr == "lead" or rr == "assist"
-    end,
-    sres = selfRule("char", "events"),
-    -- Loot: anyone may report their own loot (who = sender); awards to others only raid leadership
-    -- (list/rank/Blizzard raid leader) or leader of your own group; deleting others' only raid leadership
     loot = function(rec, actor)
-        if rec.who and Admin.SameName(rec.who, actor) and rec.src ~= "Vergabe" then return true end
-        return level(actor, "raid.loot", Admin.IsMyPartyLeader)
+        return rec.who and Admin.SameName(rec.who, actor) and rec.src ~= "Vergabe"
     end,
     -- Death roll: only the two participants
     duels = function(rec, actor)
@@ -538,10 +450,6 @@ Admin.AUTH = {
     end,
     -- recently linked items: any guild member, only officers may delete
     links = memberRule("officer"),
-    raidint = function(rec, actor)
-        local who = tostring(rec.id or ""):match("^ri%-(.+)$")
-        return who ~= nil and Admin.SameName(who, actor)
-    end,
 }
 -- Diagnostics: /vps probe rechte <Name>
 ns.probes = ns.probes or {}
@@ -565,8 +473,7 @@ ns.probes.rechte = function(rest)
         local fl = rankFlagOfficer(ri)
         ns.print("  Rang-Recht Offizierschat (C_GuildInfo.GuildControlGetRankFlags): " .. (fl == nil and "nicht lesbar" or tostring(fl)))
     end
-    ns.print("  Raid-Rolle (Liste/Rang): " .. tostring(Admin.RaidRole(full) or "-") .. "  ·  Raid (Blizzard): " .. tostring(blizzRaidRole(full) or "-"))
-    local feats = { "events", "raidplan", "tactics", "polls", "points", "notices", "guildcfg", "audit" }
+    local feats = { "polls", "notices", "guildcfg", "audit" }
     local t = {}
     for _, f in ipairs(feats) do
         local ok = Admin.MayAuthor(full, f)
@@ -1142,8 +1049,8 @@ local TABS = {
     { key = "members", text = "Guild care" },
     { key = "recruit", text = "Recruitment" },
     { key = "notices", text = "Announcements" },
-    { key = "events", text = "Events" },
-    { key = "raidtools", text = "Raid" },
+    { key = "events", text = "XP weekend" },
+    { key = "gear", text = "Gear" },
     { key = "ochat", text = "Officer chat" },
     { key = "purge", text = "Inactive purge" },   -- only visible with officer chat permission
     { key = "modules", text = "Sections" },
@@ -1158,7 +1065,7 @@ local GROUPS = {
     { key = "g_members", text = "Members", kids = { "overview", "members" }, sub = { overview = "List", members = "Guild care" } },
     { key = "g_recruit", text = "Recruitment", kids = { "recruit" } },
     { key = "g_news", text = "Announce", kids = { "notices", "events", "media" } },
-    { key = "g_raid", text = "Raid", kids = { "raidtools" } },
+    { key = "g_gear", text = "Gear", kids = { "gear" } },
     { key = "g_off", text = "Officers", kids = { "ochat", "purge", "decide" }, sub = { decide = "Vote", purge = "Inactive purge" } },
     { key = "g_set", text = "Settings", kids = { "modules", "rights", "tools" } },
 }
@@ -2201,12 +2108,12 @@ end
 local function buildRights(f)
     -- Card 1: who sees guild leadership
     f.cA = card(f, ns.ICONS.admin, L["Access to guild leadership"], C.accent)
-    helpTip(f.cA, { L["Access to guild leadership"], L["Everyone from the chosen rank up sees this hub and may change modules, announcements and events for the guild."],
+    helpTip(f.cA, { L["Access to guild leadership"], L["Everyone from the chosen rank up sees this hub and may change modules, announcements for the guild."],
         "|cff888888" .. L["Only the guild master sets the limit. Rank 1 = guild master."] .. "|r" })
     f.cA.desc = K.Text(f.cA, 11, C.muted)
     f.cA.desc:SetPoint("TOPLEFT", 14, -40)
     f.cA.desc:SetPoint("RIGHT", f.cA, "RIGHT", -14, 0)
-    f.cA.desc:SetText(L["Modules, announcements, events"])
+    f.cA.desc:SetText(L["Modules and announcements"])
     f.rank = K.Button(f.cA, "", 210, 26, "ghost", function(self)
         if not Admin.IsGM() then return end
         rankMenu(self, tonumber(draft.rank) or 1, function(i) draft.rank = i ns.RefreshPage("admin") end)
@@ -2215,22 +2122,6 @@ local function buildRights(f)
     f.rank:SetPoint("BOTTOMLEFT", 14, 14)
     f.cA.count = K.Text(f.cA, 12, C.text)
     f.cA.count:SetPoint("LEFT", f.rank, "RIGHT", 12, 0)
-
-    -- Card 2: loot points
-    f.cB = card(f, ns.ICONS.raid, L["Award loot points"], C.amber)
-    helpTip(f.cB, { L["Award loot points"], L["Who may book points (effort/loot) in raid."], "|cff888888" .. L["Saved immediately."] .. "|r" })
-    f.cB.desc = K.Text(f.cB, 11, C.muted)
-    f.cB.desc:SetPoint("TOPLEFT", 14, -40)
-    f.cB.desc:SetPoint("RIGHT", f.cB, "RIGHT", -14, 0)
-    f.cB.desc:SetText(L["Book attendance and loot points in raids"])
-    f.prank = K.Button(f.cB, "", 210, 26, "ghost", function(self)
-        if not (ns.Points and ns.Points.CanManage()) then return end
-        rankMenu(self, ns.Points.Cfg().rank, function(i) ns.Points.SetCfg({ rank = i }) ns.RefreshPage("admin") end)
-    end)
-    f.prank.isDropdown = true
-    f.prank:SetPoint("BOTTOMLEFT", 14, 14)
-    f.cB.count = K.Text(f.cB, 12, C.text)
-    f.cB.count:SetPoint("LEFT", f.prank, "RIGHT", 12, 0)
 
     -- Card 3: crown & test mode (preparation: later access by rank only)
     f.cC = card(f, ns.ICONS.admin, L["Crown & test mode"], C.blue)
@@ -2363,11 +2254,8 @@ local function buildRights(f)
         self.cA:ClearAllPoints()
         self.cA:SetPoint("TOPLEFT", 0, 0)
         self.cA:SetSize(half, 110)
-        self.cB:ClearAllPoints()
-        self.cB:SetPoint("TOPLEFT", 0, -122)
-        self.cB:SetSize(half, 110)
         self.cC:ClearAllPoints()
-        self.cC:SetPoint("TOPLEFT", 0, -244)
+        self.cC:SetPoint("TOPLEFT", 0, -122)
         self.cC:SetSize(half, 110)
         local x = half + gap
         self.ladderHead:ClearAllPoints()
@@ -2404,24 +2292,17 @@ local function refreshRights(f)
     f.nRanks = math.min(n, #f.ladder)
     f:Layout(f.nRanks)
     local r = tonumber(draft.rank) or 1
-    local pr = ns.Points and ns.Points.Cfg().rank or 1
-    local counts, total, inA, inB = {}, 0, 0, 0
+    local counts, total, inA = {}, 0, 0
     local out = {}
     for _, m in ipairs(ns.Radar and ns.Radar.roster or {}) do
         local ri = m.rankIndex or 99
         counts[ri] = (counts[ri] or 0) + 1
         total = total + 1
         if ri <= r then inA = inA + 1 out[#out + 1] = m end
-        if ri <= pr then inB = inB + 1 end
     end
     f.rank:SetLabel((L["up to rank %d: %s"]):format(r + 1, names[r] or "?"))
     f.rank:SetEnabledState(Admin.IsGM())
     f.cA.count:SetText(K.hex(C.accent) .. inA .. "|r " .. L["Members"])
-    if ns.Points then
-        f.prank:SetLabel((L["up to rank %d: %s"]):format(pr + 1, names[pr] or "?"))
-        f.prank:SetEnabledState(ns.Points.CanManage())
-        f.cB.count:SetText(K.hex(C.amber) .. inB .. "|r " .. L["Members"])
-    end
     for i, row in ipairs(f.ladder) do
         local ri = i - 1
         if i <= f.nRanks then
@@ -2609,58 +2490,26 @@ end
 -- Tab: Guild events - create events (also in the WoW calendar), Double XP (immediate or scheduled),
 -- upcoming events with sign-ups
 ------------------------------------------------------------------------
-local function buildEvents(f)
-    local R = ns.Raid
-    if not R then return end   -- 0.6.275: raid module off -> no event card
-    -- Card: new event
-    local c1 = card(f, ns.ICONS.raid, L["New event"], C.accent)
-    helpTip(c1, { L["New event"], L["Shared with the whole guild - everyone with VPS Hub can sign up."],
-        L["With the calendar switch it also goes into the WoW guild calendar (visible to everyone, even without VPS Hub)."] })
-    f.c1 = c1
-    f.kind = "raid"
-    local kinds = {}
-    for _, k in ipairs(R.KINDS) do kinds[#kinds + 1] = { key = k.key, text = L[k.text] } end
-    f.kindSeg = K.Segments(c1, kinds, function(k) f.kind = k end)
-    f.kindSeg:SetPoint("TOPLEFT", 10, -36)
-    f.kindSeg:Select("raid")
-    fieldLabel(c1, L["What?"], 14, -66)
-    f.evTitle = K.Input(c1, 200, L["Title - e.g. Molten Core"])
-    f.evTitle:SetPoint("TOPLEFT", 14, -80)
-    f.evTitle:SetPoint("RIGHT", c1, "RIGHT", -14, 0)
-    fieldLabel(c1, L["Day"], 14, -112)
-    fieldLabel(c1, L["Time"], 90, -112)
-    fieldLabel(c1, L["Slots"], 156, -112)
-    f.evDate = K.Input(c1, 70, L["MM/DD"])
-    f.evDate:SetPoint("TOPLEFT", 14, -126)
-    f.evTime = K.Input(c1, 60, L["HH:MM"])
-    f.evTime:SetPoint("LEFT", f.evDate, "RIGHT", 6, 0)
-    f.evMax = K.Input(c1, 44, L["Max"])
-    f.evMax:SetPoint("LEFT", f.evTime, "RIGHT", 6, 0)
-    f.evMax:SetNumeric(true)
-    f.evMax:SetMaxLetters(2)
-    hoverTip(f.evMax, { L["Max"], L["Slots (5 = dungeon, 10/20/40 = raid)"] })
-    f.weekly = false
-    f.weekT = K.Toggle(c1, L["4 weeks"], function() return f.weekly end, function(v) f.weekly = v end)
-    f.weekT:SetSize(110, 22)
-    f.weekT:SetPoint("LEFT", f.evMax, "RIGHT", 12, 0)
-    hoverTip(f.weekT, { L["Repeat weekly"], L["Creates the event every week at the same time for 4 weeks."] })
-    f.calT = K.Toggle(c1, L["In WoW calendar"], function() return R.toCalendar end, function(v) R.toCalendar = v end)
-    f.calT:SetSize(160, 22)
-    f.calT:SetPoint("TOPLEFT", 14, -162)
-    hoverTip(f.calT, { L["In WoW calendar"], L["Adds the event as a guild event to the WoW calendar (needs calendar rights in the guild)."] })
-    f.create = K.Button(c1, L["Create event"], 130, 26, "primary", function()
-        local ts = R.ParseWhen(f.evDate:GetText(), f.evTime:GetText())
-        local title = (f.evTitle:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
-        if not ts or title == "" then ns.print(L["Enter a title, date (MM/DD) and time (HH:MM)."]) return end
-        local kind = f.kind
-        local mx = tonumber(f.evMax:GetText()) or (kind == "raid" and 40 or kind == "dungeon" and 5 or 0)
-        local made = R.CreateEvent({ title = title, ts = ts, max = mx, kind = kind }, R.toCalendar, f.weekly and 4 or 1)
-        f.evTitle:SetText("") f.evDate:SetText("") f.evTime:SetText("") f.evMax:SetText("")
-        K.Toast(L["Event created"], title .. "  ·  " .. ns.fmtWhen(ts) .. (#made > 1 and ("  ·  " .. (L["%d events"]):format(#made)) or ""), C.mint)
-        ns.RefreshPage("admin")
-    end)
-    f.create:SetPoint("BOTTOMRIGHT", -14, 14)
+local function parseWhen(d, t)
+    -- DD.MM. (German) or MM/DD (English)
+    local a, b = (d or ""):match("(%d+)[%./](%d+)")
+    local day, mon = a, b
+    if (d or ""):find("/", 1, true) then day, mon = b, a end
+    local hh, mm = (t or ""):match("(%d+):(%d+)")
+    if not day or not hh then return nil end
+    local now = date("*t")
+    local function mk(y)
+        return time({ year = y, month = tonumber(mon), day = tonumber(day), hour = tonumber(hh), min = tonumber(mm), sec = 0 })
+    end
+    local ts = mk(now.year)
+    if ts < time() - 86400 then ts = mk(now.year + 1) end
+    return ts
+end
 
+------------------------------------------------------------------------
+-- WoW calendar: add Oasis events as guild events, show calendar events
+------------------------------------------------------------------------
+local function buildEvents(f)
     -- Card: Double XP (immediate or scheduled)
     local c2 = card(f, ns.ICONS.rank, L["XP weekend"], C.amber)
     helpTip(c2, { L["XP weekend"], L["Double VPS Hub XP for the whole guild - start any time. Everyone with VPS Hub gets an announcement."],
@@ -2683,7 +2532,7 @@ local function buildEvents(f)
     f.x2go = K.Button(c2, L["Start"], 130, 26, "primary", function()
         local at
         if (f.x2date:GetText() or "") ~= "" then
-            at = R.ParseWhen(f.x2date:GetText(), f.x2time:GetText() ~= "" and f.x2time:GetText() or "18:00")
+            at = parseWhen(f.x2date:GetText(), f.x2time:GetText() ~= "" and f.x2time:GetText() or "18:00")
             if not at then ns.print(L["Enter the date as DD.MM. and the time as HH:MM."]) return end
         end
         ns.Rewards.StartDouble(f.x2hours, at)
@@ -2696,94 +2545,12 @@ local function buildEvents(f)
         ns.RefreshPage("admin")
     end)
     f.x2stop:SetPoint("RIGHT", f.x2go, "LEFT", -8, 0)
-
-    -- upcoming events
-    f.listHead = K.GameHead(f, L["Upcoming events"], C.mint)
-    f.list = K.List(f, 44, function(l)
-        local r = K.Row(l)
-        r.bar = r:CreateTexture(nil, "ARTWORK")
-        r.bar:SetPoint("TOPLEFT", 0, -4)
-        r.bar:SetPoint("BOTTOMLEFT", 0, 4)
-        r.bar:SetWidth(3)
-        r.day = K.Title(r, 18, C.text, "CENTER")
-        r.day:SetPoint("LEFT", 8, 5)
-        r.day:SetWidth(40)
-        r.mon = K.Text(r, 9, C.muted, "CENTER")
-        r.mon:SetPoint("TOP", r.day, "BOTTOM", 0, -1)
-        r.mon:SetWidth(40)
-        r.icon = K.Glyph(r, 16, nil)
-        r.icon:SetPoint("LEFT", 56, 0)
-        r.title = K.Text(r, 13, C.text)
-        r.title:SetPoint("TOPLEFT", 82, -7)
-        r.title:SetPoint("RIGHT", r, "RIGHT", -190, 0)
-        r.meta = K.Text(r, 11, C.muted)
-        r.meta:SetPoint("BOTTOMLEFT", 82, 7)
-        r.meta:SetPoint("RIGHT", r, "RIGHT", -190, 0)
-        r.cnt = K.Text(r, 12, C.text, "RIGHT")
-        r.cnt:SetPoint("RIGHT", -36, 0)
-        r.del = K.IconButton(r, "x", 16, function(self)
-            local it = self:GetParent().item
-            if it and not it.cal then Store.Delete("events", it.id) ns.RefreshPage("admin") ns.RefreshPage("raid") end
-        end, L["Delete event"])
-        r.del:SetPoint("RIGHT", -8, 0)
-        r:SetScript("OnClick", function() ns.ShowPage("raid") end)
-        return r
-    end, function(r, ev)
-        local k = R.KIND[ev.kind or ((ev.max or 5) > 5 and "raid" or "dungeon")] or R.KIND.other
-        local c = ev.cal and C.dim or k.color
-        r.bar:SetColorTexture(c[1], c[2], c[3], 1)
-        r.icon:SetTexture(ns.ICONS[k.icon])
-        r.icon:SetVertexColor(c[1], c[2], c[3])
-        r.day:SetText(date("%d", ev.ts))
-        r.mon:SetText(K.Upper(ns.weekday(ev.ts, true)) .. " " .. date("%m.", ev.ts))
-        r.title:SetText(ev.title or "?")
-        local meta = date("%H:%M", ev.ts) .. "  ·  " .. (ev.cal and L["WoW calendar only"] or L[k.text])
-        if (ev.inst or "") ~= "" then meta = meta .. "  ·  " .. ev.inst end
-        r.meta:SetText(meta)
-        if ev.cal then
-            r.cnt:SetText("")
-        else
-            local t, h, d, n = 0, 0, 0, 0
-            for _, sgn in ipairs(R.Signups(ev.id)) do
-                if sgn.status == "yes" then
-                    n = n + 1
-                    if sgn.role == "tank" then t = t + 1 elseif sgn.role == "heal" then h = h + 1 else d = d + 1 end
-                end
-            end
-            r.cnt:SetText(K.hex(C.text) .. n .. ((ev.max or 0) > 0 and ("|cff777777/" .. ev.max .. "|r") or "") .. "|r   "
-                .. K.hex(C.blue) .. t .. "T|r " .. K.hex(C.mint) .. h .. "H|r " .. K.hex(C.pink) .. d .. "D|r")
-        end
-        r.del:SetShown(not ev.cal and (ns.isMe(ev.by) or Admin.IsGM()))
-    end)
-    f.list.empty:SetText(L["No event planned yet. Top left: what, day, time - then 'Create event'."])
-
-    local function layout()
-        local w = f:GetWidth() or 750
-        if w < 10 then w = 750 end
-        local gap = 24
-        local wl = math.floor((w - gap) * 0.56)
-        local wr = w - gap - wl
-        c1:ClearAllPoints()
-        c1:SetPoint("TOPLEFT", 0, 0)
-        c1:SetSize(wl, 204)
-        c2:ClearAllPoints()
-        c2:SetPoint("TOPLEFT", wl + gap, 0)
-        c2:SetSize(wr, 204)
-        f.listHead:ClearAllPoints()
-        f.listHead:SetPoint("TOPLEFT", 0, -222)
-        f.listHead:SetPoint("RIGHT", f, "RIGHT", 0, 0)
-        f.list:ClearAllPoints()
-        f.list:SetPoint("TOPLEFT", 0, -246)
-        f.list:SetPoint("BOTTOMRIGHT", 0, 0)
-    end
-    f:SetScript("OnSizeChanged", layout)
-    layout()
+    c2:SetPoint("TOPLEFT", 0, 0)
+    c2:SetPoint("RIGHT", 0, 0)
+    c2:SetHeight(185)
 end
 local function refreshEvents(f)
-    local R, RW = ns.Raid, ns.Rewards
-    f.calT:Refresh()
-    f.weekT:Refresh()
-    f.calT:SetAlpha(R.CanCalendar() and 1 or 0.45)
+    local RW = ns.Rewards
     -- Double XP: running / scheduled / off
     local until2 = RW and RW.DoubleUntil()
     local ps, pe = RW and RW.DoublePlanned()
@@ -2797,13 +2564,6 @@ local function refreshEvents(f)
     f.x2stop:SetShown(until2 ~= nil or ps ~= nil)
     f.x2go:SetLabel(ps and L["Reschedule"] or L["Start"])
     f.x2slider:Refresh()
-    -- List: Oasis events + plain calendar entries
-    local list = {}
-    for _, e in ipairs(R.Events()) do list[#list + 1] = e end
-    for _, e in ipairs(R.CalendarOnly()) do list[#list + 1] = e end
-    table.sort(list, function(a, b) return (a.ts or 0) < (b.ts or 0) end)
-    f.listHead:SetCount(#list > 0 and #list or nil)
-    f.list:SetData(list)
 end
 
 ------------------------------------------------------------------------
@@ -2938,7 +2698,7 @@ local OFFICER_GROUPS = {
     members = { "promo", "history", "formers", "recruits", "bans", "sndmute" },
     purge = { "inactive", "protected", "psettings" },
     recruit = { "ads", "find", "rstats" },
-    raidtools = { "attend", "gear" },
+    gear = { "gear" },
     tools = { "audit", "suspect", "export" },   -- Crest tab removed
 }
 for g, keys in pairs(OFFICER_GROUPS) do
@@ -2960,8 +2720,8 @@ local HELP = {
     overview = "All members with rank, level and VPS Hub version. Right-click a row: change rank.",
     members = "Guild care: find inactive members, promotions, history, former members, applicants, ban list and sound mutes.",
     notices = "Write an announcement: everyone with VPS Hub gets a notice with sound.",
-    events = "Create dates and guild events - they show up on everyone's dashboard.",
-    raidtools = "Raid: who attended and how good the guild's gear is.",
+    events = "Schedule double XP for the guild.",
+    gear = "View guild equipment.",
     ochat = "The officer channel (/o) with history - only for ranks with officer chat permission.",
     modules = "Decide which VPS Hub areas the guild sees and from which rank. Then save below.",
     rights = "Decide which rank may do what (announcements, events, bank ...). Then save below.",
@@ -2969,11 +2729,10 @@ local HELP = {
 }
 local START_CARDS = {
     { tab = "notices", icon = "announce", title = "Write an announcement", desc = "A message to everyone with VPS Hub - with notice and sound." },
-    { tab = "events", icon = "polls", title = "Create event", desc = "Add a raid, guild night or event, visible to everyone." },
+    { tab = "events", icon = "polls", title = "XP weekend", desc = "Schedule double XP for the guild." },
     { tab = "overview", icon = "radar", title = "View members", desc = "Who is in the guild, which rank, who has an old VPS Hub." },
     { tab = "purge", sub = "inactive", icon = "deaths", title = "Find inactive members", desc = "Who has been offline for long - clean up with one click." },
     { tab = "members", sub = "promo", icon = "badges", title = "Promote", desc = "Suggestions for who has earned a higher rank." },
-    { tab = "raidtools", icon = "raid", title = "Review raids", desc = "Keep an eye on attendance and guild gear." },
     { tab = "modules", icon = "modules", title = "Enable areas", desc = "Which pages the guild sees - and from which rank." },
     { tab = "rights", icon = "rights", title = "Assign permissions", desc = "Which rank may use announcements, events, bank and more." },
     { tab = "tools", icon = "stats", title = "Log & export", desc = "What leadership changed, anomalies, back up data." },

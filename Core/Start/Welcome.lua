@@ -123,24 +123,21 @@ local DUMMY = {
         { name = "Silberhand", level = 60, class = "PALADIN", rank = "Veteran", rankIndex = 2 },
     },
     myLevel = 21,
-    next = { "Next event: Molten Core, Friday, 20:00", "3 open group searches", "1 running poll" },
-    events = 2, oasis = 23,
+    next = { "3 open group searches", "1 running poll" },
+    oasis = 23,
     motd = "Raids Mi + So 20 Uhr. Fragen? Einfach einen Offizier anfluestern!",
 }
 
 -- real data from guild roster, events, groups, polls
 local function collect()
     local R = ns.Radar
-    local d = { guild = IsInGuild() and (GetGuildInfo("player")) or "VPS Hub", online = {}, total = 0, next = {}, events = 0 }
+    local d = { guild = IsInGuild() and (GetGuildInfo("player")) or "VPS Hub", online = {}, total = 0, next = {} }
     d.myLevel = ns.safe(UnitLevel("player")) or 1
     for _, m in ipairs(R and R.roster or {}) do
         d.total = d.total + 1
         if m.online and not ns.isMe(m.name) then d.online[#d.online + 1] = m end
     end
-    local evs = ns.Raid and ns.Raid.Events() or {}
-    local week = ns.now() + 7 * 86400
-    for _, ev in ipairs(evs) do if (ev.ts or 0) < week then d.events = d.events + 1 end end
-    if evs[1] then d.next[#d.next + 1] = (L["Next event: %s"]):format((evs[1].title or "?") .. ", " .. ns.fmtWhen(evs[1].ts)) end
+    
     local lfg = ns.Groups and #ns.Groups.Active() or 0
     if lfg > 0 then d.next[#d.next + 1] = (L["%d open group searches"]):format(lfg) end
     local polls = 0
@@ -332,7 +329,7 @@ local function build()
     local tw = (W - 2 * PAD - 2 * 10) / 3
     f.stOnline = statTile(f, C.mint, L["online now"])
     f.stTotal = statTile(f, C.accent, L["Members"])
-    f.stEvents = statTile(f, C.amber, L["Events this week"])
+    f.stEvents = statTile(f, C.amber, L["use VPS Hub"])
     for i, t in ipairs({ f.stOnline, f.stTotal, f.stEvents }) do
         t:SetWidth(tw)
         t:SetPoint("TOPLEFT", PAD + (i - 1) * (tw + 10), -118)
@@ -451,14 +448,8 @@ function Welcome.Refresh()
     f.preview:SetShown(dd.preview and true or false)
     f.stOnline.value:SetText(#dd.online)
     f.stTotal.value:SetText(dd.total > 0 and dd.total or "-")
-    -- "0 events this week" is off-putting -> then rather show how many use Oasis
-    if (dd.events or 0) > 0 then
-        f.stEvents.value:SetText(dd.events)
-        f.stEvents.label:SetText(L["Events this week"])
-    else
-        f.stEvents.value:SetText(dd.oasis or 0)
-        f.stEvents.label:SetText(L["use VPS Hub"])
-    end
+    f.stEvents.value:SetText(dd.oasis or 0)
+    f.stEvents.label:SetText(L["use VPS Hub"])
     for i, c in ipairs(f.cards) do c:Set(contacts[i]) end
     f.noContacts:SetShown(#contacts == 0)
     local t = {}

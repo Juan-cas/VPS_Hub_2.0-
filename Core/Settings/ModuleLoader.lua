@@ -15,7 +15,6 @@ ns.ModuleLoader = M
 M.CATS = { "Game content", "Guild and group", "Chat", "Comfort and map" }
 M.LIST = {
     { cat = "Game content", addon = "VPSHub_Dungeons", title = "Dungeons", icon = "dungeons", desc = "Dungeon database, bosses, maps, quest locations and the dungeon page" },
-    { cat = "Game content", addon = "VPSHub_RaidTools", title = "Raids and events", icon = "raid", desc = "Events and sign-ups, raid planner, raid check, buffs, master looter and loot points, tactics map, raid IDs, combat reports" },
     { cat = "Game content", addon = "VPSHub_QuestItems", title = "Quest items", icon = "checklist", desc = "Find and offer quest items in the guild" },
     { cat = "Game content", addon = "VPSHub_Rares", title = "Rare Enemies", icon = "star_on", desc = "Rare and world boss sightings shared with the guild, with respawn estimate" },
     { cat = "Guild and group", addon = "VPSHub_Group", title = "My group", icon = "groups", desc = "Group overview, quest sharing, group XP, blessing plan, threat and pull warning, roll game, zone in chat" },
@@ -51,7 +50,7 @@ M.available = {}
 M.state = {}   -- [addon] = "loaded" | "off" | "missing" | "disabled" | error text
 
 -- 0.6.571: module keys in English - take over disabled modules under the old name once
-M.RENAMED = { VPSHub_Bankplaetze = "VPSHub_BankSlots", VPSHub_Begegnungen = "VPSHub_Encounters", VPSHub_Begruessung = "VPSHub_Greeting", VPSHub_Chronik = "VPSHub_Chronicle", VPSHub_EmojiVorschlaege = "VPSHub_EmojiSuggest", VPSHub_Fluestern = "VPSHub_Whispers", VPSHub_Gemeinschaft = "VPSHub_Community", VPSHub_Gildenbank = "VPSHub_GuildBank", VPSHub_Gildenpflege = "VPSHub_GuildManagement", VPSHub_Gildenziele = "VPSHub_GuildGoals", VPSHub_Gruppe = "VPSHub_Group", VPSHub_Handel = "VPSHub_Market", VPSHub_Itemvergleich = "VPSHub_ItemCompare", VPSHub_Kampf = "VPSHub_Combat", VPSHub_Kartenextras = "VPSHub_MapExtras", VPSHub_Komfort = "VPSHub_Comfort", VPSHub_Lager = "VPSHub_Campfire", VPSHub_Leistung = "VPSHub_Performance", VPSHub_MeinWeg = "VPSHub_MyJourney", VPSHub_Mitspieler = "VPSHub_Social", VPSHub_Questitems = "VPSHub_QuestItems", VPSHub_Questmarken = "VPSHub_QuestTags", VPSHub_Raidwerkzeuge = "VPSHub_RaidTools", VPSHub_Spielchat = "VPSHub_GameChat", VPSHub_Talente = "VPSHub_Talents", VPSHub_Tode = "VPSHub_Deaths", VPSHub_Umfragen = "VPSHub_Polls", VPSHub_Waffenlehrer = "VPSHub_WeaponTrainers", VPSHub_Wunschliste = "VPSHub_Wishlist" }
+M.RENAMED = { VPSHub_Bankplaetze = "VPSHub_BankSlots", VPSHub_Begegnungen = "VPSHub_Encounters", VPSHub_Begruessung = "VPSHub_Greeting", VPSHub_Chronik = "VPSHub_Chronicle", VPSHub_EmojiVorschlaege = "VPSHub_EmojiSuggest", VPSHub_Fluestern = "VPSHub_Whispers", VPSHub_Gemeinschaft = "VPSHub_Community", VPSHub_Gildenbank = "VPSHub_GuildBank", VPSHub_Gildenpflege = "VPSHub_GuildManagement", VPSHub_Gildenziele = "VPSHub_GuildGoals", VPSHub_Gruppe = "VPSHub_Group", VPSHub_Handel = "VPSHub_Market", VPSHub_Itemvergleich = "VPSHub_ItemCompare", VPSHub_Kampf = "VPSHub_Combat", VPSHub_Kartenextras = "VPSHub_MapExtras", VPSHub_Komfort = "VPSHub_Comfort", VPSHub_Lager = "VPSHub_Campfire", VPSHub_Leistung = "VPSHub_Performance", VPSHub_MeinWeg = "VPSHub_MyJourney", VPSHub_Mitspieler = "VPSHub_Social", VPSHub_Questitems = "VPSHub_QuestItems", VPSHub_Questmarken = "VPSHub_QuestTags", VPSHub_Spielchat = "VPSHub_GameChat", VPSHub_Talente = "VPSHub_Talents", VPSHub_Tode = "VPSHub_Deaths", VPSHub_Umfragen = "VPSHub_Polls", VPSHub_Waffenlehrer = "VPSHub_WeaponTrainers", VPSHub_Wunschliste = "VPSHub_Wishlist" }
 local migrated
 local function off()
     local mo = ns.db and ns.db.settings.modOff
@@ -70,7 +69,7 @@ M.OLD_FOLDERS = { "VPSHub_GroupsRaids", "VPSHub_Trade", "VPSHub_Convenience", "V
     "VPSHub_Locale_FR", "VPSHub_Locale_ES", "VPSHub_Locale_IT", "VPSHub_Locale_PT", "VPSHub_Locale_RU", "VPSHub_Locale_ZH", "VPSHub_Locale_KO" }
 -- Bundled feature groups, initialized before individual modules and DB_READY.
 M.PARTS = {
-    { addon = "VPSHub_GroupsRaids", title = "VPS Hub - Groups & Raids", modules = { "VPSHub_Group", "VPSHub_Dungeons", "VPSHub_QuestTags", "VPSHub_RaidTools", "VPSHub_Combat", "VPSHub_Talents" } },
+    { addon = "VPSHub_GroupsRaids", title = "VPS Hub - Groups", modules = { "VPSHub_Group", "VPSHub_Dungeons", "VPSHub_QuestTags", "VPSHub_Combat", "VPSHub_Talents" } },
     { addon = "VPSHub_Trade", title = "VPS Hub - Trade", modules = { "VPSHub_Market", "VPSHub_Wishlist" } },
     { addon = "VPSHub_Convenience", title = "VPS Hub - Convenience", modules = { "VPSHub_Comfort", "VPSHub_MapExtras", "VPSHub_GameChat", "VPSHub_Whispers", "VPSHub_Upgrades", "VPSHub_ItemCompare", "VPSHub_WeaponTrainers", "VPSHub_BankSlots" } },
 }

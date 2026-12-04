@@ -75,7 +75,7 @@ ns.GearMatch = GM
 local COLL = "gearmatch"
 local KEEP = 21 * 86400          -- discard older records (player absent for long)
 local MAX_ITEMS = 80
-local SEND_GAP = 60              -- send at most every 60 s
+local SEND_GAP = 120             -- batch inventory sharing and incoming updates
 local GEAR_SLOTS = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }
 local GB_OWNER = "@gildenbank"
 -- storage key for gb (equip location -> key)
@@ -309,16 +309,16 @@ end
 local function doShare(force, checkpoint)
     sendPending = false
     if ns.inCombat() or not IsInGuild() then return end
-    local r = GM.MyRecord(force, checkpoint)
-    if not r then return end
-    local h = table.concat({ r.cls or "", r.lvl or 0, r.role or "", r.g or "", r.h2 or 0, r.gb or "", r.it or "" }, "|")
-    if h == lastHash and not force then return end
     local wait = SEND_GAP - (GetTime() - lastSent)
     if wait > 0 then
         sendPending = true
         ns.After(wait + 0.5, function() ns.RunWork("GearMatch.share", function(tick) doShare(force, tick) end) end, "GearMatch: throttled share")
         return
     end
+    local r = GM.MyRecord(force, checkpoint)
+    if not r then return end
+    local h = table.concat({ r.cls or "", r.lvl or 0, r.role or "", r.g or "", r.h2 or 0, r.gb or "", r.it or "" }, "|")
+    if h == lastHash and not force then return end
     lastHash, lastSent = h, GetTime()
     local rec = {}
     for k, v in pairs(r) do rec[k] = v end
@@ -611,7 +611,7 @@ end
 local function recalcSoon()
     if recalcPending then return end
     recalcPending = true
-    ns.After(3, function()
+    ns.After(SEND_GAP, function()
         recalcPending = false
         wipe(tipCache)
         ns.RunWork("GearMatch.notice", function(tick)

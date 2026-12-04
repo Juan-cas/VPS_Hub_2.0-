@@ -203,7 +203,7 @@ end
 RW.POOL = {
     { stat = "groupMin", need = 60, text = "60 minutes in a group with guild members" },
     { stat = "crafted", need = 1, text = "Craft an order for someone" },
-    { stat = "signups", need = 1, text = "Accept a guild event" },
+    { stat = "quests", need = 10, text = "Turn in 10 quests" },
     { stat = "questsGroup", need = 5, text = "Turn in 5 quests together with the guild" },
     { stat = "joined", need = 1, text = "Join a guild group" },
     { stat = "lfgStarted", need = 1, text = "Start a group search a guild member joins" },
@@ -223,24 +223,69 @@ local function stats()
     local ok, s = pcall(ns.Badges.accountStats)
     return ok and s or {}
 end
+-- Keep legacy slots for deterministic selection, but persist task IDs rather than offsets.
+local tasksByID = {}
+for _, task in ipairs(RW.POOL) do tasksByID[task.stat] = task end
+
+local function weeklySlots(key, size)
+    local seed = tonumber(ns.hash(key), 16) or 1
+    local picks, used = {}, {}
+    local i = 0
+    while #picks < 3 and i < 50 do
+        local idx = (seed + i * 7919) % size + 1
+        if not used[idx] then used[idx] = true picks[#picks + 1] = idx end
+        i = i + 1
+    end
+    return picks
+end
+
+local function migrateWeek(W, snapshot)
+    -- Beta.21 compressed the pool by removing slot 3. Its same-week picks
+    -- are distinguishable from the older pool by the deterministic draw.
+    local picks = W.picks or {}
+    local beta21 = weeklySlots(W.week, 14)
+    local shifted = #picks == #beta21
+    for i, idx in ipairs(picks) do
+        if idx ~= beta21[i] then shifted = false break end
+    end
+    local ids, base, done, seen = {}, {}, {}, {}
+    for _, idx in ipairs(picks) do
+        local slot = type(idx) == "number" and ((shifted and idx >= 3) and idx + 1 or idx)
+        local task = slot and RW.POOL[slot]
+        if task and not seen[task.stat] then
+            local id = task.stat
+            seen[id] = true
+            ids[#ids + 1] = id
+            done[id] = W.done and W.done[idx]
+            if not shifted and slot == 3 then
+                -- Completed signups remain completed. Replace only the progress
+                -- source of the retired task, with credit from this point forward.
+                W.legacySignupDone = done[id] and true or nil
+                snapshot = snapshot or stats()
+                base[id] = snapshot[id] or 0
+            else
+                base[id] = W.base and W.base[idx] or 0
+            end
+        end
+    end
+    W.picks, W.base, W.done, W.taskSchema = ids, base, done, 1
+end
+
 function RW.Week(snapshot)
     local W = ns.db.weekly
     local key = weekKey()
     if not W or W.week ~= key then
-        -- same tasks for everyone: selection from the calendar week
-        local seed = tonumber(ns.hash(key), 16) or 1
-        local picks, used = {}, {}
-        local i = 0
-        while #picks < 3 and i < 50 do
-            local idx = (seed + i * 7919) % #RW.POOL + 1
-            if not used[idx] then used[idx] = true picks[#picks + 1] = idx end
-            i = i + 1
-        end
+        local picks, base = {}, {}
         local s = snapshot or stats()
-        local base = {}
-        for _, idx in ipairs(picks) do base[idx] = s[RW.POOL[idx].stat] or 0 end
-        W = { week = key, picks = picks, base = base, done = {} }
+        for _, idx in ipairs(weeklySlots(key, #RW.POOL)) do
+            local id = RW.POOL[idx].stat
+            picks[#picks + 1] = id
+            base[id] = s[id] or 0
+        end
+        W = { week = key, picks = picks, base = base, done = {}, taskSchema = 1 }
         ns.db.weekly = W
+    elseif not W.taskSchema then
+        migrateWeek(W, snapshot)
     end
     return W
 end
@@ -261,7 +306,7 @@ function RW.Credit(stat, partner, n)
     end
     W.prog[stat] = (W.prog[stat] or 0) + (n or 1)
     for _, idx in ipairs(W.picks) do
-        if not W.done[idx] and RW.POOL[idx].stat == stat then
+        if not W.done[idx] and idx == stat then
             RW.CheckTasks()
             break
         end
@@ -272,11 +317,15 @@ function RW.Tasks(snapshot, week)
     local W = week or RW.Week(s)
     local out = {}
     for _, idx in ipairs(W.picks) do
-        local t = RW.POOL[idx]
+        local t = tasksByID[idx]
         local have
         if RW.STRICT[t.stat] then have = (W.prog and W.prog[t.stat]) or 0
         else have = math.max(0, (s[t.stat] or 0) - (W.base[idx] or 0)) end
-        out[#out + 1] = { idx = idx, text = L[t.text], have = math.min(have, t.need), need = t.need, done = W.done[idx] and true or false }
+        local legacy = idx == "quests" and W.legacySignupDone
+        local need = legacy and 1 or t.need
+        local done = W.done[idx] and true or false
+        out[#out + 1] = { idx = idx, text = L[legacy and "Accept a guild event" or t.text],
+            have = done and need or math.min(have, need), need = need, done = done }
     end
     return out
 end
@@ -284,10 +333,10 @@ function RW.CheckTasks(sharedStats)
     if not (ns.db and ns.Badges and ns.Badges.accountStats) then return end
     local W = RW.Week(sharedStats)
     if W.allDone then return end
-    local all = true
+    local all = #W.picks > 0
     local snapshot
     for _, idx in ipairs(W.picks) do
-        if not W.done[idx] and not RW.STRICT[RW.POOL[idx].stat] then
+        if not W.done[idx] and not RW.STRICT[idx] then
             snapshot = sharedStats or stats()
             break
         end

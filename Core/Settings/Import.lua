@@ -65,7 +65,6 @@ function Import.Run(silent)
                 if ok and type(rec.u) == "number" and rec.u > ns.now() then rec.u = ns.now() end
                 if ok and rec.by ~= nil and type(rec.by) ~= "string" then rec.by = nil end
                 if ok and LEAD_ONLY[coll] and not lead then ok = false end
-                if ok and coll == "signups" and not (rec.who and ns.isMe(rec.who)) then ok = false end
                 if ok then
                     local old = Store.Get(coll, rec.id)
                     if not old or (tonumber(rec.u) or 0) > (old.u or 0) then

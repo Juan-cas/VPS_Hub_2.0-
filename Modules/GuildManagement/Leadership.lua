@@ -78,21 +78,6 @@ function LD.Inbox()
         if #list > 0 then add(2, "heart", (L["%d newcomer(s) without a mentor"]):format(#list), table.concat(list, ", ", 1, math.min(#list, 5)),
             L["Community"], function() if ns.Expand then ns.Expand("community") else ns.ShowPage("community") end end) end
     end
-    -- events in the next 3 days with few signups
-    if ns.Raid and ns.Raid.Events and ns.Raid.Signups then
-        local now = ns.now()
-        for _, ev in ipairs(ns.Raid.Events()) do
-            if (ev.ts or 0) > now and ev.ts < now + 3 * DAY then
-                local yes = 0
-                for _, s in ipairs(ns.Raid.Signups(ev.id)) do if s.status == "yes" then yes = yes + 1 end end
-                local want = tonumber(ev.size) or 10
-                if yes < want then
-                    add(2, "raid", (L["%s on %s: %d of %d sign-ups"]):format(ev.title or "?", date("%d.%m. %H:%M", ev.ts), yes, want),
-                        L["Remind or adjust the event"], L["Events"], function() if ns.Admin then ns.Admin.SetTab("events") end end)
-                end
-            end
-        end
-    end
     -- suspicion reports (several officers independently)
     if SP and SP.List then
         local ok, list = pcall(SP.List)
@@ -205,7 +190,6 @@ function LD.Dossier(name)
         d.note = GH.Note and GH.Note(name)
         d.former = GH.Former and GH.Former(name)
     end
-    if O and O.Attendance then d.att, d.attHere, d.attTotal = O.Attendance(name, 28) end
     if O and O.MissingEnchants then local ok, n = pcall(O.MissingEnchants, name) d.missEnch = ok and n or nil end
     if O and O.BanOf then d.ban = O.BanOf(name) end
     if CO then
@@ -284,16 +268,7 @@ function LD.ShowDossier(name)
     local y = 0
     y = line(f, y, L["In the guild since"], ago(d.joined))
     y = line(f, y, L["In rank since"], ago(d.rankSince))
-    if d.att then y = line(f, y, L["Raid attendance"], ("%d%%  |cff777777(%d/%d, 28 Tage)|r"):format(math.floor(d.att * 100 + 0.5), d.attHere or 0, d.attTotal or 0)) end
     y = line(f, y, L["Thanks received"], (L["%d in 30 days"]):format(d.thanks or 0))
-    if ns.Kader then
-        local teams = {}
-        for _, t in ipairs(ns.Kader.Teams()) do
-            for n in tostring(t.stamm or ""):gmatch("[^,]+") do if ns.SameName(n, name) then teams[#teams + 1] = (t.name or "") .. " (" .. L["Core"] .. ")" end end
-            for n in tostring(t.ersatz or ""):gmatch("[^,]+") do if ns.SameName(n, name) then teams[#teams + 1] = (t.name or "") .. " (" .. L["Bench"] .. ")" end end
-        end
-        if #teams > 0 then y = line(f, y, L["Raid roster"], table.concat(teams, ", ")) end
-    end
     if d.mentor then y = line(f, y, L["Mentor"], short(d.mentor)) end
     if (d.mentees or 0) > 0 then y = line(f, y, L["Mentor for"], (L["%d newcomer(s)"]):format(d.mentees)) end
     if d.chars and #d.chars > 1 then

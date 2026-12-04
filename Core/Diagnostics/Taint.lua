@@ -184,7 +184,6 @@ local function secureShown()
         local f = _G[n]
         if f and f.IsShown and f:IsShown() then t[#t + 1] = n:gsub("^VPSHub", "") end
     end
-    if ns.BuffMonitor and ns.BuffMonitor.frame and ns.BuffMonitor.frame.IsShown and ns.BuffMonitor.frame:IsShown() then t[#t + 1] = "BuffMonitor" end
     return table.concat(t, ",")
 end
 function otherAddons()

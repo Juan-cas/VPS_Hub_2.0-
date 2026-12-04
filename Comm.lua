@@ -428,17 +428,32 @@ local function profileCall(label, fn, ...)
     if ns.prof and ns.prof.detail then ns.prof.detail(label, debugprofilestop()-start) end
     return a, b
 end
-local retiredRecipeType = { RREQ = true, RDATA = true, RDONE = true }
+local retired = {
+    orders = true, events = true, signups = true, absent = true, attend = true,
+    raidplan = true, kader = true, raidint = true, tactics = true, raidprep = true,
+    rpreq = true, lockouts = true, rtweek = true, wipes = true, sres = true,
+    softres = true, points = true,
+}
+ns.RetiredCollections = retired
+local retiredMessage = {
+    RREQ = true, RDATA = true, RDONE = true, LKACK = true, LKB = true,
+    LKREQ = true, LKU = true, LMAWARD = true, LMBID = true, LMEND = true,
+    LMITEM = true, LMRESP = true, LMSTART = true, LMVOTE = true,
+    LOOTAWARD = true, LOOTRESP = true, LOOTSTART = true, RPLA = true,
+    RPLB = true, RPLQ = true, RPLU = true, RPREP = true, RPREQ = true,
+    WREP = true, WRME = true, RBREQ = true, RBSET = true,
+}
 local function dispatchInner(sender, channel, payload)
     payload = profileCall("comm.unpack", unzip, payload)
     if not payload then ns.debug("Nachricht nicht entpackbar", sender) Comm.badMsg = Comm.badMsg + 1 return end
     -- Compressed legacy envelopes expose their message type only after unpacking.
     local outer, to, inner = payload:match("^(W)%^([^%^]*)%^([^%^]+)")
     local message = outer and inner or payload:match("^([^%^]+)")
-    if retiredRecipeType[message] then return end
+    if retiredMessage[message] then return end
     if message == "U" or message == "UB" then
         local first = outer and (5 + #to + #inner) or (#message + 2)
-        if payload:sub(first, first + 6) == "orders^" then return end
+        local name = payload:match("^([%w_]+)%^", first)
+        if retired[name] then return end
     end
     local fields = {}
     for f in (payload .. "^"):gmatch("([^%^]*)%^") do
@@ -652,8 +667,6 @@ end
 local Store = {}
 ns.Store = Store
 local RETENTION = {
-    events = 3 * 86400,     -- from event end
-    signups = 30 * 86400,
     chronicle = 45 * 86400,
     loot = 45 * 86400,
     campCatalog = 365 * 86400,
@@ -669,7 +682,6 @@ local RETENTION = {
     avotes = 30 * 86400,       -- 0.5.617: secret polls - votes without names (only a random tag)
     deaths = 90 * 86400,       -- 0.5.617: death locations 90 days instead of 1 year
     wtrain = 3650 * 86400,
-    rpreq = 3650 * 86400,      -- Raid preparation: requirements per raid (set by the raid leadership)     -- Weapon masters: what they really teach in WoW Forever (read on visit)
     bank = 60 * 86400,
     banklog = 60 * 86400,
     prices = 30 * 86400,
@@ -678,8 +690,6 @@ local RETENTION = {
     likes = 120 * 86400,
     comments = 120 * 86400,
     follows = 3650 * 86400,
-    points = 365 * 86400,
-    raidplan = 14 * 86400,
     guildcfg = 3650 * 86400,   -- Guild leadership settings
     notices = 14 * 86400,      -- Announcements
     invites = 3650 * 86400,    -- who has already received an VPSHub notice via whisper
@@ -687,20 +697,16 @@ local RETENTION = {
     links = 30 * 86400,        -- Guild chat: recently linked items (shared)
     lfgreq = 3600,             -- Groups: requests (backup for whispering)
     chatpin = 30 * 86400,      -- Guild chat: pinned message
-    attend = 120 * 86400,      -- Raid attendance (per raid day and instance)
     formers = 365 * 86400,     -- 0.5.617: former members 1 year instead of 10
     lvotes = 90 * 86400,       -- 0.6.526: leadership votes (officer channel only)
     gpack = 3650 * 86400,      -- 0.6.532: official guild package (version, fingerprint, rank locks)
     lballots = 90 * 86400,
     gpackhave = 60 * 86400,    -- 0.6.533: which guild package someone has installed (everyone reports only themselves)
     rrating = 180 * 86400,     -- 0.6.527: applicant ratings (officers only)
-    kader = 3650 * 86400,      -- Raid roster (core/backup)
-    absent = 30 * 86400,       -- Raid sign-offs
     wchal = 60 * 86400,        -- Guild weekly task
     wccontrib = 60 * 86400,
     meets = 60 * 86400,        -- Guild meetups (yearbook needs the previous month)
     meetatt = 60 * 86400,
-    tactics = 3650 * 86400,
     markers = 8 * 86400,       -- Guild map markers (MapExtras; expire earlier on their own)
     nodes = 365 * 86400,      -- Guild gathering map (GatherMap)
     nodelive = 3600,          -- 0.6.598: valuable herbs/ore someone sees on the minimap right now (GatherGuild)    -- Boss tactics (RaidCheck)    -- Former members (GuildHistory)
@@ -708,9 +714,7 @@ local RETENTION = {
     bans = 3650 * 86400,       -- Guild leadership ban list
     sndmute = 3650 * 86400,    -- Guild leadership sound locks (go to everyone: each client hides sounds of the locked players)
     recruits = 365 * 86400,    -- Applicants and trial period
-    sres = 30 * 86400,         -- Soft reserve per raid event
     trace = 365 * 86400,
-    raidint = 21 * 86400,      -- Raid interest (roles + days)
     bugs = 90 * 86400,         -- Error reports + bug reports (only the developer sees them)
     ggoals = 3650 * 86400,     -- Guild goals (GuildGoals.lua)
     ggcontrib = 3650 * 86400,  -- Contributions to guild goals
@@ -736,7 +740,7 @@ local function isOfficerName(name)
 end
 
 local function coll(name)
-    if name == "orders" then return {} end
+    if retired[name] then return {} end
     ns.db.store[name] = ns.db.store[name] or {}
     return ns.db.store[name]
 end
@@ -825,8 +829,7 @@ Store.FUTURE_SLACK = FUTURE_SLACK
 -- So that authorized members answer first during sync, members without rights wait longer (SYNCREQ).
 -- 0.5.643: polls no longer - otherwise a poll never arrived if the creator was offline and only members
 -- had it. The creator is still checked (AUTH polls), changing/deleting others' records stays reserved to officers.
-local STRICT_RELAY = { gpack = "officer", wchal = "officer", kader = "raid.plan.sort", guildcfg = "officer", notices = "officer", bans = "officer", points = "officer", sndmute = "officer",
-    recruits = "officer", events = "raid.plan.sort", raidplan = "raid.plan.sort", tactics = "raid.plan.sort" }
+local STRICT_RELAY = { gpack = "officer", wchal = "officer", guildcfg = "officer", notices = "officer", bans = "officer", sndmute = "officer", recruits = "officer" }
 local function mayRelay(name, feature)
     local A = ns.Admin
     if not (A and A.MayAuthor) then return false end
@@ -902,11 +905,11 @@ end
 
 -- apply locally if newer
 local function merge(name, rec, fromNet, actor, relay, origin)
-    if name == "orders" then return false end
+    if retired[name] then return false end
     local profile = fromNet and ns.prof
     local started = profile and debugprofilestop()
     local guild = fromNet and type(rec) == "table" and rec.gn and myGuild()
-    if type(rec) ~= "table" then return false end
+    if type(rec) ~= "table" or (name == "loot" and rec.src == "Vergabe") then return false end
     if guild and rec.gn ~= guild then return false end
     local id = rec.id
     if (type(id) ~= "string" and type(id) ~= "number") or id == "" then return false end
@@ -1096,7 +1099,7 @@ ns.Listen("STORE", function(name) if name == "guildcfg" then recheckSoon() end e
 -- create/change and send to the guild
 function Store.Put(name, rec)
     -- no guild data without a guild (otherwise an alt using the same account file would later distribute it to its guild)
-    if not IsInGuild() or name == "orders" then return rec end
+    if not IsInGuild() or retired[name] then return rec end
     if OFFICER_ONLY[name] and not amOfficer() then return rec end
     rec.gn = rec.gn or myGuild()
     local previous = coll(name)[rec.id]
@@ -1175,7 +1178,12 @@ local function applyBatch(sender,channel,origin,name,...)
     for i=1,select("#",...) do
         local wire=select(i,...)
         local rec=type(wire)=="string" and profileCall("comm.decodeRecord", Comm.decodeRecord, wire)
-        local ok,why=profileCall("comm.merge", merge, name,rec,true,sender,true,origin)
+        local ok,why
+        if name == "loot" and type(rec) == "table" and rec.src == "Vergabe" then
+            why = "covered" -- legacy award; count its verified batch without importing it
+        else
+            ok,why=profileCall("comm.merge", merge, name,rec,true,sender,true,origin)
+        end
         if auditPeer then
             auditPeer.records = auditPeer.records + 1
             if why == "covered" then
@@ -1237,13 +1245,13 @@ Comm.On("UB2",function(sender,channel,token,seq,fp,name,...)
     local r=session(sender,token)
     if not r then return end
     local n=tonumber(seq)
-    if not n or n<1 or n%1~=0 or n>1000000 or (not RETENTION[name] and name ~= "orders") then r.bad=true return end
+    if not n or n<1 or n%1~=0 or n>1000000 or (not RETENTION[name] and not retired[name]) then r.bad=true return end
     if checksum(name,seq,{...})~=fp then r.bad=true return end
     if n<=r.seq then return end
     if n~=r.seq+1 then r.bad=true end
     -- A legacy peer includes retired batches in SYNCDONE. Verify the
     -- checksum and sequence above, then advance over this batch without decoding it.
-    if name == "orders" then
+    if retired[name] then
         if select("#", ...) == 0 then r.bad = true end
         r.seq,r.progress=n,GetTime()
         return
@@ -1284,7 +1292,6 @@ local function prune()
                 if r.u > now + FUTURE_SLACK then r.u = now end
                 local ref = r.u
                 -- event time/expiry only within reasonable limits (otherwise a record lives forever)
-                if name == "events" and type(r.ts) == "number" and r.ts < now + 400 * 86400 then ref = math.max(ref, r.ts) end
                 if (name == "campfires" or name == "lfg") and type(r.exp) == "number" then ref = math.min(r.exp, r.u + 7 * 86400) end
                 if now - ref > keep then c[id] = nil end
             end
@@ -1317,8 +1324,7 @@ local pendingReply = {}
 -- so those already online also get a newcomer's data
 -- always send small, important collections completely (not just "since last sync"):
 -- a record that was missed once would otherwise never arrive
-local ALWAYS_FULL = { polls = true, votes = true, events = true, signups = true, notices = true, guildcfg = true,
-    raidplan = true, chatpin = true, softres = true, sres = true }
+local ALWAYS_FULL = { polls = true, votes = true, notices = true, guildcfg = true, chatpin = true }
 -- Shared round-robin producer. Snapshot keys only, read current revisions at use.
 -- One producer or digest slice per timer turn. FIFO prevents starvation.
 local pendingSlices,armed={},false
@@ -1352,16 +1358,63 @@ local function later(delay, fn, label)
     if not armed then armed = true ns.After(0, turn, "Shared work: dispatch next turn", true) end
 end
 ns.WorkLater = later
+local workErrors, workErrorAt = {}, nil
+ns.WorkErrors = workErrors
+local function rememberWorkError(label, phase, message, worker)
+    local file, line = message:match("^(.-):(%d+):")
+    local now = GetTime()
+    local found
+    for i, row in ipairs(workErrors) do
+        if row.label == label and row.phase == phase and row.message == message then
+            found = table.remove(workErrors, i)
+            break
+        end
+    end
+    if not found then
+        local stack
+        if debugstack then
+            local ok, value = pcall(debugstack, worker, 0, 10, 0)
+            if ok and type(value) == "string" then stack = value end
+        elseif debug and debug.traceback then
+            local ok, value = pcall(debug.traceback, worker, message)
+            if ok then stack = value end
+        end
+        found = { label = label, phase = phase, message = message, file = file,
+            line = tonumber(line), stack = stack, count = 0 }
+        if not workErrorAt or now - workErrorAt >= 15 then
+            workErrorAt = now
+            ns.err(label, message)
+        end
+    end
+    found.count, found.lastAt = found.count + 1, now
+    workErrors[#workErrors + 1] = found
+    if #workErrors > 12 then table.remove(workErrors, 1) end
+end
+function ns.AppendWorkErrors(out)
+    for _, row in ipairs(workErrors) do
+        out[#out + 1] = ("%s [%s] x%d: %s"):format(row.label, row.phase, row.count, row.message)
+        if row.stack then out[#out + 1] = row.stack end
+    end
+end
+ns.slash.workerrors = function()
+    local out = {}
+    ns.AppendWorkErrors(out)
+    if #out == 0 then ns.print(ns.L["No background work errors."]) end
+    for _, line in ipairs(out) do ns.print(line) end
+end
+
 -- Resume one coroutine per scheduler turn. Never yield through pcall or a native API.
 function ns.RunWork(label, work, onError)
     local clock = debugprofilestop
     local started, operations, lastUnit
+    local phase = "work"
     local worker = coroutine.create(function()
-        work(function(phase)
+        work(function(unit)
+            if unit then phase = unit end
             operations = operations + 1
-            if phase and ns.prof and ns.prof.detail and clock then
+            if unit and ns.prof and ns.prof.detail and clock then
                 local now = clock()
-                ns.prof.detail("phase " .. phase, now - lastUnit)
+                ns.prof.detail("phase " .. unit, now - lastUnit)
                 lastUnit = now
             end
             local low = (label == "Badges.full" or label == "QuestItems.helpNotice" or label == "GearMatch.notice")
@@ -1369,7 +1422,7 @@ function ns.RunWork(label, work, onError)
             if operations >= (low and 16 or 32) or (clock and clock() - started >= (low and 0.8 or 1.5)) then
                 coroutine.yield()
             end
-        end)
+        end, function(name) phase = name end)
     end)
     local function step()
         started, operations = clock and clock(), 0
@@ -1378,8 +1431,11 @@ function ns.RunWork(label, work, onError)
         if ns.prof and ns.prof.count then ns.prof.count("work.units " .. label, operations) end
         if not ok then
             if ns.prof and ns.prof.count then ns.prof.count("work.coroutineError " .. label) end
-            if onError then onError() end
-            ns.err(label, err)
+            if onError then
+                local cleaned, cleanupError = pcall(onError)
+                if not cleaned then rememberWorkError(label, "cleanup", tostring(cleanupError), worker) end
+            end
+            rememberWorkError(label, phase, tostring(err), worker)
         elseif coroutine.status(worker) ~= "dead" then
             later(0, step, label)
         end
@@ -1470,7 +1526,7 @@ Comm.On("SYNCREQ", function(sender, channel, since, back, retry, token)
     if not Comm.FromGuild(sender) then return end
     -- retry (first request went unanswered): only authorized members answer, abort messages don't count
     retry = retry == "1"
-    if retry and not (ns.isOfficer() or (ns.Admin and ns.Admin.Can and ns.Admin.Can("raid.plan.sort"))) then return end
+    if retry and not ns.isOfficer() then return end
     since = tonumber(since) or 0
     if not finite(since) or since < 0 then since = 0 end
     if pendingReply[sender] then return end
@@ -1481,7 +1537,7 @@ Comm.On("SYNCREQ", function(sender, channel, since, back, retry, token)
     syncWinN = syncWinN + 1
     local direct = channel == "WHISPER"
     -- authorized members (raid assistant and up) answer first: only their relaying of leadership/raid data counts
-    local priv = ns.isOfficer() or (ns.Admin and ns.Admin.Can and ns.Admin.Can("raid.plan.sort"))
+    local priv = ns.isOfficer()
     local delay = direct and 0.3 or (math.random(3, 20) / 10 + (priv and 0 or 2.5))
     pendingReply[sender] = true
     ns.After(delay, function()
@@ -1541,10 +1597,11 @@ function Comm.PeerSync(name)
     return math.max(e.i or 0, e.o or 0), e.i, e.o, fr and GetTime() - fr < 4
 end
 local serial=0
-local function failed(r)
+local function failed(r, reason)
     if request~=r then return end
     request=nil
     Comm.syncing,Comm.noAnswer=nil,true
+    Comm.syncStatus = reason or "Guild sync incomplete. Try again."
     count("syncIncomplete")
     ns.Fire("SYNCED")
     if r.peer and not r.repair then
@@ -1577,6 +1634,7 @@ Comm.On("SYNCDONE",function(sender,channel,token,total,privileged)
     ns.db.meta.syncVerifiedOfficer=r.off and privileged=="1" and isOfficerName(sender) or false
     ns.db.meta.syncPending=nil
     Comm.syncing,Comm.noAnswer=nil,nil
+    Comm.syncStatus = nil
     count("syncVerified")
     ns.Fire("SYNCED")
 end)
@@ -1590,10 +1648,12 @@ Comm.On("SYNCACK",function(sender,channel,target,token)
         if r then r.progress=GetTime() end
     end
 end)
-function Comm.RequestSync(full,repair)
-    if not IsInGuild() then return end
+function Comm.RequestSync(full,repair,manual)
+    if not IsInGuild() then return false, "You are not in a guild." end
     local meta,guild=ns.db.meta,myGuild()
-    if request and request.guild==guild and (not full or request.floor==0) then return end
+    if request and request.guild==guild and (not full or request.floor==0) then
+        return false, "Guild sync is already running."
+    end
     local since=(full or meta.syncPending or meta.syncVerifiedGuild~=guild or (amOfficer() and not meta.syncVerifiedOfficer)) and 0 or math.max(0,(meta.syncVerifiedAt or 0)-3600)
     serial=serial+1
     local r={guild=guild,off=amOfficer(),wall=ns.now(),progress=GetTime(),seq=0,floor=since,repair=repair,
@@ -1602,24 +1662,40 @@ function Comm.RequestSync(full,repair)
     meta.syncPending=true
     if ns.prof and ns.prof.count then ns.prof.count(since == 0 and "comm.fullSync" or "comm.deltaSync") end
     Comm.syncing,Comm.noAnswer=GetTime(),nil
-    if not Comm.Guild("SYNCREQ",since,"","",r.token) then failed(r) return end
+    Comm.syncStatus = nil
+    if not Comm.Guild("SYNCREQ",since,"","",r.token) then
+        failed(r, "Guild sync could not be sent.")
+        return false, Comm.syncStatus
+    end
     ns.Fire("SYNCED")
     ns.After(8,function()
         if request==r and not r.peer and not r.legacy then Comm.Guild("SYNCREQ",since,"","1",r.token) end
     end)
+    if manual then
+        -- A peer that served a recent request ignores new ones for two minutes.
+        ns.After(125, function()
+            if request == r and not r.peer and IsInGuild() and myGuild() == r.guild then
+                Comm.Guild("SYNCREQ",since,"","",r.token)
+            end
+        end)
+    end
+    local replyTimeout = manual and 180 or 120
     local function check()
         if request~=r then return end
         if myGuild()~=r.guild or not IsInGuild() then failed(r) return end
         local idle=GetTime()-r.progress
-        if not r.peer and idle>=120 and r.legacy then
+        if not r.peer and idle>=replyTimeout and r.legacy then
             request=nil
             Comm.syncing,Comm.noAnswer=nil,nil
+            Comm.syncStatus = "A peer answered, but the sync could not be verified."
             count("syncUnverified")
             ns.Fire("SYNCED")
-        elseif idle>=(r.peer and 900 or 120) then failed(r)
+        elseif idle>=(r.peer and 900 or replyTimeout) then
+            failed(r, not r.peer and "No guild member answered the sync request." or nil)
         else ns.After(30,check) end
     end
     ns.After(30,check)
+    return true
 end
 
 ------------------------------------------------------------------------
@@ -1650,7 +1726,7 @@ function Comm.PullImportant(target)
     end
     if not target or ns.isMe(target) then return end
     local i = 0
-    for _, name in ipairs({ "polls", "votes", "avotes", "events", "signups", "notices", "raidplan", "chatpin", "softres", "sres" }) do
+    for _, name in ipairs({ "polls", "votes", "avotes", "notices", "chatpin" }) do
         if RETENTION[name] then
             i = i + 1
             ns.After(i * 1.5, function() Comm.Whisper(target, "DIGREQ", name, 0) end)
@@ -1661,7 +1737,7 @@ end
 ns.Listen("LOGIN", function() ns.After(75, function() pcall(Comm.PullImportant) end) end)
 
 local function digestNow(name)
-    if name == "orders" then return 0, 0, nil end
+    if retired[name] then return 0, 0, nil end
     local n, top, rows = 0, 0, {}
     for _, r in pairs(coll(name)) do
         if type(r) == "table" and not r.demo and not tostring(r.id):find("demo-", 1, true) and ownGuild(r) then
@@ -1730,7 +1806,7 @@ end
 local DIG_SLICE_MS = 2
 local digRuns = {}
 local function digestAsync(name, done, needsFingerprint)
-    if name == "orders" then return done(0, 0, nil) end
+    if retired[name] then return done(0, 0, nil) end
     local c, t = digCache[name], GetTime()
     if c and t - c.at < (c.dirty and DIG_BUSY or DIG_FRESH) then return done(c.n, c.top, c.fp) end
     local run = digRuns[name]
@@ -1869,7 +1945,7 @@ function Comm.SendDigest()
             return
         end
         digestAsync(name, function(n, top, fingerprint)
-            if n > 0 then parts[#parts + 1] = name .. ":" .. n .. ":" .. math.floor(top) .. ":" .. fingerprint end
+            if n > 0 then parts[#parts + 1] = (name == "loot" and "lootv2" or name) .. ":" .. n .. ":" .. math.floor(top) .. ":" .. fingerprint end
             ns.After(DIG_STAGGER, nextName)
         end)
     end
@@ -1886,6 +1962,9 @@ Comm.On("DIG", function(sender, channel, d)
     local function checkEntry(entry)
         local name, n, top, fingerprint = entry:match("^([%w_]+):(%d+):(%d+):?(%x*)$")
 
+        local wireName = name
+        if name == "loot" then return end -- Legacy digests include retired award rows.
+        if name == "lootv2" then name = "loot" end
         n, top = tonumber(n), tonumber(top)
 
         if RETENTION[name] and finite(n) and finite(top) and top <= ns.now() + 600
@@ -1910,7 +1989,7 @@ Comm.On("DIG", function(sender, channel, d)
 
                 ns.After(math.random(2, 12), function()
 
-                    Comm.Whisper(sender, "DIGREQ", name, since)
+                    Comm.Whisper(sender, "DIGREQ", wireName, since)
 
                     Comm.digStats.asked = Comm.digStats.asked + 1
 
@@ -1929,6 +2008,8 @@ Comm.On("DIG", function(sender, channel, d)
     -- 0.6.685: one collection at a time, spread over frames
     local step = 0
     for entry in d:gmatch("[^,]+") do
+        local name = entry:match("^([%w_]+):")
+        if name and name ~= "loot" and (RETENTION[name] or name == "lootv2") then
         step = step + 1
         if step == 1 then
             checkEntry(entry)
@@ -1937,11 +2018,13 @@ Comm.On("DIG", function(sender, channel, d)
                 if not quietNow() then checkEntry(entry) end
             end)
         end
+        end
     end
 
 end)
 
 Comm.On("DIGREQ", function(sender, channel, name, since)
+    if name == "lootv2" then name = "loot" end
 
     if type(name) ~= "string" or not RETENTION[name] or not Comm.FromGuild(sender) then return end
 
@@ -1988,8 +2071,8 @@ end
 
 
 ns.slash.sync = function()
-    Comm.RequestSync(true)
-    ns.print(L["Full sync requested."])
+    local sent, reason = Comm.RequestSync(true, nil, true)
+    ns.print(L[sent and "Full sync requested." or reason])
 end
 
 -- clean up "already seen" lists: entries whose record no longer exists, or that are very old

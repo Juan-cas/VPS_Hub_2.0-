@@ -2,10 +2,10 @@
 ## Interface: 16001
 ## Title: VPS Hub
 ## Category: VPS Hub
-## Notes: All-in-one guild add-on: members, groups, raids & loot, guild bank, chronicle, guild leadership
+## Notes: All-in-one guild add-on: members, groups and dungeons, guild bank, chronicle, guild leadership
 ## Author: Oasis Addons (original), Messihas and Momon (fork)
 ## X-License: GPL-2.0
-## Version: 2.4.0-beta.14
+## Version: 2.4.0-beta.22
 ## SavedVariables: VPSHubV2DB
 ## OptionalDeps: Midas, ForeverDungeonJournal, EllesmereUIChat
 ## IconTexture: Interface\AddOns\VPSHub\Media\logo64
@@ -16,7 +16,6 @@ Core.lua
 SyncRules.lua
 Comm.lua
 Core\Chat\ChatSystem.lua
-Core\Diagnostics\RaidSim.lua
 UI\Kit.lua
 UI\Tile.lua
 UI\Sound.lua
@@ -110,7 +109,6 @@ Modules\DemoSeeds\TextsEN.lua
 Modules\DemoSeeds\Me.lua
 Modules\DemoSeeds\Guild.lua
 Modules\DemoSeeds\Together.lua
-Modules\DemoSeeds\RaidTrade.lua
 Modules\DemoSeeds\Leadership.lua
 Core\Diagnostics\Dev.lua
 Core\Diagnostics\Bugs.lua
@@ -129,30 +127,16 @@ Modules\GroupsRaids\Dungeons\QuestLocations.lua
 Modules\GroupsRaids\Dungeons\Dungeons.lua
 Modules\GroupsRaids\Dungeons\DungeonUI.lua
 Modules\GroupsRaids\Group\Party.lua
+Modules\GroupsRaids\Group\LootDiscovery.lua
 Modules\GroupsRaids\Group\PartyXP.lua
 Modules\GroupsRaids\Group\Blessings.lua
 Modules\GroupsRaids\Group\Threat.lua
 Modules\GroupsRaids\Group\Gamble.lua
 Modules\GroupsRaids\Group\ChatZones.lua
-Modules\GroupsRaids\RaidTools\BuffMonitor.lua
-Modules\GroupsRaids\RaidTools\BuffPage.lua
-Modules\GroupsRaids\RaidTools\LootPoints.lua
-Modules\GroupsRaids\RaidTools\RaidPlanner.lua
-Modules\GroupsRaids\RaidTools\Roster.lua
-Modules\GroupsRaids\RaidTools\RaidTime.lua
-Modules\GroupsRaids\RaidTools\Raid.lua
-Modules\GroupsRaids\RaidTools\LootMaster.lua
-Modules\GroupsRaids\RaidTools\RaidCheck.lua
 Modules\GroupsRaids\Combat\CombatBoard.lua
 Modules\GroupsRaids\Combat\CombatCrit.lua
 Modules\GroupsRaids\Talents\LevelingData.lua
 Modules\GroupsRaids\Talents\Talents.lua
-Modules\GroupsRaids\RaidTools\RaidBoard.lua
-Modules\GroupsRaids\RaidTools\Lockouts.lua
-Modules\GroupsRaids\RaidTools\RaidPrep.lua
-Modules\GroupsRaids\RaidTools\WipeReport.lua
-Modules\GroupsRaids\RaidTools\LootRules.lua
-Modules\GroupsRaids\RaidTools\SoftRes.lua
 Modules\Trade\Wishlist\Wants.lua
 Modules\Trade\Market\Trade.lua
 Modules\Trade\Wishlist\WishAlerts.lua
