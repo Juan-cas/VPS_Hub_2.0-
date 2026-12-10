@@ -8435,6 +8435,9 @@ T["Macro created: %s"] = "Macro creada: %s"
 T["Could not create the macro"] = "No se pudo crear la macro"
 T["Create macro"] = "Crear macro"
 T["No macro templates for this class"] = "No hay macros para esta clase"
+T["Feral (cat)"] = "Feral (gato)"
+T["Feral (tank)"] = "Feral (tanque)"
+T["%1 on the unit under your mouse, friend or enemy; otherwise on your target or yourself."] = "%1 sobre la unidad bajo el ratón, aliada o enemiga; si no, sobre tu objetivo o sobre ti."
 if T["Guide"] == nil then T["Guide"] = "Guía" end
 if T["Short guides for every part of the add-on"] == nil then T["Short guides for every part of the add-on"] = "Guías breves de cada parte del addon" end
 if T["Open"] == nil then T["Open"] = "Abrir" end

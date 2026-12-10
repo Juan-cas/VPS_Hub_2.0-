@@ -224,6 +224,164 @@ local notes = {
     ["travel"] = "%1 in water, %2 outdoors, %3 indoors.",
 }
 
+-- 2026-12-10: macros split by specialization. Each class lists its talent trees in game order
+-- (the default tab is the tree with the most points). SPEC_OF says which tabs show a macro;
+-- a macro without an entry is useful to every spec and shows in all of them.
+local SPECS = {
+    WARRIOR = { { key = "arms", text = "Arms", tree = 1 }, { key = "fury", text = "Fury", tree = 2 }, { key = "prot", text = "Protection", tree = 3 } },
+    PALADIN = { { key = "holy", text = "Holy", tree = 1 }, { key = "prot", text = "Protection", tree = 2 }, { key = "ret", text = "Retribution", tree = 3 } },
+    HUNTER = { { key = "bm", text = "Beast Mastery", tree = 1 }, { key = "mm", text = "Marksmanship", tree = 2 }, { key = "sv", text = "Survival", tree = 3 } },
+    ROGUE = { { key = "assa", text = "Assassination", tree = 1 }, { key = "combat", text = "Combat", tree = 2 }, { key = "sub", text = "Subtlety", tree = 3 } },
+    PRIEST = { { key = "disc", text = "Discipline", tree = 1 }, { key = "holy", text = "Holy", tree = 2 }, { key = "shadow", text = "Shadow", tree = 3 } },
+    SHAMAN = { { key = "ele", text = "Elemental", tree = 1 }, { key = "enh", text = "Enhancement", tree = 2 }, { key = "resto", text = "Restoration", tree = 3 } },
+    MAGE = { { key = "arcane", text = "Arcane", tree = 1 }, { key = "fire", text = "Fire", tree = 2 }, { key = "frost", text = "Frost", tree = 3 } },
+    WARLOCK = { { key = "aff", text = "Affliction", tree = 1 }, { key = "demo", text = "Demonology", tree = 2 }, { key = "destro", text = "Destruction", tree = 3 } },
+    DRUID = { { key = "balance", text = "Balance", tree = 1 }, { key = "cat", text = "Feral (cat)", tree = 2 }, { key = "bear", text = "Feral (tank)", tree = 2 }, { key = "resto", text = "Restoration", tree = 3 } },
+}
+
+local SPEC_OF = {
+    WARRIOR = { overpower3 = "arms fury", execute2 = "arms fury", taunt3 = "prot", sunder2 = "prot", rend = "arms", hamstring = "arms fury", clap = "arms prot" },
+    PALADIN = { exorcism = "prot ret", holylight2 = "holy", flash2 = "holy prot" },
+    HUNTER = { aimed = "mm", scatter = "mm" },
+    ROGUE = { ambush3 = "assa sub", garrote = "assa sub" },
+    PRIEST = { pain2 = "disc shadow", mindblast = "disc shadow", smite = "disc holy", holyfire = "disc holy", mindflay = "shadow", silence = "shadow", heal = "disc holy", flash2 = "disc holy", renew = "disc holy" },
+    SHAMAN = { flameshock = "ele enh", lbolt = "ele resto", chainlight = "ele", wave2 = "resto enh", chain2 = "resto" },
+    MAGE = { fireball = "fire", frostbolt = "frost arcane", scorch = "fire", pyroblast = "fire arcane", missiles2 = "arcane", blizzard = "frost arcane", flamestrik = "fire", iceblock2 = "frost arcane fire" },
+    WARLOCK = { bolt3 = "demo destro", corruptio2 = "aff demo", agony2 = "aff demo", immolate = "destro demo", drainlife = "aff", searing = "destro", petspell2 = "aff demo" },
+    DRUID = { moonfire2 = "balance resto", wrath2 = "balance resto", starfire2 = "balance", swarm2 = "balance resto", roots4 = "balance resto", rejuv3 = "resto balance", regrowth3 = "resto balance", touch3 = "resto", bash3 = "bear", growl2 = "bear", cat = "cat", bear2 = "bear", prowl2 = "cat" },
+}
+
+-- Spec macros added in 2026-12 (WoW Forever / Classic ranks; names resolve in your game language).
+local EXTRA = {
+    WARRIOR = {
+        { key = "mortal", spec = "arms", main = 12294, note = "attack_use", args = { "s:12294" }, body = "#showtooltip\n/startattack\n/cast {s:12294}" },
+        { key = "sweeping", spec = "arms", main = 12292, note = "stance_use", args = { "s:12292", "s:2457" }, body = "#showtooltip {s:12292}\n/cast [nostance:1] {s:2457}\n/cast {s:12292}" },
+        { key = "bloodthirst", spec = "fury", main = 23881, note = "attack_use", args = { "s:23881" }, body = "#showtooltip\n/startattack\n/cast {s:23881}" },
+        { key = "whirlwind", spec = "fury arms", main = 1680, note = "stance_use", args = { "s:1680", "s:2458" }, body = "#showtooltip {s:1680}\n/cast [nostance:3] {s:2458}\n/cast {s:1680}" },
+        { key = "deathwish", spec = "fury", main = 12328, note = "just", args = { "s:12328" }, body = "#showtooltip\n/cast {s:12328}" },
+        { key = "shieldslam", spec = "prot", main = 23922, note = "attack_use", args = { "s:23922" }, body = "#showtooltip\n/startattack\n/cast {s:23922}" },
+        { key = "revenge", spec = "prot", main = 6572, note = "stance_use", args = { "s:6572", "s:71" }, body = "#showtooltip {s:6572}\n/startattack\n/cast [nostance:2] {s:71}\n/cast {s:6572}" },
+        { key = "shieldblk", spec = "prot", main = 2565, note = "stance_use", args = { "s:2565", "s:71" }, body = "#showtooltip {s:2565}\n/cast [nostance:2] {s:71}\n/cast {s:2565}" },
+        { key = "laststand", spec = "prot", main = 12975, note = "just", args = { "s:12975" }, body = "#showtooltip\n/cast {s:12975}" },
+        { key = "chalshout", spec = "prot", main = 1161, note = "just", args = { "s:1161" }, body = "#showtooltip\n/cast {s:1161}" },
+        { key = "mocking", spec = "prot", main = 694, note = "stance_mo", args = { "s:694", "s:2457" }, body = "#showtooltip {s:694}\n/cast [nostance:1] {s:2457}\n/cast [@mouseover,harm,nodead][] {s:694}" },
+    },
+    PALADIN = {
+        { key = "holyshock", spec = "holy", main = 20473, note = "any_mo", args = { "s:20473" }, body = "#showtooltip\n/cast [@mouseover,help,nodead][@mouseover,harm,nodead][help,nodead][harm,nodead][@player] {s:20473}" },
+        { key = "favor", spec = "holy", main = 20216, note = "then", args = { "s:20216", "s:635" }, body = "#showtooltip {s:635}\n/cast {s:20216}\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:635}" },
+        { key = "holyshield", spec = "prot", main = 20925, note = "just", args = { "s:20925" }, body = "#showtooltip\n/cast {s:20925}" },
+        { key = "rfury", spec = "prot", main = 25780, note = "just", args = { "s:25780" }, body = "#showtooltip\n/cast {s:25780}" },
+        { key = "consecrate", spec = "prot ret", main = 26573, note = "just", args = { "s:26573" }, body = "#showtooltip\n/cast {s:26573}" },
+        { key = "sealcmd", spec = "ret", main = 20375, note = "shift_alt", args = { "s:20375", "s:21082" }, body = "#showtooltip\n/startattack\n/cast [mod:shift] {s:21082}; {s:20375}" },
+        { key = "repentance", spec = "ret", main = 20066, note = "harm_mo", args = { "s:20066" }, body = "#showtooltip\n/cast [@mouseover,harm,nodead][] {s:20066}" },
+    },
+    HUNTER = {
+        { key = "bestial", spec = "bm", main = 19574, note = "pet_attack", args = { "s:19574" }, body = "#showtooltip\n/petattack\n/cast {s:19574}" },
+        { key = "intimidate", spec = "bm", main = 19577, note = "pet_attack", args = { "s:19577" }, body = "#showtooltip\n/petattack\n/cast {s:19577}" },
+        { key = "rapidfire", spec = "mm bm", main = 3045, note = "just", args = { "s:3045" }, body = "#showtooltip\n/cast {s:3045}" },
+        { key = "wyvern", spec = "sv", main = 19386, note = "harm_mo", args = { "s:19386" }, body = "#showtooltip\n/cast [@mouseover,harm,nodead][] {s:19386}" },
+        { key = "counterat", spec = "sv", main = 19306, note = "harm_mo", args = { "s:19306" }, body = "#showtooltip\n/cast [@mouseover,harm,nodead][] {s:19306}" },
+        { key = "deterrence", spec = "sv", main = 19263, note = "just", args = { "s:19263" }, body = "#showtooltip\n/cast {s:19263}" },
+    },
+    ROGUE = {
+        { key = "coldblood", spec = "assa", main = 14177, note = "then", args = { "s:14177", "s:2098" }, body = "#showtooltip {s:2098}\n/cast {s:14177}\n/cast {s:2098}" },
+        { key = "sinister", spec = "combat", main = 1752, note = "attack_use", args = { "s:1752" }, body = "#showtooltip\n/startattack\n/cast {s:1752}" },
+        { key = "flurry", spec = "combat", main = 13877, note = "then", args = { "s:13877", "s:13750" }, body = "#showtooltip {s:13877}\n/cast {s:13877}\n/cast {s:13750}" },
+        { key = "riposte", spec = "combat", main = 14251, note = "harm_mo", args = { "s:14251" }, body = "#showtooltip\n/cast [@mouseover,harm,nodead][] {s:14251}" },
+        { key = "hemo", spec = "sub", main = 16511, note = "attack_use", args = { "s:16511" }, body = "#showtooltip\n/startattack\n/cast {s:16511}" },
+        { key = "premed", spec = "sub", main = 14183, note = "then", args = { "s:14183", "s:1833" }, body = "#showtooltip {s:1833}\n/cast {s:14183}\n/cast {s:1833}" },
+        { key = "prep", spec = "sub", main = 14185, note = "just", args = { "s:14185" }, body = "#showtooltip\n/cast {s:14185}" },
+    },
+    PRIEST = {
+        { key = "innerfocus", spec = "disc", main = 14751, note = "then", args = { "s:14751", "s:2061" }, body = "#showtooltip {s:14751}\n/cast {s:14751}\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:2061}" },
+        { key = "pinfusion", spec = "disc", main = 10060, note = "heal", args = { "s:10060" }, body = "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:10060}" },
+        { key = "prayer", spec = "holy disc", main = 596, note = "just", args = { "s:596" }, body = "#showtooltip\n/cast {s:596}" },
+        { key = "holynova", spec = "holy", main = 15237, note = "just", args = { "s:15237" }, body = "#showtooltip\n/cast {s:15237}" },
+        { key = "shadowform", spec = "shadow", main = 15473, note = "keep_on", args = { "s:15473" }, body = "#showtooltip {s:15473}\n/cast !{s:15473}" },
+        { key = "vampiric", spec = "shadow", main = 15286, note = "harm_mo", args = { "s:15286" }, body = "#showtooltip\n/cast [@mouseover,harm,nodead][] {s:15286}" },
+    },
+    SHAMAN = {
+        { key = "elemastery", spec = "ele", main = 16166, note = "then", args = { "s:16166", "s:403" }, body = "#showtooltip {s:403}\n/cast {s:16166}\n/cast [@mouseover,harm,nodead][] {s:403}" },
+        { key = "stormstrk", spec = "enh", main = 17364, note = "attack_use", args = { "s:17364" }, body = "#showtooltip\n/startattack\n/cast {s:17364}" },
+        { key = "windfury", spec = "enh", main = 8512, note = "just", args = { "s:8512" }, body = "#showtooltip\n/cast {s:8512}" },
+        { key = "nswift", spec = "resto", main = 16188, note = "then", args = { "s:16188", "s:331" }, body = "#showtooltip {s:331}\n/cast {s:16188}\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:331}" },
+        { key = "manatide", spec = "resto", main = 16190, note = "just", args = { "s:16190" }, body = "#showtooltip\n/cast {s:16190}" },
+    },
+    MAGE = {
+        { key = "presence", spec = "arcane", main = 12043, note = "then", args = { "s:12043", "s:11366" }, body = "#showtooltip {s:11366}\n/cast {s:12043}\n/cast [@mouseover,harm,nodead][] {s:11366}" },
+        { key = "arcpower", spec = "arcane", main = 12042, note = "just", args = { "s:12042" }, body = "#showtooltip\n/cast {s:12042}" },
+        { key = "combustion", spec = "fire", main = 11129, note = "just", args = { "s:11129" }, body = "#showtooltip\n/cast {s:11129}" },
+        { key = "blastwave", spec = "fire", main = 11113, note = "just", args = { "s:11113" }, body = "#showtooltip\n/cast {s:11113}" },
+        { key = "coldsnap", spec = "frost", main = 12472, note = "just", args = { "s:12472" }, body = "#showtooltip\n/cast {s:12472}" },
+        { key = "conecold", spec = "frost", main = 120, note = "just", args = { "s:120" }, body = "#showtooltip\n/cast {s:120}" },
+    },
+    WARLOCK = {
+        { key = "siphon", spec = "aff", main = 18265, note = "harm_mo", args = { "s:18265" }, body = "#showtooltip\n/cast [@mouseover,harm,nodead][] {s:18265}" },
+        { key = "amplify", spec = "aff", main = 18288, note = "then_mo", args = { "s:18288", "s:980" }, body = "#showtooltip {s:980}\n/cast {s:18288}\n/cast [@mouseover,harm,nodead][] {s:980}" },
+        { key = "darkpact", spec = "aff", main = 18220, note = "just", args = { "s:18220" }, body = "#showtooltip\n/cast {s:18220}" },
+        { key = "soullink", spec = "demo", main = 19028, note = "just", args = { "s:19028" }, body = "#showtooltip\n/cast {s:19028}" },
+        { key = "sacrifice", spec = "demo", main = 18788, note = "just", args = { "s:18788" }, body = "#showtooltip\n/cast {s:18788}" },
+        { key = "conflag", spec = "destro", main = 17962, note = "harm_mo", args = { "s:17962" }, body = "#showtooltip\n/cast [@mouseover,harm,nodead][] {s:17962}" },
+        { key = "shadowburn", spec = "destro", main = 17877, note = "harm_mo", args = { "s:17877" }, body = "#showtooltip\n/cast [@mouseover,harm,nodead][] {s:17877}" },
+    },
+    DRUID = {
+        { key = "moonkin", spec = "balance", main = 24858, note = "keep_on", args = { "s:24858" }, body = "#showtooltip {s:24858}\n/cast !{s:24858}" },
+        { key = "hurricane", spec = "balance", main = 16914, note = "just", args = { "s:16914" }, body = "#showtooltip\n/cast {s:16914}" },
+        { key = "shred", spec = "cat", main = 5221, note = "attack_use", args = { "s:5221" }, body = "#showtooltip\n/startattack\n/cast {s:5221}" },
+        { key = "claw", spec = "cat", main = 1082, note = "attack_use", args = { "s:1082" }, body = "#showtooltip\n/startattack\n/cast {s:1082}" },
+        { key = "ravage", spec = "cat", main = 6785, note = "stealth_mo", args = { "s:6785", "s:5221" }, body = "#showtooltip\n/cast [stealth,@mouseover,harm,nodead][stealth] {s:6785}; {s:5221}" },
+        { key = "catfinish", spec = "cat", main = 22568, note = "shift_alt", args = { "s:22568", "s:1079" }, body = "#showtooltip\n/startattack\n/cast [mod:shift] {s:1079}; {s:22568}" },
+        { key = "tigerfury", spec = "cat", main = 5217, note = "just", args = { "s:5217" }, body = "#showtooltip\n/cast {s:5217}" },
+        { key = "ffferal", spec = "cat bear", main = 16857, note = "harm_mo", args = { "s:16857" }, body = "#showtooltip\n/cast [@mouseover,harm,nodead][] {s:16857}" },
+        { key = "maul", spec = "bear", main = 6807, note = "attack_use", args = { "s:6807" }, body = "#showtooltip\n/startattack\n/cast {s:6807}" },
+        { key = "swipe", spec = "bear", main = 779, note = "attack_use", args = { "s:779" }, body = "#showtooltip\n/startattack\n/cast {s:779}" },
+        { key = "demoroar", spec = "bear", main = 99, note = "just", args = { "s:99" }, body = "#showtooltip\n/cast {s:99}" },
+        { key = "frenzied", spec = "bear", main = 22842, note = "just", args = { "s:22842" }, body = "#showtooltip\n/cast {s:22842}" },
+        { key = "chalroar", spec = "bear", main = 5209, note = "just", args = { "s:5209" }, body = "#showtooltip\n/cast {s:5209}" },
+        { key = "nswift", spec = "resto", main = 17116, note = "then", args = { "s:17116", "s:5185" }, body = "#showtooltip {s:5185}\n/cancelform\n/cast {s:17116}\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:5185}" },
+        { key = "swiftmend", spec = "resto", main = 18562, note = "heal_shift", args = { "s:18562" }, body = "#showtooltip\n/cancelform\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:18562}" },
+        { key = "tranquil", spec = "resto", main = 740, note = "just", args = { "s:740" }, body = "#showtooltip\n/cancelform\n/cast {s:740}" },
+        { key = "abolishpoi", spec = "resto balance", main = 2893, note = "heal_shift", args = { "s:2893" }, body = "#showtooltip\n/cancelform\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:2893}" },
+        { key = "removecurse", spec = "resto balance", main = 2782, note = "heal_shift", args = { "s:2782" }, body = "#showtooltip\n/cancelform\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:2782}" },
+    },
+}
+for class, list in pairs(EXTRA) do
+    macros[class] = macros[class] or {}
+    for _, m in ipairs(list) do table.insert(macros[class], m) end
+end
+for class, map in pairs(SPEC_OF) do
+    for _, m in ipairs(macros[class] or {}) do m.spec = m.spec or map[m.key] end
+end
+notes["any_mo"] = "%1 on the unit under your mouse, friend or enemy; otherwise on your target or yourself."
+
+local function inSpec(macro, spec)
+    if not macro.spec then return true end
+    for s in macro.spec:gmatch("%S+") do if s == spec then return true end end
+    return false
+end
+
+-- Talent tree with the most points; GetTalentTabInfo returns points 3rd in Classic, 5th in newer clients.
+local function mainTree()
+    if not GetNumTalentTabs or not GetTalentTabInfo then return nil end
+    local best, bestPts = nil, 0
+    for t = 1, GetNumTalentTabs() or 0 do
+        local r = { GetTalentTabInfo(t) }
+        local pts = type(r[3]) == "number" and r[3] or (type(r[5]) == "number" and r[5]) or 0
+        if pts > bestPts then best, bestPts = t, pts end
+    end
+    return best
+end
+
+local function defaultSpec(class)
+    local saved = ns.db and ns.db.settings and ns.db.settings.macroSpec and ns.db.settings.macroSpec[class]
+    local specs = SPECS[class]
+    if not specs then return nil end
+    for _, s in ipairs(specs) do if s.key == saved then return saved end end
+    local tree = mainTree()
+    if tree then for _, s in ipairs(specs) do if s.tree == tree then return s.key end end end
+    return specs[1].key
+end
+
 -- Druids below 40 only know Bear Form; Dire Bear Form replaces it later.
 local FALLBACK = { [9634] = 5487 }
 
@@ -292,18 +450,35 @@ ns.RegisterPage({
     ["key"] = "macros", title = "Macros", order = 4.99,
     ["sub"] = "Class macros with spell names in your game language",
     build = function(p)
+        local _, class = UnitClass("player")
+        p.class = class
+        local specs = SPECS[class]
+        local top = 0
+        if specs then
+            local items = {}
+            for _, s in ipairs(specs) do items[#items + 1] = { key = s.key, text = L[s.text] } end
+            p.tabs = K.Segments(p, items, function(key)
+                ns.db.settings.macroSpec = ns.db.settings.macroSpec or {}
+                ns.db.settings.macroSpec[class] = key
+                p.spec = key
+                p:Layout()
+            end)
+            p.tabs:SetPoint("TOPLEFT", 0, 0)
+            p.spec = defaultSpec(class)
+            p.tabs:Select(p.spec)
+            top = 32
+        end
         local scroll = CreateFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT", 0, 0)
+        scroll:SetPoint("TOPLEFT", 0, -top)
         scroll:SetPoint("BOTTOMRIGHT", -26, 0)
         local content = CreateFrame("Frame", nil, scroll)
         content:SetSize(550, 1)
         scroll:SetScrollChild(content)
         scroll:SetScript("OnSizeChanged", function(_, width) if width > 0 then content:SetWidth(width) end end)
-        local _, class = UnitClass("player")
+        p.scroll = scroll
         p.rows = {}
         for i, macro in ipairs(macros[class] or {}) do
             local row = CreateFrame("Frame", nil, content)
-            row:SetPoint("TOPLEFT", 0, -(i - 1) * 72)
             row:SetPoint("RIGHT", 0, 0)
             row:SetHeight(66)
             K.Fill(row, C.panel)
@@ -330,12 +505,33 @@ ns.RegisterPage({
             row.macro = macro
             p.rows[i] = row
         end
-        content:SetHeight(math.max(30, #p.rows * 72))
-        if #p.rows == 0 then
-            local empty = K.Text(content, 13, C.muted)
-            empty:SetPoint("TOPLEFT", 8, -8)
-            empty:SetText(L["No macro templates for this class"])
+        p.empty = K.Text(content, 13, C.muted)
+        p.empty:SetPoint("TOPLEFT", 8, -8)
+        p.empty:SetText(L["No macro templates for this class"])
+        function p:Layout()
+            -- Spec macros first, then the ones every spec uses.
+            local n = 0
+            for pass = 1, 2 do
+                for _, row in ipairs(self.rows) do
+                    local m = row.macro
+                    local show = (not self.spec) or inSpec(m, self.spec)
+                    local specific = m.spec ~= nil
+                    if show and ((pass == 1) == specific) then
+                        row:ClearAllPoints()
+                        row:SetPoint("TOPLEFT", 0, -n * 72)
+                        row:SetPoint("RIGHT", 0, 0)
+                        row:Show()
+                        n = n + 1
+                    elseif pass == 1 and not show then
+                        row:Hide()
+                    end
+                end
+            end
+            content:SetHeight(math.max(30, n * 72))
+            self.empty:SetShown(n == 0)
+            self.scroll:SetVerticalScroll(0)
         end
+        p:Layout()
     end,
     refresh = function(p)
         for _, row in ipairs(p.rows) do
