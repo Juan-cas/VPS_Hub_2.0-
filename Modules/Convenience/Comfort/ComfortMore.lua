@@ -166,17 +166,29 @@ end)
 -- /vps restock [item link] [count] - add, change (0 removes) or list
 ns.slash.restock = function(rest)
     rest = tostring(rest or "")
-    local id = tonumber(rest:match("item:(%d+)")) or tonumber(rest:match("^%s*(%d+)%s+%d+"))
-    local count = tonumber(rest:match("(%d+)%s*$"))
-    S().cfRestock = S().cfRestock or {}
-    if id and count and rest:match("item:") or (id and count and id ~= count) then
-        S().cfRestock[id] = count > 0 and count or nil
+    if rest:find("%S") then
+        local id, count = rest:match("^%s*(%d+)%s+(%d+)%s*$")
+        if not id then
+            id, count = rest:match("^%s*|c%x%x%x%x%x%x%x%x|Hitem:(%d+)[^|]*|h.-|h|r%s+(%d+)%s*$")
+        end
+        if not id then
+            id, count = rest:match("^%s*|Hitem:(%d+)[^|]*|h.-|h%s+(%d+)%s*$")
+        end
+        id, count = tonumber(id), tonumber(count)
+        if not id or id < 1 or id >= math.huge or not count or count >= math.huge then
+            ns.print(L["Shift-click an item to link it: /vpshub restock [item link] 20. Use 0 to remove it."])
+            return
+        end
+        local settings = S()
+        settings.cfRestock = settings.cfRestock or {}
+        settings.cfRestock[id] = count > 0 and count or nil
     end
     local any = false
-    for i, c in pairs(S().cfRestock) do any = true ns.print(("  %s: %d"):format(C_Item.GetItemNameByID(i) or tostring(i), c)) end
+    for i, c in pairs(S().cfRestock or {}) do any = true ns.print(("  %s: %d"):format(C_Item.GetItemNameByID(i) or tostring(i), c)) end
     if not any then ns.print(L["Restock list empty - /vps restock [item link] [count]"]) end
 end
 ns.slash.nachkaufen = ns.slash.restock
+ns.slash.reponer = ns.slash.restock
 function MO.RestockMenu(anchor)
     local items = {}
     for id, c in pairs(S().cfRestock or {}) do

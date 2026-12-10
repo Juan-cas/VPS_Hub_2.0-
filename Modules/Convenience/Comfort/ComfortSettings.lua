@@ -30,7 +30,7 @@ ns.ComfortSettingsTabs = { [WKEY] = true, [QKEY] = true, [UKEY] = true, [CHKEY] 
 
 local function S() return ns.db.settings end
 -- toggles that are on until switched off (nil = on)
-local ON = { gcLiveSelect=true, gcAltSelect=true, mapDungeons=true, mapPoi=true, layerAsk=true, mapRevealTint=true }
+local ON = { chatEmoji=true, gcLiveSelect=true, gcAltSelect=true, mapDungeons=true, mapPoi=true, layerAsk=true, mapRevealTint=true }
 local function get(k)
     if ON[k] then return S()[k] ~= false end return S()[k] and true or false
 end
@@ -170,6 +170,7 @@ local OPTS = {
         intro = "VPS Hub changes nothing in Blizzard's chat itself - it adjusts the lines afterwards.",
         { "Improve Blizzard's chat windows", "gcOn" },
         { "Chat: copy links, class colours", "cpChatLinks" },
+        { "Show emojis in chat", "chatEmoji" },
         { "No emoji suggestions while typing", "emojiNoComplete" },
         { "Also public channels, say and yell", "gcAllChannels" },
         { "Select text by dragging", "gcLiveSelect" },
@@ -497,6 +498,7 @@ local TILE = {
     cfRepairGuild = { "Interface\\Icons\\INV_Misc_Bag_10", "Pays from the guild bank when you may" },
     cpReagBuy = { "Interface\\Icons\\INV_Misc_Dust_02", "Refills your class reagents and the same ammo" },
     cpChatLinks = { "Interface\\Icons\\INV_Misc_Note_03", "Click a link: copy window; names in class colours" },
+    chatEmoji = { "Interface\\Icons\\INV_Misc_Toy_10", "Display emoji shortcodes as images in the game chat" },
     emojiNoComplete = { "Interface\\Icons\\INV_Misc_Toy_10", "No emoji list after ':' and two letters" },
     cpXP = { "Interface\\Icons\\INV_Misc_Book_09", "XP per hour, time to level, rested bar" },
     cpXPShare = { "Interface\\Icons\\INV_Letter_15", "Tells the guild '~40 min to level 30' once" },
@@ -741,16 +743,24 @@ local function makeTile(box, row, p, w)
         -- 0.6.655: gathering/world map previews get the caption too
         if not g then g = (p.mpv and p.mpv:IsShown() and p.mpv) or (p.pv and p.pv:IsShown() and p.pv) or nil end
         if PV and PV.Focus and g then pcall(PV.Focus, g, row[2], L[row[1]], info[2] and L[info[2]]) end
+        if row[2] == "cfRestockOn" then
+            GameTooltip:SetOwner(t, "ANCHOR_LEFT")
+            GameTooltip:AddLine(L[row[1]])
+            GameTooltip:AddLine(L["Shift-click an item to link it: /vpshub restock [item link] 20. Use 0 to remove it."], 1, 1, 1, true)
+            GameTooltip:Show()
+        end
     end)
     t:SetScript("OnLeave", function()
         local PV = ns.ComfortPreviews
         local g = p.gen and p.gen[p.cur]
         if not g then g = (p.mpv and p.mpv:IsShown() and p.mpv) or (p.pv and p.pv:IsShown() and p.pv) or nil end
         if PV and PV.Focus and g then pcall(PV.Focus, g, nil) end
+        if row[2] == "cfRestockOn" and GameTooltip:IsOwned(t) then GameTooltip:Hide() end
     end)
     t:SetScript("OnClick", function(self)
         local v = not get(row[2])
         set(row[2], v)
+        if row[2] == "chatEmoji" and not v and ns.Emoji then ns.Emoji.ClearChatImages() end
         self:Refresh()
         -- children follow their parent
         if box.ctrls then for _, c in ipairs(box.ctrls) do if c.parentKey and c.Refresh then c:Refresh() end end end
@@ -976,7 +986,7 @@ local function buildControls(p, key, withPreview)
         rb:SetPoint("TOPLEFT", 0, y)
         local hint = K.Text(box, 10, C.dim)
         hint:SetPoint("TOPLEFT", 0, y - 32)
-        hint:SetText(L["Add: /vps restock [item link] [count]"])
+        hint:SetText(L["Add: /vps restock [item link] [count]"]:gsub("/vps ", "/vpshub "))
         y = y - 54
     end
     if o.gearButtons and ns.ComfortTweaks then

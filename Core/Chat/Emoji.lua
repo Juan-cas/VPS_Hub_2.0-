@@ -616,6 +616,38 @@ Emoji.tracked = setmetatable({}, { __mode = "k" })
 function Emoji.Track(fs)
     if fs and fs.GetText then Emoji.tracked[fs] = true end
 end
+-- Run once when the display option is turned off.
+function Emoji.ClearChatImages()
+    for _, texture in ipairs(ov.pool) do texture:Hide() end
+    for _, layer in pairs(ov.layers) do layer:Hide() end
+    local function hasImage(msg)
+        return not issecret(msg) and type(msg) == "string"
+            and (msg:find(PATH, 1, true) or msg:find(GPATH, 1, true))
+    end
+    local function clean(frame)
+        if not frame or (frame.IsForbidden and frame:IsForbidden()) then return end
+        if frame.TransformMessages then
+            local ok = pcall(frame.TransformMessages, frame, hasImage, function(msg, ...)
+                return Emoji.Unrender(msg), ...
+            end)
+            if ok then return end
+        end
+        for _, line in ipairs(type(frame.visibleLines) == "table" and frame.visibleLines or {}) do
+            pcall(function()
+                local msg = line:GetText()
+                if hasImage(msg) then line:SetText(Emoji.Unrender(msg)) end
+            end)
+        end
+    end
+    for _, name in ipairs(chatFrameNames()) do
+        local frame = _G[name]
+        pcall(clean, frame)
+        if rawget(_G, "EllesmereUI") then
+            local ok, custom = pcall(euiWindow, frame)
+            if ok then pcall(clean, custom) end
+        end
+    end
+end
 function Emoji.StepChat()
     if not ns.db or ns.db.settings.chatEmoji == false then return end
     -- only if an animated emoji was shown in the last 15 min or Oasis fields contain some

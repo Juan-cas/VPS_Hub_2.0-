@@ -1408,6 +1408,11 @@ local function buildMain()
         lines[#lines + 1] = (L["%d with VPS Hub online right now"]):format(math.max(0, (ns.Radar.withAddon or 1) - 1))
         local state = ns.Comm.syncing and "syncing ..." or ns.Comm.syncStatus
         if state then lines[#lines + 1] = L[state] end
+        local batches, elapsed, peer = ns.Comm.SyncProgress()
+        if batches then
+            lines[#lines + 1] = (L["Sync: %d batches in %d s"]):format(batches, elapsed)
+            if peer then lines[#lines + 1] = ns.Radar.Colored(peer) end
+        end
         lines[#lines + 1] = "|cff777777" .. L["Click: full sync now"] .. "|r"
         if IsShiftKeyDown() then
             lines[#lines + 1] = " "

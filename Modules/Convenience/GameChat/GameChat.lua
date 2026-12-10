@@ -495,7 +495,7 @@ local function restoreHistory()
                         -- 0.6.103: if a time is already in front (Blizzard timestamp), no second one before it
                         local stamp = (l.ts and not l.t:find("^%[?%d%d?:%d%d")) and date("[%H:%M] ", l.ts) or ""
                         local line = stamp .. GC.LinkName((l.t:gsub("|", "||")))
-                        if ns.Emoji and ns.Emoji.Render then
+                        if ns.db.settings.chatEmoji ~= false and ns.Emoji and ns.Emoji.Render then
                             local okR, r = pcall(ns.Emoji.Render, line)
                             if okR and r then line = r end
                         end

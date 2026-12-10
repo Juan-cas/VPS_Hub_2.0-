@@ -5,7 +5,7 @@
 ## Notes: All-in-one guild add-on: members, groups and dungeons, guild bank, chronicle, guild leadership
 ## Author: Oasis Addons (original), Messihas and Momon (fork)
 ## X-License: GPL-2.0
-## Version: 2.4.0-beta.22
+## Version: 2.4.0-beta.28
 ## SavedVariables: VPSHubV2DB
 ## OptionalDeps: Midas, ForeverDungeonJournal, EllesmereUIChat
 ## IconTexture: Interface\AddOns\VPSHub\Media\logo64

@@ -1,3 +1,13 @@
+## 2.4.0-beta.24
+
+- Advisory sync ACKs no longer pin a responder. Cancel duplicate replies only for matching requests.
+- Upgrade notifications open For Me with filters cleared. Inventory offers expire after two days and are renewed periodically.
+
+## 2.4.0-beta.23
+
+- Añade un interruptor para mostrar emojis en el chat del juego, independiente de las sugerencias.
+- Adds a game chat emoji display toggle, independent of autocomplete.
+
 ## 2.4.0-beta.22
 
 ### Español

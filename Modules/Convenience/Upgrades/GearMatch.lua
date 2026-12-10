@@ -73,7 +73,7 @@ local GM = {}
 ns.GearMatch = GM
 
 local COLL = "gearmatch"
-local KEEP = 21 * 86400          -- discard older records (player absent for long)
+local KEEP, REPUBLISH = 2 * 86400, 12 * 3600
 local MAX_ITEMS = 80
 local SEND_GAP = 120             -- batch inventory sharing and incoming updates
 local GEAR_SLOTS = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }
@@ -101,6 +101,8 @@ local tipCache = {}
 local recalcPending = false
 local quiet = false
 local view = "forme"
+local slotFilter, search = "all", ""
+local clearSearch
 local bankOpen = false
 
 local function S() return ns.db.settings end
@@ -319,14 +321,15 @@ local function doShare(force, checkpoint)
     if not r then return end
     local h = table.concat({ r.cls or "", r.lvl or 0, r.role or "", r.g or "", r.h2 or 0, r.gb or "", r.it or "" }, "|")
     if h == lastHash and not force then return end
-    lastHash, lastSent = h, GetTime()
     local rec = {}
     for k, v in pairs(r) do rec[k] = v end
     rec.u = ns.now()
     quiet = true
     Store.merge(COLL, rec)
     quiet = false
-    Comm.SendEx({ ch = "GUILD", key = "gmshare", bulk = true }, "GMS", Comm.encodeRecord(rec))
+    if Comm.SendEx({ ch = "GUILD", key = "gmshare", bulk = true }, "GMS", Comm.encodeRecord(rec)) then
+        lastHash, lastSent = h, GetTime()
+    end
 end
 function GM.Share(force)
     if sendPending and not force then return end
@@ -605,7 +608,10 @@ function GM.CheckNew(checkpoint)
     if ns.Sound and ns.Sound.Next then ns.Sound.Next("toast") end
     K.Toast(L["Upgrade in the guild"],
         qualityHex(idOf(best.key)) .. (itemName(idOf(best.key)) or "?") .. "|r  |cff66db9e+" .. math.min(best.pct, 999) .. "%|r  ·  " .. ownerText(best.owner) .. more,
-        C.mint, function() if ns.ShowPage then ns.ShowPage("gearmatch") end end)
+        C.mint, function()
+            view, slotFilter, search, clearSearch = "forme", "all", "", true
+            if ns.ShowPage then ns.ShowPage("gearmatch") end
+        end)
 end
 
 local function recalcSoon()
@@ -715,7 +721,6 @@ end
 local JEWEL = { INVTYPE_NECK = true, INVTYPE_FINGER = true, INVTYPE_TRINKET = true, INVTYPE_CLOAK = true }
 local WEAPONLOC = { INVTYPE_WEAPON = true, INVTYPE_2HWEAPON = true, INVTYPE_WEAPONMAINHAND = true, INVTYPE_WEAPONOFFHAND = true,
     INVTYPE_SHIELD = true, INVTYPE_HOLDABLE = true, INVTYPE_RANGED = true, INVTYPE_RANGEDRIGHT = true, INVTYPE_THROWN = true, INVTYPE_RELIC = true }
-local slotFilter, search = "all", ""
 local function groupOf(key)
     local loc = equipLoc(linkOf(key))
     if not loc then return "armor", nil end
@@ -954,6 +959,10 @@ ns.RegisterPage({
         p.fresh = true
     end,
     refresh = function(p)
+        if clearSearch then
+            clearSearch = nil
+            if p.search:GetText() ~= "" then p.search:SetText("") end
+        end
         p.seg:Select(view)
         p.slot:Select(slotFilter)
         local rows, title
@@ -1086,6 +1095,9 @@ ns.Listen("LOGIN", function()
         if type(r) ~= "table" or (not r.demo and ns.now() - (r.u or 0) > KEEP) then c[id] = nil end
     end
     ns.After(20, function() GM.Share(true) end)
+    ns.Every(3600, function()
+        if IsInGuild() and not sendPending and GetTime() - lastSent >= REPUBLISH then GM.Share(true) end
+    end, "GearMatch: renew inventory offer")
     ns.After(30, function()
         ns.RunWork("GearMatch.loginNotice", function(tick) GM.CheckNew(tick) end)
     end)

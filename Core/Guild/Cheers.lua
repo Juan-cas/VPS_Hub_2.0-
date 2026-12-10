@@ -979,7 +979,7 @@ local pending = {}
 local JOIN = ERR_GUILD_JOIN_S and ("^" .. ERR_GUILD_JOIN_S:gsub("%.", "%%."):gsub("%%s", "(.+)") .. "$")
 if ns.On then
     ns.On("CHAT_MSG_SYSTEM", function(msg)
-        msg = ns.safe and ns.safe(msg) or msg
+        msg = ns.safe(msg)
         if not JOIN or type(msg) ~= "string" or S().welcomeNew ~= true then return end
         local who = msg:match(JOIN)
         if not who or ns.isMe(who) then return end
@@ -998,11 +998,21 @@ if ns.On then
         end)
     end)
     ns.On("CHAT_MSG_GUILD", function(msg, sender)
-        msg = ns.safe and ns.safe(msg) or msg
+        msg = ns.safe(msg)
         if type(msg) ~= "string" then return end
-        local low = msg:lower()
+        if not next(pending) then return end
+        -- A protected string can still report its type as string.
+        local ok, low = pcall(string.lower, msg)
+        if not ok then return end
+        low = ns.safe(low)
+        if type(low) ~= "string" then return end
+        local readable, welcome = pcall(function()
+            return string.find(low, "bienvenid", 1, true) or string.find(low, "welcome", 1, true)
+        end)
+        if not readable or not ns.safe(welcome) then return end
         for key in pairs(pending) do
-            if low:find(key, 1, true) and (low:find("bienvenid") or low:find("welcome")) then pending[key] = nil end
+            local matched, at = pcall(string.find, low, key, 1, true)
+            if matched and ns.safe(at) then pending[key] = nil end
         end
     end)
 end

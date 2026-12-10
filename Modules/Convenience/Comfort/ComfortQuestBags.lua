@@ -84,14 +84,12 @@ function QB.UpdatePlate(unit)
     local plate = plateFor(unit)
     if not plate then return end
     local m = marks[plate]
-    local prog = on("cfQuestPlates") and UnitCanAttack("player", unit) and QB.UnitProgress(unit)
+    local prog = on("cfQuestPlates") and ns.safe(UnitCanAttack("player", unit)) and QB.UnitProgress(unit)
     if not prog then if m then m.f:Hide() end return end
     if not m then
         m = {}
         m.f = CreateFrame("Frame", nil, plate)
         m.f:SetSize(44, 18)
-        -- own dark badge above the bar: next to the nameplate it overlaps level and icons
-        m.f:SetPoint("BOTTOM", plate, "TOP", 0, 2)
         m.f:SetFrameLevel(plate:GetFrameLevel() + 20)
         m.bg = m.f:CreateTexture(nil, "BACKGROUND")
         m.bg:SetAllPoints() m.bg:SetColorTexture(0, 0, 0, 0.75)
@@ -106,11 +104,10 @@ function QB.UpdatePlate(unit)
     end
     m.t:SetText(prog)
     m.f:SetWidth(math.max(30, (m.t:GetStringWidth() or 20) + 25))
-    -- directly above the health bar: the nameplate frame itself is much taller than the bar
     local uf = plate.UnitFrame
     local hb = uf and (uf.healthBar or uf.HealthBar or (uf.HealthBarsContainer and uf.HealthBarsContainer.healthBar))
     m.f:ClearAllPoints()
-    if hb then m.f:SetPoint("BOTTOM", hb, "TOP", 0, 4) else m.f:SetPoint("BOTTOM", plate, "TOP", 0, 2) end
+    m.f:SetPoint("LEFT", hb or uf or plate, "RIGHT", 6, 0)
     m.f:Show()
 end
 ns.On("NAME_PLATE_UNIT_ADDED", function(unit) pcall(QB.UpdatePlate, unit) end)

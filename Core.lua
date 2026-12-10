@@ -4,7 +4,7 @@
 local ADDON, ns = ...
 local L = ns.L
 VPSHub = ns
-ns.version = "2.4.0-beta.22"
+ns.version = "2.4.0-beta.28"
 ns.versionDate = "02.12.2026"
 ns.SUPPORT_URL = ""   -- Link for "Copy report" (e.g. Discord invite); empty = text only
 ns.WAGO_ID = ""       -- Wago project ID for Wago Analytics (empty = off)   -- Version date: update with EVERY new version (update notice in guild chat)
@@ -1405,6 +1405,10 @@ SlashCmdList.VPSHUB = function(msg)
         return
     end
     local fn = ns.slash[cmd]
+    if not fn and (cmd == "restock" or cmd == "reponer" or cmd == "nachkaufen") then
+        ns.print(L["Enable the Comfort module and reload to use restock."])
+        return
+    end
     ns.Trace("/vps " .. cmd)
     if fn then
         fn(rest)

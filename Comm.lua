@@ -1219,6 +1219,7 @@ local function session(sender,token)
     r.peer=sender
     return r
 end
+local failSync
 local function checksum(name,seq,rows)
     return ns.hash(name.."^"..seq.."^"..table.concat(rows,"^"))
 end
@@ -1245,10 +1246,10 @@ Comm.On("UB2",function(sender,channel,token,seq,fp,name,...)
     local r=session(sender,token)
     if not r then return end
     local n=tonumber(seq)
-    if not n or n<1 or n%1~=0 or n>1000000 or (not RETENTION[name] and not retired[name]) then r.bad=true return end
-    if checksum(name,seq,{...})~=fp then r.bad=true return end
+    if not n or n<1 or n%1~=0 or n>1000000 or (not RETENTION[name] and not retired[name]) then failSync(r, "Guild sync stopped: unsupported batch.") return end
+    if checksum(name,seq,{...})~=fp then failSync(r, "Guild sync stopped: batch checksum mismatch.") return end
     if n<=r.seq then return end
-    if n~=r.seq+1 then r.bad=true end
+    if n~=r.seq+1 then failSync(r, "Guild sync stopped: a batch was missing.") return end
     -- A legacy peer includes retired batches in SYNCDONE. Verify the
     -- checksum and sequence above, then advance over this batch without decoding it.
     if retired[name] then
@@ -1260,8 +1261,12 @@ Comm.On("UB2",function(sender,channel,token,seq,fp,name,...)
     r.auditPeer = peer
     local ok,valid=pcall(applyBatch,sender,channel,"UB2",name,...)
     r.auditPeer = nil
-    if not ok or not valid then r.bad=true count("syncRejected") end
-    if not ok then ns.err("Comm UB2",valid) end
+    if not ok or not valid then
+        count("syncRejected")
+        if not ok then ns.err("Comm UB2",valid) end
+        failSync(r, "Guild sync stopped: a batch could not be applied.")
+        return
+    end
     r.seq,r.progress=n,GetTime()
 end)
 
@@ -1539,9 +1544,11 @@ Comm.On("SYNCREQ", function(sender, channel, since, back, retry, token)
     -- authorized members (raid assistant and up) answer first: only their relaying of leadership/raid data counts
     local priv = ns.isOfficer()
     local delay = direct and 0.3 or (math.random(3, 20) / 10 + (priv and 0 or 2.5))
-    pendingReply[sender] = true
+    local reply = { token = token or "" }
+    pendingReply[sender] = reply
     ns.After(delay, function()
-        if pendingReply[sender] ~= true and not retry then pendingReply[sender] = nil return end
+        if pendingReply[sender] ~= reply then return end
+        if reply.cancelled and not retry then pendingReply[sender] = nil return end
         pendingReply[sender] = nil
         if back=="1" or type(token)~="string" or #token>48 or not token:match("^v2%d+%-%d+%-%d+$") then token=nil end
         if not sendAllTo(sender,since,back=="1",nil,function(j)
@@ -1597,7 +1604,7 @@ function Comm.PeerSync(name)
     return math.max(e.i or 0, e.o or 0), e.i, e.o, fr and GetTime() - fr < 4
 end
 local serial=0
-local function failed(r, reason)
+failSync = function(r, reason)
     if request~=r then return end
     request=nil
     Comm.syncing,Comm.noAnswer=nil,true
@@ -1624,7 +1631,8 @@ Comm.On("SYNCDONE",function(sender,channel,token,total,privileged)
     end
     local r=session(sender,token)
     if not r then return end
-    if r.bad or tonumber(total)~=r.seq or amOfficer()~=r.off then failed(r) return end
+    if r.bad or tonumber(total)~=r.seq then failSync(r, "Guild sync stopped: a batch was missing.") return end
+    if amOfficer()~=r.off then failSync(r, "Guild sync stopped: guild permissions changed.") return end
     request=nil
     Comm.MarkPeer(sender,"i")
     -- Changes made while generating the snapshot must remain eligible next time.
@@ -1640,14 +1648,19 @@ Comm.On("SYNCDONE",function(sender,channel,token,total,privileged)
 end)
 Comm.On("SYNCACK",function(sender,channel,target,token)
     if Comm.rawChannel~="GUILD" or not Comm.FromGuild(sender) or not target or sameName(sender,target) then return end
-    if pendingReply[target] then pendingReply[target]="cancel" end
+    local reply = pendingReply[target]
+    if reply and reply.token == (token or "") then reply.cancelled = true end
     if sameName(target,ns.me()) and request and token==request.token then
         local peer = observed(token, sender)
         if peer then peer.ack = peer.ack + 1 end
-        local r=session(sender,token)
-        if r then r.progress=GetTime() end
+        -- Acknowledgement is advisory: another peer may be the first to deliver.
+        request.acknowledged = true
     end
 end)
+function Comm.SyncProgress()
+    if not request then return end
+    return request.seq, math.max(0, math.floor(GetTime() - request.started)), request.peer
+end
 function Comm.RequestSync(full,repair,manual)
     if not IsInGuild() then return false, "You are not in a guild." end
     local meta,guild=ns.db.meta,myGuild()
@@ -1656,15 +1669,16 @@ function Comm.RequestSync(full,repair,manual)
     end
     local since=(full or meta.syncPending or meta.syncVerifiedGuild~=guild or (amOfficer() and not meta.syncVerifiedOfficer)) and 0 or math.max(0,(meta.syncVerifiedAt or 0)-3600)
     serial=serial+1
-    local r={guild=guild,off=amOfficer(),wall=ns.now(),progress=GetTime(),seq=0,floor=since,repair=repair,
+    local started = GetTime()
+    local r={guild=guild,off=amOfficer(),wall=ns.now(),started=started,progress=started,seq=0,floor=since,repair=repair,
         token=("v2%d-%d-%d"):format(ns.now(),math.random(1,99999999),serial)}
     request=r
     meta.syncPending=true
     if ns.prof and ns.prof.count then ns.prof.count(since == 0 and "comm.fullSync" or "comm.deltaSync") end
-    Comm.syncing,Comm.noAnswer=GetTime(),nil
+    Comm.syncing,Comm.noAnswer=started,nil
     Comm.syncStatus = nil
     if not Comm.Guild("SYNCREQ",since,"","",r.token) then
-        failed(r, "Guild sync could not be sent.")
+        failSync(r, "Guild sync could not be sent.")
         return false, Comm.syncStatus
     end
     ns.Fire("SYNCED")
@@ -1682,16 +1696,25 @@ function Comm.RequestSync(full,repair,manual)
     local replyTimeout = manual and 180 or 120
     local function check()
         if request~=r then return end
-        if myGuild()~=r.guild or not IsInGuild() then failed(r) return end
-        local idle=GetTime()-r.progress
+        if myGuild()~=r.guild or not IsInGuild() then failSync(r) return end
+        local now = GetTime()
+        if now - r.started >= 1200 then
+            failSync(r, "Guild sync reached its time limit.")
+            return
+        end
+        local idle=now-r.progress
         if not r.peer and idle>=replyTimeout and r.legacy then
             request=nil
             Comm.syncing,Comm.noAnswer=nil,nil
             Comm.syncStatus = "A peer answered, but the sync could not be verified."
             count("syncUnverified")
             ns.Fire("SYNCED")
-        elseif idle>=(r.peer and 900 or replyTimeout) then
-            failed(r, not r.peer and "No guild member answered the sync request." or nil)
+        elseif idle >= (r.peer and 180 or replyTimeout) then
+            local reason
+            if r.peer then reason = "Guild sync stopped receiving batches."
+            elseif r.acknowledged then reason = "A peer acknowledged sync but sent no batches."
+            else reason = "No guild member answered the sync request." end
+            failSync(r, reason)
         else ns.After(30,check) end
     end
     ns.After(30,check)
