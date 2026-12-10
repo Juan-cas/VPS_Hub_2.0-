@@ -137,23 +137,23 @@ local macros = {
         { key = "summon", main = 697, note = "summon_mod", args = { "s:697", "s:688", "s:712", "s:691" }, body = "#showtooltip\n/cast [mod:shift] {s:688}; [mod:ctrl] {s:712}; [mod:alt] {s:691}; {s:697}" },
     },
     DRUID = {
-        { key = "moonfire", main = 8921, note = "harm_shift_mo", args = { "s:8921" }, body = "#showtooltip\n/cancelform [form:1/3/4]\n/cast [@mouseover,harm,nodead][] {s:8921}" },
-        { key = "wrath", main = 5176, note = "harm_shift_mo", args = { "s:5176" }, body = "#showtooltip\n/cancelform [form:1/3/4]\n/cast [@mouseover,harm,nodead][] {s:5176}" },
-        { key = "starfire", main = 2912, note = "harm_shift_mo", args = { "s:2912" }, body = "#showtooltip\n/cancelform [form:1/3/4]\n/cast [@mouseover,harm,nodead][] {s:2912}" },
-        { key = "swarm", main = 5570, note = "harm_shift_mo", args = { "s:5570" }, body = "#showtooltip\n/cancelform [form:1/3/4]\n/cast [@mouseover,harm,nodead][] {s:5570}" },
-        { key = "faerie3", main = 770, note = "harm_shift_mo", args = { "s:770" }, body = "#showtooltip\n/cancelform [form:1/3/4]\n/cast [@mouseover,harm,nodead][] {s:770}" },
-        { key = "roots3", main = 339, note = "harm_shift_mo", args = { "s:339" }, body = "#showtooltip\n/cancelform [form:1/3/4]\n/cast [@mouseover,harm,nodead][] {s:339}" },
-        { key = "hibernate", main = 2637, note = "harm_shift_mo", args = { "s:2637" }, body = "#showtooltip\n/cancelform [form:1/3/4]\n/cast [@mouseover,harm,nodead][] {s:2637}" },
-        { key = "bash2", main = 5211, note = "form_mo", args = { "s:5211", "s:9634" }, body = "#showtooltip {s:5211}\n/cast [form:1,@mouseover,harm,nodead][form:1] {s:5211}; !{s:9634}" },
-        { key = "growl", main = 6795, note = "form_mo", args = { "s:6795", "s:9634" }, body = "#showtooltip {s:6795}\n/cast [form:1,@mouseover,harm,nodead][form:1] {s:6795}; !{s:9634}" },
-        { key = "rejuv2", main = 774, note = "heal_shift", args = { "s:774" }, body = "#showtooltip\n/cancelform [form:1/3/4]\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:774}" },
-        { key = "regrowth2", main = 8936, note = "heal_shift", args = { "s:8936" }, body = "#showtooltip\n/cancelform [form:1/3/4]\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:8936}" },
-        { key = "touch2", main = 5185, note = "heal_shift", args = { "s:5185" }, body = "#showtooltip\n/cancelform [form:1/3/4]\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:5185}" },
-        { key = "innervate2", main = 29166, note = "heal_shift", args = { "s:29166" }, body = "#showtooltip\n/cancelform [form:1/3/4]\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:29166}" },
-        { key = "rebirth", main = 20484, note = "res", args = { "s:20484" }, body = "#showtooltip\n/cancelform [form:1/3/4]\n/cast [@mouseover,help,dead][help,dead] {s:20484}" },
+        { key = "moonfire2", main = 8921, note = "harm_shift_mo", args = { "s:8921" }, body = "#showtooltip\n/cancelform [form:1/2/3/4]\n/cast [@mouseover,harm,nodead][] {s:8921}" },
+        { key = "wrath2", main = 5176, note = "harm_shift_mo", args = { "s:5176" }, body = "#showtooltip\n/cancelform [form:1/2/3/4]\n/cast [@mouseover,harm,nodead][] {s:5176}" },
+        { key = "starfire2", main = 2912, note = "harm_shift_mo", args = { "s:2912" }, body = "#showtooltip\n/cancelform [form:1/2/3/4]\n/cast [@mouseover,harm,nodead][] {s:2912}" },
+        { key = "swarm2", main = 5570, note = "harm_shift_mo", args = { "s:5570" }, body = "#showtooltip\n/cancelform [form:1/2/3/4]\n/cast [@mouseover,harm,nodead][] {s:5570}" },
+        { key = "faerie4", main = 770, note = "harm_shift_mo", args = { "s:770" }, body = "#showtooltip\n/cancelform [form:1/2/3/4]\n/cast [@mouseover,harm,nodead][] {s:770}" },
+        { key = "roots4", main = 339, note = "harm_shift_mo", args = { "s:339" }, body = "#showtooltip\n/cancelform [form:1/2/3/4]\n/cast [@mouseover,harm,nodead][] {s:339}" },
+        { key = "hibernat2", main = 2637, note = "harm_shift_mo", args = { "s:2637" }, body = "#showtooltip\n/cancelform [form:1/2/3/4]\n/cast [@mouseover,harm,nodead][] {s:2637}" },
+        { key = "bash3", main = 5211, note = "form_mo", args = { "s:5211", "s:9634" }, body = "#showtooltip {s:5211}\n/cast [form:1,@mouseover,harm,nodead][form:1] {s:5211}; !{s:9634}" },
+        { key = "growl2", main = 6795, note = "form_mo", args = { "s:6795", "s:9634" }, body = "#showtooltip {s:6795}\n/cast [form:1,@mouseover,harm,nodead][form:1] {s:6795}; !{s:9634}" },
+        { key = "rejuv3", main = 774, note = "heal_shift", args = { "s:774" }, body = "#showtooltip\n/cancelform\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:774}" },
+        { key = "regrowth3", main = 8936, note = "heal_shift", args = { "s:8936" }, body = "#showtooltip\n/cancelform\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:8936}" },
+        { key = "touch3", main = 5185, note = "heal_shift", args = { "s:5185" }, body = "#showtooltip\n/cancelform\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:5185}" },
+        { key = "innervate3", main = 29166, note = "heal_shift", args = { "s:29166" }, body = "#showtooltip\n/cancelform\n/cast [@mouseover,help,nodead][help,nodead][@player] {s:29166}" },
+        { key = "rebirth2", main = 20484, note = "res", args = { "s:20484" }, body = "#showtooltip\n/cancelform\n/cast [@mouseover,help,dead][help,dead] {s:20484}" },
         { key = "cat", main = 768, note = "powershift", args = { "s:768" }, body = "#showtooltip {s:768}\n/cast !{s:768}" },
-        { key = "bear", main = 9634, note = "powershift", args = { "s:9634" }, body = "#showtooltip {s:9634}\n/cast !{s:9634}" },
-        { key = "prowl", main = 5215, note = "prowl", args = { "s:5215", "s:768" }, body = "#showtooltip {s:5215}\n/cast [noform:3] !{s:768}; !{s:5215}" },
+        { key = "bear2", main = 9634, note = "powershift", args = { "s:9634" }, body = "#showtooltip {s:9634}\n/cast !{s:9634}" },
+        { key = "prowl2", main = 5215, note = "prowl", args = { "s:5215", "s:768" }, body = "#showtooltip {s:5215}\n/cast !{s:768}\n/cast !{s:5215}" },
         { key = "travel", main = 783, note = "travel", args = { "s:1066", "s:783", "s:768" }, body = "#showtooltip\n/cast [swimming] {s:1066}; [outdoors] {s:783}; {s:768}" },
     },
 }
@@ -224,8 +224,18 @@ local notes = {
     ["travel"] = "%1 in water, %2 outdoors, %3 indoors.",
 }
 
+-- Druids below 40 only know Bear Form; Dire Bear Form replaces it later.
+local FALLBACK = { [9634] = 5487 }
+
+local function known(id)
+    if IsPlayerSpell then return IsPlayerSpell(id) end
+    if IsSpellKnown then return IsSpellKnown(id) end
+    return true
+end
+
 local function spellName(id)
     if not id then return nil end
+    if FALLBACK[id] and not known(id) then id = FALLBACK[id] end
     local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
     return name or (GetSpellInfo and GetSpellInfo(id))
 end
